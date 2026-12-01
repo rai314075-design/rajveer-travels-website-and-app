@@ -1,4 +1,4 @@
-export type { Booking, CreateBookingResponse, Language, User } from '@rajveer/shared';
+export type { Booking, CreateBookingResponse, Language, UserProfile as User } from '@rajveer/shared';
 
 
 export interface TripSummary {
@@ -7,6 +7,9 @@ export interface TripSummary {
   arrivalTime: string;
   travelDate: string;
   fare: number;
+  totalSeats: number;
+  takenSeats: number;
+  soldOut: boolean;
   bus: {
     operator: string;
     busNumber: string;
@@ -43,7 +46,7 @@ export interface TripDetail {
 
 export type Deck = 'LOWER' | 'UPPER';
 export type SeatType = 'SEAT' | 'SLEEPER';
-export type SeatStatus = 'AVAILABLE' | 'LOCKED' | 'BOOKED';
+export type SeatStatus = 'AVAILABLE' | 'LOCKED' | 'PAYMENT_PENDING' | 'BOOKED';
 
 // GET /api/seats/status
 export interface SeatState {

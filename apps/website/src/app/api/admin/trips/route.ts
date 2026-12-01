@@ -20,9 +20,9 @@ export async function GET(req: NextRequest) {
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const trips = await prisma.trip.findMany({
-    // Include past trips so the admin list matches the dashboard count and
-    // gives admins a way to remove old active trips from the schedule.
-    where: { isActive: true },
+    // Past trips are exposed through /api/admin/expired-buses instead of the
+    // active schedule so the two admin sections cannot show the same trip.
+    where: { isActive: true, departureTime: { gte: new Date() } },
     include: { bus: true, route: true },
     orderBy: { departureTime: "asc" },
   });

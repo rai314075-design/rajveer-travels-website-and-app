@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@/lib/theme';
 import { useT } from '@/lib/i18n';
 import type { Deck, SeatState } from '@/lib/types';
@@ -69,7 +69,7 @@ export function SeatMap({
   const visual = (seat: SeatState): Visual => {
     if (selected.includes(seat.seatTemplateId)) return 'selected';
     if (seat.status === 'BOOKED') return 'booked';
-    if (seat.status === 'LOCKED') return 'locked';
+    if (seat.status === 'LOCKED' || seat.status === 'PAYMENT_PENDING') return 'locked';
     return 'available';
   };
 

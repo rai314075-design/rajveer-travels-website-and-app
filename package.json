@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
-    "expo": "pnpm --filter rajveer-travels-app exec expo"
+  "expo": "node apps/app/scripts/start-expo.cjs"
   },
   "devDependencies": { "turbo": "^2.5.0" }
 }

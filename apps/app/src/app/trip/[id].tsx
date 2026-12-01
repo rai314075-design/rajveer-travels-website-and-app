@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
+import { io } from 'socket.io-client';
 import { Linking, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,8 +12,17 @@ import { useAuth } from '@/lib/auth';
 import { formatDate, formatINR, formatTime } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { colors, radius } from '@/lib/theme';
-import { CreateBookingResponseSchema, CreateBookingSchema, type CreateBookingResponse } from '@rajveer/shared';
+import {
+  CreateBookingResponseSchema,
+  CreateBookingSchema,
+  type CreateBookingResponse,
+} from '@rajveer/shared';
+import { payForBooking } from '@/lib/payments';
+import { clearSeatCart, toggleSeat } from '@rajveer/shared';
+import { useDispatch, useSelector } from 'react-redux';
+import type { RootState } from '@/lib/store';
 import type { SeatState, TripDetail } from '@/lib/types';
+import { useSeatLock } from '@/hooks/useSeatLock';
 
 const MAX_SEATS = 6; // same cap the booking API enforces
 const EMPTY_SEATS: SeatState[] = [];
@@ -27,27 +37,56 @@ export default function TripScreen() {
   const trip = useQuery({ queryKey: ['trip', id], queryFn: () => api<TripDetail>(`/api/trips/${id}`) });
   const seatQuery = useQuery({
     queryKey: ['seats', id],
-    queryFn: () => api<{ seats: SeatState[] }>(`/api/seats/status?tripId=${id}`),
-    refetchInterval: 15_000, // same 15s polling as the website
+    queryFn: () => api<{ seats: SeatState[]; remainingSeats: number }>(`/api/seats/status?tripId=${id}`),
+    refetchInterval: 5_000,
   });
+  useEffect(() => {
+    const realtimeUrl = process.env.EXPO_PUBLIC_REALTIME_URL;
+    if (!realtimeUrl || !id) return;
+    const socket = io(realtimeUrl, { transports: ['websocket', 'polling'], reconnection: true });
+    const join = () => socket.emit('trip:join', id);
+    const refresh = () => { void queryClient.invalidateQueries({ queryKey: ['seats', id] }); };
+    const events = ['seat_held', 'seat_released', 'seat_booked', 'payment_started', 'payment_success', 'payment_failed'];
+    socket.on('connect', join);
+    events.forEach((event) => socket.on(event, refresh));
+    return () => {
+      socket.emit('trip:leave', id);
+      events.forEach((event) => socket.off(event, refresh));
+      socket.off('connect', join);
+      socket.disconnect();
+    };
+  }, [id, queryClient]);
   const seats = seatQuery.data?.seats ?? EMPTY_SEATS;
+  const remainingSeats = seatQuery.data?.remainingSeats ?? seats.filter((seat) => seat.status === 'AVAILABLE').length;
 
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const dispatch = useDispatch();
+  const selectedIds = useSelector((state: RootState) => state.seatCart.tripId === id ? state.seatCart.seatTemplateIds : []);
   const selected = seats.length
     ? selectedIds.filter((sid) => seats.some((seat) => seat.seatTemplateId === sid && seat.status === 'AVAILABLE'))
     : selectedIds;
   const [error, setError] = useState('');
   const [result, setResult] = useState<CreateBookingResponse | null>(null);
+  const [paymentComplete, setPaymentComplete] = useState(false);
+  const idempotencyKey = useRef<string | null>(null);
+  const getIdempotencyKey = () => {
+    if (!idempotencyKey.current) idempotencyKey.current = `booking-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    return idempotencyKey.current;
+  };
+  const seatLock = useSeatLock(id, { cleanupOnUnmount: true, onExpired: () => setError("Your seat hold expired. Select the seats again.") });
 
   const book = useMutation({
-    mutationFn: () => api('/api/bookings', {
+    mutationFn: async () => {
+      await seatLock.lockSeats(selected);
+      return api('/api/bookings', {
       method: 'POST',
       body: CreateBookingSchema.parse({ tripId: id, seatTemplateIds: selected }),
       schema: CreateBookingResponseSchema,
-    }),
+      headers: { 'Idempotency-Key': getIdempotencyKey() },
+      });
+    },
     onSuccess: (data) => {
       setResult(data);
-      setSelectedIds([]);
+      dispatch(clearSeatCart());
       void queryClient.invalidateQueries({ queryKey: ['bookings'] });
       void queryClient.invalidateQueries({ queryKey: ['seats', id] });
     },
@@ -57,16 +96,31 @@ export default function TripScreen() {
     },
   });
 
+  const pay = useMutation({
+    mutationFn: async () => {
+      if (!result) throw new Error('Create a booking before starting payment.');
+      await payForBooking({
+        bookingId: result.bookingId,
+        idempotencyKey: getIdempotencyKey(),
+        customer: user ?? undefined,
+      });
+      return true;
+    },
+    onSuccess: () => {
+      setPaymentComplete(true);
+      void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['seats', id] });
+    },
+    onError: (e: Error) => setError(e.message),
+  });
+
   const toggle = (seat: SeatState) => {
     setError('');
-    setSelectedIds((cur) => {
-      if (cur.includes(seat.seatTemplateId)) return cur.filter((x) => x !== seat.seatTemplateId);
-      if (cur.length >= MAX_SEATS) {
-        setError(t('maxSeats'));
-        return cur;
-      }
-      return [...cur, seat.seatTemplateId];
-    });
+    if (!selectedIds.includes(seat.seatTemplateId) && selectedIds.length >= MAX_SEATS) {
+      setError(t('maxSeats'));
+      return;
+    }
+    dispatch(toggleSeat({ tripId: id, seatTemplateId: seat.seatTemplateId }));
   };
 
   if (trip.isLoading) return <Spinner />;
@@ -88,6 +142,7 @@ export default function TripScreen() {
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: colors.gray500, fontSize: 13 }}>{names.join(', ')} · {formatINR(fare)} × {selected.length}</Text>
+            {seatLock.secondsRemaining > 0 ? <Text style={{ color: colors.brand700, fontSize: 13 }}>Seat hold: {seatLock.formatCountdown}</Text> : null}
             <Text style={{ color: colors.gray950, fontSize: 13 }}>{t('total')}</Text>
           </View>
           <Text style={{ fontSize: 26, fontWeight: '800', color: colors.brand700 }}>{formatINR(fare * selected.length)}</Text>
@@ -103,7 +158,7 @@ export default function TripScreen() {
         <Text style={{ color: colors.white, fontSize: 22, fontWeight: '700' }}>{data.bus.operator} · {data.bus.busNumber}</Text>
         <Text style={{ color: colors.gray300, fontSize: 17 }}>{data.route.source} <Text style={{ color: colors.orange300 }}>→</Text> {data.route.destination}</Text>
         <Text style={{ color: colors.gray300 }}>{formatDate(data.departureTime)} · {formatTime(data.departureTime)} – {formatTime(data.arrivalTime)}</Text>
-        <Text style={{ color: colors.gray300 }}>{formatINR(fare)} {t('perSeat')}{seats.length ? ` · ${seats.length} ${t('seatsCount')}` : ''}</Text>
+        <Text style={{ color: colors.gray300 }}>{formatINR(fare)} {t('perSeat')}{seats.length ? ` · ${remainingSeats} remaining` : ''}</Text>
         {data.bus.description ? (
           <Text style={{ color: colors.gray300, backgroundColor: colors.gray900, borderRadius: radius.sm, padding: 10, marginTop: 4 }}>{data.bus.description}</Text>
         ) : null}
@@ -119,17 +174,17 @@ export default function TripScreen() {
         </Card>
       ) : result ? (
         <Card style={{ backgroundColor: colors.green50, borderColor: colors.green200, gap: 12 }}>
-          <Text style={{ color: colors.green700, fontWeight: '700', letterSpacing: 1.5, fontSize: 12, textTransform: 'uppercase' }}>{t('bookingConfirmed')}</Text>
-          <Text style={{ color: colors.green900, fontSize: 22, fontWeight: '700' }}>{t('ticketBooked')}</Text>
-          <Text style={{ color: colors.green900 }}>{t('ownerCallSoon')}</Text>
+          <Text style={{ color: colors.green700, fontWeight: '700', letterSpacing: 1.5, fontSize: 12, textTransform: 'uppercase' }}>{paymentComplete ? t('bookingConfirmed') : 'SEATS HELD'}</Text>
+          <Text style={{ color: colors.green900, fontSize: 22, fontWeight: '700' }}>{paymentComplete ? t('ticketBooked') : 'Complete payment to confirm your ticket'}</Text>
+          <Text style={{ color: colors.green900 }}>{paymentComplete ? t('ownerCallSoon') : seatLock.secondsRemaining > 0 ? `Hold expires in ${seatLock.formatCountdown}.` : 'The seat hold has expired.'}</Text>
           <Card style={{ gap: 10 }}>
             <Row label={t('bookingId')} value={result.bookingId} />
             <Row label={t('seatsLabel')} value={result.seats.seatNumbers?.join(', ') ?? '-'} />
-            <Row label={t('busOwner')} value={result.ownerName} />
-            <Row label={t('ownerPhone')} value={result.ownerPhone ?? t('ownerWillContact')} />
             <Row label={t('totalFare')} value={formatINR(result.total)} />
           </Card>
-          {result.ownerPhone ? <Button title={t('callOwner')} onPress={() => void Linking.openURL(`tel:${result.ownerPhone}`)} /> : null}
+          {!paymentComplete && seatLock.secondsRemaining > 0 ? <Button title={pay.isPending ? 'Opening secure checkout…' : 'Pay securely with Razorpay'} loading={pay.isPending} onPress={() => { setError(''); pay.mutate(); }} /> : null}
+          {paymentComplete && result.ownerPhone ? <Button title={t('callOwner')} onPress={() => void Linking.openURL(`tel:${result.ownerPhone}`)} /> : null}
+          {error ? <Notice tone="error">{error}</Notice> : null}
           <Button title={t('viewBookings')} variant="outline" onPress={() => router.replace('/settings/bookings?view=tickets')} />
         </Card>
       ) : (
@@ -151,4 +206,3 @@ export default function TripScreen() {
     </Screen>
   );
 }
-

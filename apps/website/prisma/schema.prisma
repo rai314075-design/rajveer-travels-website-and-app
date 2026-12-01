@@ -4,7 +4,7 @@
 
 generator client {
   provider     = "prisma-client-js"
-  engineType   = "binary"
+  engineType   = "client"
 }
 
 datasource db {
@@ -15,6 +15,7 @@ datasource db {
 enum Role {
   USER
   ADMIN
+  CONDUCTOR
 }
 
 enum BusType {
@@ -33,14 +34,18 @@ enum SeatStatus {
 enum BookingStatus {
   PENDING
   CONFIRMED
+  BOARDED
+  COMPLETED
   CANCELLED
   REFUNDED
+  EXPIRED
 }
 
 enum PaymentStatus {
   CREATED
   PAID
   FAILED
+  REFUND_PENDING
   REFUNDED
 }
 
@@ -103,6 +108,19 @@ model User {
   complaints Complaint[]
   refunds    RefundRequest[]
   mobileAuthCodes MobileAuthCode[]
+  auth0Identities Auth0Identity[]
+}
+
+// A user may have separate Auth0 database and social identities. Each verified
+// Auth0 subject maps to the same local account without replacing profile data.
+model Auth0Identity {
+  id        String   @id @default(cuid())
+  auth0Id   String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 // Short lived, single use bridge from the Auth0 browser login to the mobile JWT.
@@ -132,6 +150,8 @@ model Bus {
   ownerPhone        String?
   pickupLocation    String?
   dropLocation      String?
+  isSoldOut         Boolean  @default(false)
+  soldOutAt         DateTime?
   createdAt         DateTime @default(now())
   trips             Trip[]
 }
@@ -196,22 +216,104 @@ model Booking {
   passengerInfo  Json
   totalAmount    Decimal          @db.Decimal(10, 2)
   status         BookingStatus    @default(PENDING)
+  idempotencyKey String?          @unique
+  cancelledAt    DateTime?
+  cancelledByAdmin Boolean         @default(false)
+  ticketCode     String           @unique @default(cuid())
+  boardedAt      DateTime?
+  boardedBy      String?
+  completedAt    DateTime?
   createdAt      DateTime         @default(now())
   payment        Payment?
+  ticket         Ticket?
   complaints     Complaint[]
   refundRequest  RefundRequest?
+  boardingRecords BoardingRecord[]
+  scanLogs       ScanLog[]
+
+  @@index([status, cancelledAt])
+  @@index([status, createdAt])
+}
+
+model BoardingRecord {
+   id          String   @id @default(cuid())
+   bookingId   String
+   booking     Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+   seatNumber  String
+   boardedAt   DateTime
+   boardedBy   String
+   manualReason String?
+
+   @@unique([bookingId, seatNumber])
+   @@index([boardedBy, boardedAt])
+}
+
+model ScanLog {
+   id          String   @id @default(cuid())
+   ticketCode  String
+   bookingId   String?
+   booking     Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+   result      String
+   reason      String?
+   scannedBy   String
+   scannedAt   DateTime @default(now())
+   ip          String?
+
+   @@index([ticketCode, scannedAt])
+   @@index([bookingId, scannedAt])
 }
 
 model Payment {
   id                 String        @id @default(cuid())
   bookingId          String        @unique
   booking            Booking       @relation(fields: [bookingId], references: [id])
-  razorpayOrderId    String
-  razorpayPaymentId  String?
+  razorpayOrderId    String?       @unique
+  razorpayPaymentId  String?       @unique
+  razorpayRefundId   String?       @unique
   razorpaySignature  String?
+  idempotencyKey     String?       @unique
   amount             Decimal       @db.Decimal(10, 2)
   status             PaymentStatus @default(CREATED)
+  failureCode        String?
+  failureDescription String?
+  updatedAt          DateTime      @updatedAt
   createdAt          DateTime      @default(now())
+}
+
+model Ticket {
+  id          String   @id @default(cuid())
+  bookingId   String   @unique
+  booking     Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  pnr         String   @unique
+  qrToken     String
+  payload     Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model PaymentWebhookEvent {
+  id             String               @id @default(cuid())
+  gatewayEventId String               @unique
+  eventType      String
+  status         PaymentWebhookStatus @default(RECEIVED)
+  payload        Json
+  error          String?
+  receivedAt     DateTime             @default(now())
+  processedAt    DateTime?
+
+  @@index([status, receivedAt])
+}
+
+model BookingAuditLog {
+  id        String   @id @default(cuid())
+  bookingId String
+  userId    String?
+  action    String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([bookingId, createdAt])
+  @@index([userId, createdAt])
 }
 
 model Complaint {
@@ -238,6 +340,7 @@ model RefundRequest {
   upiId         String
   amount        Decimal      @db.Decimal(10, 2)
   cancellationOtp String?
+  seatNumbers    Json?
   status        RefundStatus @default(REQUESTED)
   adminMessage  String?
   createdAt     DateTime     @default(now())
@@ -277,9 +380,11 @@ model SeatReservation {
   status        ReservationStatus @default(AVAILABLE)
   lockedAt      DateTime?
   lockedUntil   DateTime?
+  lockedByUserId String?
 
   @@index([scheduleId, status])
   @@index([lockedUntil])
+  @@unique([scheduleId, seatTemplateId])
 }
 
 enum Deck {
@@ -295,5 +400,12 @@ enum SeatType {
 enum ReservationStatus {
   AVAILABLE
   LOCKED
+  PAYMENT_PENDING
   BOOKED
+}
+
+enum PaymentWebhookStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
 }

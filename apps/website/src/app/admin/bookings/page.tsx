@@ -15,7 +15,7 @@ type Booking = {
 };
 
 export default function AdminBookingsPage() {
-  const { data: bookings = [] } = useQuery<Booking[]>({
+  const { data: bookings = [], isLoading, error } = useQuery<Booking[]>({
     queryKey: ["admin-bookings"],
     queryFn: async () => {
       const response = await fetch("/api/admin/bookings");
@@ -63,6 +63,8 @@ export default function AdminBookingsPage() {
           Clear all cancelled ({cancelledCount})
         </button>
       </div>
+      {isLoading && <p className="rounded-lg bg-white p-5 text-sm text-gray-500">Loading bookings...</p>}
+      {error && <p className="rounded-lg bg-red-50 p-5 text-sm text-red-700">{error instanceof Error ? error.message : "Unable to load bookings"}</p>}
       <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
         <AdminBookingActions bookings={bookings} />
       </section>

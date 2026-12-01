@@ -208,7 +208,7 @@ export default function AdminBusesPage() {
         open={deleteConfirm.open}
         onOpenChange={(open) => setDeleteConfirm((prev) => ({ ...prev, open }))}
         title="Delete this bus?"
-        description={`Bus ${deleteConfirm.bus?.busNumber} will be permanently removed from the admin listing. If it has upcoming trips with active bookings, those must be cancelled or moved first.`}
+        description={`Bus ${deleteConfirm.bus?.busNumber} will be permanently removed. If it has upcoming trips with active bookings, cancel or move them first.`}
         onConfirm={async () => {
           if (deleteConfirm.bus) {
             await deleteMutation.mutateAsync(deleteConfirm.bus.id);

@@ -1,0 +1,6 @@
+{
+  "crons": [
+    { "path": "/api/cron/expire-seat-holds", "schedule": "* * * * *" },
+    { "path": "/api/cron/reconcile-payments", "schedule": "*/5 * * * *" }
+  ]
+}

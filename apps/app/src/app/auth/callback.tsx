@@ -4,7 +4,7 @@ import { Button, Notice, Screen, Spinner } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 
 export default function GoogleAuthCallback() {
-  const params = useLocalSearchParams<{ code?: string; error?: string }>();
+  const params = useLocalSearchParams<{ code?: string | string[]; error?: string | string[] }>();
   const code = Array.isArray(params.code) ? params.code[0] : params.code;
   const authError = Array.isArray(params.error) ? params.error[0] : params.error;
   const { completeGoogleSignIn } = useAuth();
@@ -15,7 +15,7 @@ export default function GoogleAuthCallback() {
     let active = true;
     void completeGoogleSignIn(code)
       .then(() => {
-        if (active) router.replace('/(tabs)/settings');
+        if (active) router.replace('/(tabs)/index');
       })
       .catch((cause: unknown) => {
         if (active) setError(cause instanceof Error ? cause.message : 'Something went wrong.');
@@ -31,7 +31,7 @@ export default function GoogleAuthCallback() {
     <Screen>
       {code && !error ? <Spinner /> : null}
       {message ? <Notice tone="error">{message}</Notice> : null}
-      {message ? <Button title="Back to Settings" onPress={() => router.replace('/(tabs)/settings')} /> : null}
+      {message ? <Button title="Back to Home" onPress={() => router.replace('/(tabs)/index')} /> : null}
     </Screen>
   );
 }

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@auth0/nextjs-auth0";
 import { z } from "zod";
-import type { Deck, SeatType, ReservationStatus } from "@/types/seat";
+import type { Deck, SeatType, ReservationStatus, SeatState } from "@/types/seat";
+import { cacheSeatMap, getCachedSeatMap } from "@/lib/redis";
 export const dynamic = "force-dynamic";
 
 
@@ -17,7 +17,6 @@ const statusSchema = z.object({
  * associated with the given trip/schedule.
  */
 export async function GET(req: NextRequest) {
-  const session = await getSession();
   // Status endpoint is public; anyone can check seat availability.
   // No auth required for read-only access.
   const { searchParams } = new URL(req.url);
@@ -28,6 +27,19 @@ export async function GET(req: NextRequest) {
       { error: "Missing tripId query parameter" },
       { status: 400 }
     );
+  }
+
+  const cached = await getCachedSeatMap<{
+    tripId: string;
+    seats: SeatState[];
+    totalSeats: number;
+    availableSeats: number;
+    remainingSeats: number;
+  }>(tripId);
+  if (cached) {
+    return NextResponse.json(cached, {
+      headers: { "Cache-Control": "public, max-age=2, stale-while-revalidate=5" },
+    });
   }
 
   const parsed = statusSchema.safeParse({ tripId });
@@ -69,6 +81,7 @@ export async function GET(req: NextRequest) {
         where: { scheduleId: tripId },
         select: {
           status: true,
+          bookingId: true,
           lockedAt: true,
           lockedUntil: true,
         },
@@ -77,7 +90,7 @@ export async function GET(req: NextRequest) {
   });
 
   // Build the response payload expected by the UI
-  const seats = seatTemplates.flatMap((tpl) => {
+  const seats = seatTemplates.flatMap((tpl): SeatState[] => {
     const res = tpl.reservations[0];
     if (!res) {
       // Defensive: if no reservation row exists, treat as AVAILABLE
@@ -98,15 +111,17 @@ export async function GET(req: NextRequest) {
       ];
     }
 
+    const isExpired = ["LOCKED", "PAYMENT_PENDING"].includes(res.status) && res.lockedUntil !== null && res.lockedUntil <= new Date();
     return [
       {
         seatTemplateId: tpl.id,
         seatNumber: tpl.seatNumber,
         type: tpl.type,
         deck: tpl.deck,
-        status: res.status as ReservationStatus,
-        lockedAt: res.lockedAt ? res.lockedAt.toISOString() : null,
-        lockedUntil: res.lockedUntil ? res.lockedUntil.toISOString() : null,
+        status: isExpired ? "AVAILABLE" : res.status as ReservationStatus,
+        lockedAt: isExpired ? null : res.lockedAt ? res.lockedAt.toISOString() : null,
+        lockedUntil: isExpired ? null : res.lockedUntil ? res.lockedUntil.toISOString() : null,
+        bookingId: res.bookingId,
         rowSpan: tpl.rowSpan,
         colSpan: tpl.colSpan,
         xPosition: tpl.xPosition,
@@ -115,5 +130,16 @@ export async function GET(req: NextRequest) {
     ];
   });
 
-  return NextResponse.json({ seats });
+  const availableSeats = seats.filter((seat) => seat.status === "AVAILABLE").length;
+  const payload = {
+    tripId,
+    seats,
+    totalSeats: seats.length,
+    availableSeats,
+    remainingSeats: availableSeats,
+  };
+  await cacheSeatMap(tripId, payload);
+  return NextResponse.json(payload, {
+    headers: { "Cache-Control": "public, max-age=2, stale-while-revalidate=5" },
+  });
 }

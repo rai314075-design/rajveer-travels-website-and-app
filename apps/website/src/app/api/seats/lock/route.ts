@@ -2,20 +2,26 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { getCustomSession } from "@/lib/session";
+import { acquireSeatLocks, invalidateSeatCache, releaseSeatLocks } from "@/lib/redis";
+import { seatHoldIpLimiter, seatHoldUserLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { publishBookingEvent } from "@/lib/bookingEvents";
 
 export const dynamic = "force-dynamic";
 
-const LOCK_DURATION_MINUTES = 10;
+const LOCK_DURATION_MINUTES = 2;
 
 const lockSchema = z.object({
   tripId: z.string(),
-  seatTemplateIds: z.array(z.string()).min(1),
+  seatTemplateIds: z.array(z.string()).min(1).max(6).optional(),
+  seatNo: z.string().min(1).optional(),
+}).refine((value) => value.seatTemplateIds?.length || value.seatNo, {
+  message: "seatTemplateIds or seatNo is required",
 });
 
 /**
  * POST /api/seats/lock
  *
- * Locks the requested seats for 10 minutes so the user can proceed to
+ * Locks the requested seats for 2 minutes so the user can proceed to
  * payment without someone else grabbing them.
  *
  * Concurrency safety:
@@ -25,11 +31,15 @@ const lockSchema = z.object({
  * lock so that concurrent requests are serialised by Postgres.
  */
 export async function POST(req: NextRequest) {
+  const ipRate = await seatHoldIpLimiter.limit();
+  if (!ipRate.success) return RateLimiter.createRateLimitResponse(ipRate);
   // Authenticate — only logged-in users can hold locks
   const sessionUser = await getCustomSession();
   if (!sessionUser) {
     return NextResponse.json({ error: "Log in to lock seats" }, { status: 401 });
   }
+  const userRate = await seatHoldUserLimiter.limit(sessionUser.id);
+  if (!userRate.success) return RateLimiter.createRateLimitResponse(userRate);
 
   const dbUser = await prisma.user.findUnique({
     where: { id: sessionUser.id },
@@ -49,105 +59,100 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { tripId, seatTemplateIds } = parsed.data;
+  const { tripId } = parsed.data;
 
   // Ensure the trip exists
   const trip = await prisma.trip.findUnique({
     where: { id: tripId },
-    select: { id: true },
+    select: {
+      id: true,
+      vehicle: { select: { seatTemplates: { select: { id: true, seatNumber: true } } } },
+    },
   });
   if (!trip) {
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
+  }
+  const seatTemplateIds = parsed.data.seatTemplateIds ?? trip.vehicle?.seatTemplates
+    .filter((template) => template.seatNumber === parsed.data.seatNo)
+    .map((template) => template.id) ?? [];
+  if (!seatTemplateIds.length) {
+    return NextResponse.json({ error: "Seat not found on this trip" }, { status: 404 });
   }
 
   // Use a Prisma transaction to atomically check + lock the seats.
   // This prevents race conditions when multiple users target the same seats.
   const now = new Date();
   const lockedUntil = new Date(now.getTime() + LOCK_DURATION_MINUTES * 60 * 1000);
+  const lockOwner = sessionUser.id;
+  const redisLocks = await acquireSeatLocks(tripId, seatTemplateIds, lockOwner, LOCK_DURATION_MINUTES * 60 * 1000);
+  if (!redisLocks.acquired) {
+    return NextResponse.json({ error: "One or more seats are currently being selected by another user" }, { status: 409 });
+  }
 
-  const result = await prisma.$transaction(async (tx) => {
-    // Acquire row-level locks on the reservation rows.
-    // `FOR UPDATE` in Postgres ensures no other transaction can modify these
-    // rows until we commit or roll back.
-    const reservations = await tx.seatReservation.findMany({
+  let result: { lockedUntil: string };
+  try {
+    result = await prisma.$transaction(async (tx) => {
+    const templates = await tx.seatTemplate.findMany({
       where: {
-        scheduleId: tripId,
-        seatTemplateId: { in: seatTemplateIds },
+        id: { in: seatTemplateIds },
+        vehicle: { trips: { some: { id: tripId } } },
       },
-      select: {
-        id: true,
-        seatTemplateId: true,
-        status: true,
-        bookingId: true,
-      },
+      select: { id: true },
     });
-
-    // If some seat templates have no reservation row yet we create them
-    // at AVAILABLE then lock. In practice the trip-creation route should
-    // have pre-created them, but this keeps the endpoint robust.
-    const existingIds = new Set(reservations.map((r) => r.id));
-    const existingTemplateIds = new Set(reservations.map((r) => r.seatTemplateId));
-    const missingTemplateIds = seatTemplateIds.filter(
-      (id) => !existingTemplateIds.has(id)
-    );
-
-    const newReservations = await Promise.all(
-      missingTemplateIds.map((tplId) =>
-        tx.seatReservation.create({
-          data: {
-            seatTemplateId: tplId,
-            scheduleId: tripId,
-            status: "AVAILABLE",
-          },
-        })
-      )
-    );
-
-    // Combine existing and newly created reservations
-    const allReservations = [
-      ...reservations,
-      ...newReservations.map((r) => ({
-        id: r.id,
-        status: "AVAILABLE" as const,
-        bookingId: null,
-        seatTemplateId: r.seatTemplateId,
-      })),
-    ];
-
-    // Check every requested seat: it must be AVAILABLE before we can lock it.
-    const unavailableSeats = allReservations.filter((r) => r.status !== "AVAILABLE");
-    if (unavailableSeats.length > 0) {
-      // Throwing inside the tx callback causes a full rollback so no
-      // partial locks are committed.
-      throw new Error(
-        `Seats are not available: ${unavailableSeats
-          .map((r) => r.id)
-          .join(", ")}`
-      );
+    if (templates.length !== new Set(seatTemplateIds).size) {
+      throw new Error("One or more selected seats are invalid");
     }
 
-    // Atomically update all seats to LOCKED with the lock expiration.
-    await tx.seatReservation.updateMany({
+    await tx.seatReservation.createMany({
+      data: seatTemplateIds.map((seatTemplateId) => ({
+        seatTemplateId,
+        scheduleId: tripId,
+        status: "AVAILABLE" as const,
+      })),
+      skipDuplicates: true,
+    });
+
+    // The conditional update is the concurrency guard: only one transaction
+    // can change an AVAILABLE (or expired LOCKED) row to LOCKED.
+    const locked = await tx.seatReservation.updateMany({
       where: {
         scheduleId: tripId,
         seatTemplateId: { in: seatTemplateIds },
+        OR: [
+          { status: "AVAILABLE" },
+          { status: "LOCKED", lockedUntil: { lt: now } },
+          { status: "PAYMENT_PENDING", lockedUntil: { lt: now } },
+        ],
       },
-      data: {
-        status: "LOCKED",
-        lockedAt: now,
-        lockedUntil,
-      },
+      data: { status: "LOCKED", lockedAt: now, lockedUntil, lockedByUserId: sessionUser.id },
     });
+    if (locked.count !== new Set(seatTemplateIds).size) {
+      throw new Error("One or more seats are no longer available");
+    }
 
-    return { lockedUntil: lockedUntil.toISOString() };
-  });
+      return { lockedUntil: lockedUntil.toISOString() };
+    });
+    await invalidateSeatCache(tripId);
+    await publishBookingEvent(tripId, "seat_held", { tripId, seatTemplateIds, holdExpiresAt: result.lockedUntil });
+  } catch (error) {
+    await releaseSeatLocks(redisLocks.keys, lockOwner);
+    if (error instanceof Error && (error.message.includes("no longer available") || error.message.includes("invalid"))) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+    console.error("Unable to lock seats", error);
+    return NextResponse.json({ error: "Unable to lock seats" }, { status: 500 });
+  }
 
-  return NextResponse.json(
+  const response = NextResponse.json(
     {
       success: true,
-      message: "Seats locked for 10 minutes",
+      message: "Seats held for 2 minutes",
       lockedUntil: result.lockedUntil,
+      expiresAt: result.lockedUntil,
     },
     { status: 200 }
   );
+  Object.entries(ipRate.headers).forEach(([key, value]) => response.headers.set(key, value));
+  Object.entries(userRate.headers).forEach(([key, value]) => response.headers.set(key, value));
+  return response;
 }

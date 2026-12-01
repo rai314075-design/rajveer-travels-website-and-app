@@ -67,6 +67,7 @@ export default async function SearchPage({
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-semibold text-gray-950">{trip.bus.operator} · {trip.bus.busNumber}</p>
                 <span className="rounded-full bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700">{trip.bus.type.replace(/_/g, " ")}</span>
+                {trip.bus.isSoldOut ? <span className="ml-2 rounded-full bg-red-50 px-2 py-1 text-xs font-medium text-red-600">Sold out</span> : null}
               </div>
               <div className="text-right">
                 <p className="text-xs text-gray-500">Starting from</p>

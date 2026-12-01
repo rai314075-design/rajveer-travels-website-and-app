@@ -1,115 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
+import { VerifyPaymentRequestSchema } from "@rajveer/shared";
+import { getCustomSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { connectMongo } from "@/lib/mongodb";
-import Notification from "@/models/Notification";
-import { sendAdminBookingAlerts } from "@/lib/adminNotifications";
-import { getSession } from "@auth0/nextjs-auth0";
+import { confirmRazorpayPayment, PaymentConfirmationError } from "@/lib/bookingPayment";
+import { fetchRazorpayPayment, verifyRazorpaySignature } from "@/lib/razorpay";
+import { invalidateSeatCache } from "@/lib/redis";
+import { paymentConfirmLimiter, RateLimiter } from "@/lib/rate-limiter";
+
 export const dynamic = "force-dynamic";
 
-
-// Manual UPI QR confirmation flow. The user pays via bus owner details, then confirms payment.
+/** Client callback is only a verified fast path. The webhook remains authoritative. */
 export async function POST(req: NextRequest) {
+  const session = await getCustomSession();
+  if (!session) return NextResponse.json({ error: "Log in to verify payment" }, { status: 401 });
+  const rate = await paymentConfirmLimiter.limit(session.id);
+  if (!rate.success) return RateLimiter.createRateLimitResponse(rate);
+  const parsed = VerifyPaymentRequestSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid Razorpay response" }, { status: 400 });
+
+  const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature, bookingId } = parsed.data;
+  if (!verifyRazorpaySignature({ razorpayOrderId: orderId, razorpayPaymentId: paymentId, razorpaySignature: signature })) {
+    return NextResponse.json({ error: "Payment signature is invalid" }, { status: 400 });
+  }
+  const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: orderId }, include: { booking: true } });
+  if (!payment || payment.bookingId !== bookingId || payment.booking.userId !== session.id) return NextResponse.json({ error: "Payment order not found" }, { status: 404 });
   try {
-    const session = await getSession();
-    if (!session?.user?.sub) return NextResponse.json({ error: "Log in to confirm a booking" }, { status: 401 });
-    const user = await prisma.user.findUnique({ where: { auth0Id: session.user.sub }, select: { id: true, phoneVerified: true, emailVerified: true } });
-    if (!user || !user.emailVerified || !user.phoneVerified) return NextResponse.json({ error: "Verify your email and phone number before booking" }, { status: 403 });
-    const { bookingId, paymentReference } = await req.json();
-
-    if (!bookingId) {
-      return NextResponse.json({ error: "Booking ID is required" }, { status: 400 });
+    const verified = await fetchRazorpayPayment(paymentId);
+    if (verified.order_id !== orderId || verified.currency !== "INR" || verified.amount !== Math.round(Number(payment.amount) * 100) || verified.status !== "captured") {
+      return NextResponse.json({ error: "Razorpay payment does not match this booking" }, { status: 409 });
     }
-
-    const existingBooking = await prisma.booking.findUnique({ where: { id: bookingId }, select: { userId: true } });
-    if (!existingBooking) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
-    if (existingBooking.userId !== user.id) return NextResponse.json({ error: "Booking does not belong to this user" }, { status: 403 });
-
-    const booking = await prisma.booking.update({
-      where: { id: bookingId },
-      data: { status: "CONFIRMED" },
-      include: {
-        seats: true,
-        user: true,
-        trip: {
-          include: {
-            bus: true,
-            route: true,
-            vehicle: { include: { seatTemplates: true } },
-          },
-        },
-      },
-    });
-
-    // Find seat template IDs for the booked seat numbers
-    const bookedSeatNumbers = new Set(booking.seats.map((s) => s.seatNumber));
-    const bookedSeatTemplateIds = booking.trip.vehicle?.seatTemplates
-      ?.filter((tpl) => bookedSeatNumbers.has(tpl.seatNumber))
-      .map((tpl) => tpl.id) || [];
-
-    await prisma.payment.upsert({
-      where: { bookingId: booking.id },
-      update: {
-        status: "PAID",
-        razorpayPaymentId: paymentReference || "UPI_MANUAL",
-      },
-      create: {
-        bookingId: booking.id,
-        amount: booking.totalAmount,
-        status: "PAID",
-        razorpayOrderId: `manual_${booking.id}`,
-        razorpayPaymentId: paymentReference || "UPI_MANUAL",
-      },
-    });
-
-    await prisma.seat.updateMany({
-      where: { bookingId: booking.id },
-      data: { status: "BOOKED" },
-    });
-    // Also mark the seat reservations as BOOKED so /api/seats/status returns
-    // BOOKED for everyone (booker, admin, and all other users).
-    if (bookedSeatTemplateIds.length > 0) {
-      await prisma.seatReservation.updateMany({
-        where: {
-          scheduleId: booking.trip.id,
-          seatTemplateId: { in: bookedSeatTemplateIds },
-        },
-        data: { status: "BOOKED" },
-      });
-    }
-
-    await connectMongo();
-    await Notification.create({
-      userId: booking.userId,
-      type: "BOOKING_CONFIRMED",
-      message: `Your Rajveer Travels booking ${booking.id} is confirmed via UPI payment.`,
-    });
-
-    await sendAdminBookingAlerts({
-      bookingId: booking.id,
-      customerName: booking.user.name,
-      customerEmail: booking.user.email,
-      customerPhone: booking.user.phone,
-      busNumber: booking.trip.bus.busNumber,
-      busOwnerPhone: booking.trip.bus.ownerPhone,
-      pickupLocation: booking.trip.bus.pickupLocation,
-      dropLocation: booking.trip.bus.dropLocation,
-      departureTime: booking.trip.departureTime,
-      source: booking.trip.route.source,
-      destination: booking.trip.route.destination,
-    });
-
-    return NextResponse.json({
-      success: true,
-      bookingId: booking.id,
-      paymentMethod: "UPI_QR",
-      paymentReference: paymentReference || "UPI_MANUAL",
-      busUpiId: booking.trip.bus.upiId,
-      busOwnerPhone: booking.trip.bus.ownerPhone,
-      pickupLocation: booking.trip.bus.pickupLocation,
-      dropLocation: booking.trip.bus.dropLocation,
-    });
-  } catch (err) {
-    console.error(err);
-    return NextResponse.json({ error: "Payment confirmation failed" }, { status: 500 });
+    const result = await confirmRazorpayPayment({ orderId, paymentId, signature, amountPaise: verified.amount });
+    await invalidateSeatCache(payment.booking.tripId);
+    return NextResponse.json({ verified: true, status: "PAID", success: true, bookingId: result.bookingId, alreadyProcessed: result.alreadyProcessed }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof PaymentConfirmationError) return NextResponse.json({ error: error.message, refundRequired: error.message.includes("expired") || error.message.includes("conflict") }, { status: 409 });
+    console.error("Unable to verify Razorpay payment", error);
+    return NextResponse.json({ error: "Unable to verify payment. We will reconcile it automatically." }, { status: 503 });
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -11,6 +11,11 @@ type Booking = {
   phone: string | null;
   source: string;
   destination: string;
+  cancelledAt?: string | Date | null;
+  cancelledByAdmin?: boolean;
+  refundRequest?: { status: string; amount: number | string; createdAt: string | Date } | null;
+  ticketCode?: string;
+  scanLogs?: Array<{ result: string; reason: string | null; scannedAt: string | Date }>;
 };
 
 interface AdminBookingActionsProps {
@@ -23,6 +28,10 @@ export default function AdminBookingActions({ bookings }: AdminBookingActionsPro
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
 
+  useEffect(() => {
+    setItems(bookings);
+  }, [bookings]);
+
   const cancelMutation = useMutation({
     mutationFn: async (booking: Booking) => {
       const response = await fetch(`/api/admin/bookings/${booking.id}/cancel`, { method: "POST" });
@@ -31,7 +40,11 @@ export default function AdminBookingActions({ bookings }: AdminBookingActionsPro
       return data;
     },
     onSuccess: (_data, booking) => {
-      setItems((current) => current.map((item) => (item.id === booking.id ? { ...item, status: "CANCELLED" } : item)));
+      setItems((current) => current.map((item) => (
+        item.id === booking.id
+          ? { ...item, status: "CANCELLED", cancelledAt: new Date().toISOString(), cancelledByAdmin: true }
+          : item
+      )));
       setNotice("Ticket cancelled successfully");
     },
     onError: (error) => {
@@ -101,6 +114,17 @@ export default function AdminBookingActions({ bookings }: AdminBookingActionsPro
                   "Phone not provided"
                 )}
               </p>
+              {booking.ticketCode && <p className="mt-1 font-mono text-xs text-gray-500">Ticket: {booking.ticketCode}</p>}
+              {booking.scanLogs && booking.scanLogs.length > 0 && (
+                <p className="mt-1 text-xs text-red-700">Scan attempts: {booking.scanLogs.length}</p>
+              )}
+              {booking.status === "CANCELLED" && booking.cancelledAt && (
+                <p className="mt-1 text-xs text-red-700">
+                  Cancelled by {booking.cancelledByAdmin ? "admin" : "passenger"} on{" "}
+                  {new Date(booking.cancelledAt).toLocaleString()}
+                  {booking.refundRequest && ` · Refund: ${booking.refundRequest.status}`}
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-3 flex-wrap">
               <span

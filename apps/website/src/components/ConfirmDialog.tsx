@@ -54,14 +54,17 @@ export default function ConfirmDialog({
 
   return (
     <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
-      <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm" />
-      <AlertDialog.Content className="fixed top-[50%] left-[50%] z-50 grid w-[90vw] max-w-lg gap-4 rounded-md border bg-popover p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 sm:max-w-md">
+      <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
+      <AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border border-gray-200 bg-white p-6 text-gray-950 shadow-2xl sm:max-w-md">
         <div className="flex flex-col space-y-2 text-center sm:text-left">
-          <AlertDialog.Title className="text-lg font-semibold text-popover-foreground">{title}</AlertDialog.Title>
-          <AlertDialog.Description className="text-sm text-popover-foreground">{description}</AlertDialog.Description>
+          <AlertDialog.Title className="text-lg font-semibold text-gray-950">{title}</AlertDialog.Title>
+          <AlertDialog.Description className="text-sm leading-6 text-gray-600">{description}</AlertDialog.Description>
         </div>
         <div className="flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2">
-          <AlertDialog.Cancel className="flex h-10 w-full rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-popover-foreground hover:bg-accent/20 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95">
+          <AlertDialog.Cancel
+            disabled={loading || mutation.isPending}
+            className="flex h-10 w-full rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
             Cancel
           </AlertDialog.Cancel>
           <button

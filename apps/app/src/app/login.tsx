@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { AuthHeader } from '@/components/AuthHeader';
-import { GoogleSignInButton } from '@/components/GoogleSignInButton';
-import { PasswordField } from '@/components/PasswordField';
+import { GoogleButton } from '@/components/GoogleButton';
 import { Button, Card, Field, Notice, Screen } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { useT } from '@/lib/i18n';
@@ -11,23 +10,26 @@ import { colors } from '@/lib/theme';
 
 export default function Login() {
   const t = useT();
-  const { signIn } = useAuth();
+  const { signInWithEmail, signInWithGoogle } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const submit = async () => {
+  const start = async (action: () => Promise<void | boolean>, returnToHome = false) => {
     if (busy) return;
-    if (!email.trim() || !password) return setError(t('fillAll'));
     setBusy(true);
     setError('');
     try {
-      await signIn(email, password);
-      if (router.canGoBack()) router.back();
-      else router.replace('/');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t('error'));
+      const result = await action();
+      if (returnToHome && result === false) return;
+      // Deep-link callbacks can replace the callback screen with the home tabs
+      // before the browser promise resolves. Going back here would reopen login.
+      if (returnToHome) router.replace('/(tabs)/index');
+      else if (router.canGoBack()) router.back();
+      else router.replace('/(tabs)/index');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('error'));
     } finally {
       setBusy(false);
     }
@@ -36,17 +38,51 @@ export default function Login() {
   return (
     <Screen>
       <AuthHeader title={t('welcomeBack')} subtitle={t('loginSub')} brand={t('brand')} action={t('bookABus')} />
-      <Card style={{ gap: 18, padding: 20, borderRadius: 20 }}>
-        <Field label={t('email')} value={email} onChangeText={(value) => { setEmail(value); setError(''); }} placeholder="john@example.com" keyboardType="email-address" autoCapitalize="none" autoComplete="email" autoCorrect={false} />
-        <PasswordField label={t('password')} value={password} onChangeText={(value) => { setPassword(value); setError(''); }} autoComplete="current-password" onSubmitEditing={submit} returnKeyType="go" />
+      <Card style={{ gap: 14, padding: 20, borderRadius: 20 }}>
         {error ? <Notice tone="error">{error}</Notice> : null}
-        <Button title={busy ? t('loggingIn') : t('login')} loading={busy} onPress={submit} />
+        <Field
+          label={t('email')}
+          value={email}
+          onChangeText={setEmail}
+          placeholder="you@example.com"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoComplete="email"
+          textContentType="emailAddress"
+          editable={!busy}
+        />
+        <Field
+          label={t('password')}
+          value={password}
+          onChangeText={setPassword}
+          placeholder="Enter your password"
+          secureTextEntry
+          autoCapitalize="none"
+          autoComplete="current-password"
+          textContentType="password"
+          editable={!busy}
+        />
+        <Button
+          title={busy ? t('loggingIn') : t('login')}
+          loading={busy}
+          disabled={!email.trim() || !password}
+          onPress={() => void start(() => signInWithEmail(email, password))}
+        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, height: 1, backgroundColor: colors.gray200 }} />
+          <Text style={{ color: colors.gray500, fontSize: 12 }}>{t('orContinueWith')}</Text>
+          <View style={{ flex: 1, height: 1, backgroundColor: colors.gray200 }} />
+        </View>
+        <GoogleButton title={t('continueGoogle')} loading={busy} onPress={() => {
+          if (__DEV__) console.info('[AUTH SCREEN] Login: Google sign-in tapped');
+          void start(signInWithGoogle, true);
+        }} />
+        <View style={{ height: 1, backgroundColor: colors.gray200, marginVertical: 2 }} />
         <Pressable accessibilityRole="button" onPress={() => router.replace('/register')} style={{ paddingVertical: 4 }}>
           <Text style={{ textAlign: 'center', color: colors.gray600 }}>
             {t('noAccount')} <Text style={{ color: colors.brand600, fontWeight: '600' }}>{t('register')}</Text>
           </Text>
         </Pressable>
-        <GoogleSignInButton dividerLabel={t('or')} dividerPosition="before" />
       </Card>
       <View style={{ alignItems: 'center', paddingHorizontal: 16 }}>
         <Text style={{ color: colors.gray500, fontSize: 12, textAlign: 'center', lineHeight: 18 }}>{t('authBookingHint')}</Text>

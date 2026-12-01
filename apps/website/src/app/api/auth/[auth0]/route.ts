@@ -1,9 +1,10 @@
 import { handleAuth, handleCallback, handleLogin, handleLogout } from "@auth0/nextjs-auth0";
 import { prisma } from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
-import { isAllowedMobileAuthRedirect } from "@/lib/mobileAuthRedirect";
+import { isAllowedMobileAuthRedirect, isAllowedMobileLogoutRedirect } from "@/lib/mobileAuthRedirect";
 import { getRequestOrigin } from "@/lib/requestOrigin";
 import { safeReturnTo } from "@/lib/safeReturnTo";
+import { authLimiter, RateLimiter } from "@/lib/rate-limiter";
 export const dynamic = "force-dynamic";
 
 function getWebsiteLogoutUrl(req: NextRequest): string {
@@ -26,10 +27,13 @@ function getWebsiteLogoutUrl(req: NextRequest): string {
 }
 
 
-// Wraps the Auth0 callback so a matching User row is created in Postgres
-// the first time someone logs in (auth0Id, email, name synced from the Auth0 profile).
+// Keep the existing website Google sign-in behavior: create or update the
+// local account directly from the Auth0 social profile.
 export const GET = handleAuth({
   callback: async (req: NextRequest, ctx: any) => {
+    if (process.env.NODE_ENV !== "production") {
+      console.info("[AUTH] Auth0 callback request received", { path: req.nextUrl.pathname });
+    }
     return handleCallback(req, ctx, {
       // Use the authority that received the callback, so mobile development can
       // use the developer machine's LAN host as well as localhost.
@@ -37,9 +41,9 @@ export const GET = handleAuth({
       afterCallback: async (_req: NextRequest, session: any) => {
         if (session?.user) {
           const email = (session.user.email ?? `${session.user.sub.replace(/[^a-zA-Z0-9]/g, "_")}@phone.local`).toLowerCase();
+          const configuredAdminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+          const isConfiguredAdmin = session.user.email_verified === true && Boolean(configuredAdminEmail && email === configuredAdminEmail);
           const phone = session.user.phone_number ?? null;
-          // If this verified Google email already has an email/password account,
-          // attach Auth0 to that row so the website and mobile app share one user.
           if (session.user.email_verified === true && session.user.email) {
             const existingEmailAccount = await prisma.user.findUnique({
               where: { email },
@@ -51,6 +55,7 @@ export const GET = handleAuth({
                 data: {
                   auth0Id: session.user.sub,
                   emailVerified: true,
+                  ...(isConfiguredAdmin ? { role: "ADMIN", isSuperAdmin: true } : {}),
                   ...(phone ? { phone, phoneVerified: session.user.phone_number_verified === true } : {}),
                 },
               });
@@ -61,10 +66,9 @@ export const GET = handleAuth({
             where: { auth0Id: session.user.sub },
             update: {
               name: session.user.name ?? "Traveler",
-              // The email is set once at registration and never re-synced, so
-              // it cannot drift if the identity provider changes it later.
               ...(phone ? { phone, phoneVerified: session.user.phone_number_verified === true } : {}),
               ...(session.user.email_verified === true ? { emailVerified: true } : {}),
+              ...(isConfiguredAdmin ? { role: "ADMIN", isSuperAdmin: true } : {}),
             },
             create: {
               auth0Id: session.user.sub,
@@ -73,8 +77,8 @@ export const GET = handleAuth({
               phone,
               phoneVerified: session.user.phone_number_verified === true,
               emailVerified: session.user.email_verified === true,
-              role: email === process.env.ADMIN_EMAIL?.toLowerCase() ? "ADMIN" : "USER",
-              isSuperAdmin: email === process.env.ADMIN_EMAIL?.toLowerCase(),
+              role: isConfiguredAdmin ? "ADMIN" : "USER",
+              isSuperAdmin: isConfiguredAdmin,
             },
           });
         }
@@ -82,37 +86,59 @@ export const GET = handleAuth({
       },
     });
   },
-  login: (req: NextRequest, ctx: any) => {
+  login: async (req: NextRequest, ctx: any) => {
+    const rate = await authLimiter.limit();
+    if (!rate.success) return RateLimiter.createRateLimitResponse(rate);
     const method = req.nextUrl.searchParams.get("method");
-    const mobileRedirect = req.nextUrl.searchParams.get("redirectUri");
+    const appReturnUri = req.nextUrl.searchParams.get("appReturnUri") ?? req.nextUrl.searchParams.get("redirectUri");
     const mobileGoogle = method === "google" && req.nextUrl.searchParams.get("client") === "mobile";
-    if (mobileGoogle && (!mobileRedirect || !isAllowedMobileAuthRedirect(mobileRedirect))) {
-      return NextResponse.json({ error: "Invalid mobile sign-in callback." }, { status: 400 });
-    }
-    const mobileReturnTo = mobileGoogle
-      ? `/api/mobile/auth/complete?redirectUri=${encodeURIComponent(mobileRedirect!)}`
-      : null;
-    const returnTo = mobileReturnTo ?? safeReturnTo(req.nextUrl.searchParams.get("returnTo"));
-    const connection = method === "google"
-      ? process.env.AUTH0_GOOGLE_CONNECTION
-      : method === "phone"
-        ? process.env.AUTH0_PHONE_CONNECTION
-        : undefined;
+    const mobilePlatform = req.nextUrl.searchParams.get("platform");
     const mobileCallback = mobileGoogle
       ? new URL("/api/auth/callback", getRequestOrigin(req)).toString()
       : undefined;
-
-    return handleLogin(req, ctx, {
+    if (process.env.NODE_ENV !== "production") {
+      console.info("[AUTH] Login started", {
+        method: method ?? "default",
+        client: mobileGoogle ? "mobile" : "web",
+        ...(mobileGoogle ? { platform: mobilePlatform ?? "unknown" } : {}),
+        ...(mobileGoogle ? {
+          auth0Callback: mobileCallback,
+          appReturn: appReturnUri?.startsWith("exp://") ? "expo-go" : "installed-app",
+        } : {}),
+      });
+    }
+    if (mobileGoogle && (!appReturnUri || !isAllowedMobileAuthRedirect(appReturnUri))) {
+      return NextResponse.json({ error: "Invalid mobile sign-in callback." }, { status: 400 });
+    }
+    const mobileReturnTo = mobileGoogle
+      ? `/api/mobile/auth/complete?appReturnUri=${encodeURIComponent(appReturnUri!)}${mobilePlatform === "android" ? "&platform=android" : ""}`
+      : null;
+    const returnTo = mobileReturnTo ?? safeReturnTo(req.nextUrl.searchParams.get("returnTo"));
+    const connection = method === "google"
+      ? process.env.AUTH0_GOOGLE_CONNECTION || "google-oauth2"
+      : method === "phone"
+        ? process.env.AUTH0_PHONE_CONNECTION
+        : undefined;
+    const response = await handleLogin(req, ctx, {
       returnTo,
       authorizationParams: {
         ...(mobileCallback ? { redirect_uri: mobileCallback } : {}),
         ...(connection ? { connection } : {}),
       },
     });
+    Object.entries(rate.headers).forEach(([key, value]) => response.headers.set(key, value));
+    return response;
   },
   logout: async (req: NextRequest, ctx: any) => {
+    const mobileLogout = req.nextUrl.searchParams.get("client") === "mobile";
+    const appReturnUri = req.nextUrl.searchParams.get("appReturnUri");
+    if (mobileLogout && (!appReturnUri || !isAllowedMobileLogoutRedirect(appReturnUri))) {
+      return NextResponse.json({ error: "Invalid mobile logout callback." }, { status: 400 });
+    }
     const response = await handleLogout(req, ctx, {
-      returnTo: getWebsiteLogoutUrl(req),
+      // The website's post-logout destination remains unchanged. Mobile only
+      // differs in returning to its validated app deep link after Auth0 logout.
+      returnTo: mobileLogout ? appReturnUri! : getWebsiteLogoutUrl(req),
     }) as NextResponse;
     response.cookies.set("session_token", "", {
       httpOnly: true,

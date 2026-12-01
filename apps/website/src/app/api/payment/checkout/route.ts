@@ -1,0 +1,49 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { verifyPaymentCheckoutToken } from "@/lib/paymentCheckoutToken";
+import { confirmRazorpayPayment, PaymentConfirmationError } from "@/lib/bookingPayment";
+import { fetchRazorpayPayment, verifyRazorpaySignature } from "@/lib/razorpay";
+import { invalidateSeatCache } from "@/lib/redis";
+import { paymentConfirmLimiter, RateLimiter } from "@/lib/rate-limiter";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(req: NextRequest) {
+  const token = req.nextUrl.searchParams.get("token") ?? "";
+  try {
+    const claims = await verifyPaymentCheckoutToken(token);
+    const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: claims.orderId } });
+    if (!payment || payment.bookingId !== claims.bookingId || payment.status === "PAID") return NextResponse.json({ error: "Checkout is no longer available" }, { status: 409 });
+    return NextResponse.json({ keyId: process.env.RAZORPAY_KEY_ID, orderId: claims.orderId, amount: Math.round(Number(payment.amount) * 100), currency: "INR", bookingId: claims.bookingId }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
+    return NextResponse.json({ error: "Payment checkout link expired. Return to the app and try again." }, { status: 401 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const body = await req.json().catch(() => null) as { token?: unknown; razorpay_order_id?: unknown; razorpay_payment_id?: unknown; razorpay_signature?: unknown } | null;
+  if (typeof body?.token !== "string" || typeof body.razorpay_order_id !== "string" || typeof body.razorpay_payment_id !== "string" || typeof body.razorpay_signature !== "string") {
+    return NextResponse.json({ error: "Invalid payment response" }, { status: 400 });
+  }
+  try {
+    const claims = await verifyPaymentCheckoutToken(body.token);
+    const rate = await paymentConfirmLimiter.limit(claims.userId);
+    if (!rate.success) return RateLimiter.createRateLimitResponse(rate);
+    if (claims.orderId !== body.razorpay_order_id || !verifyRazorpaySignature({ razorpayOrderId: body.razorpay_order_id, razorpayPaymentId: body.razorpay_payment_id, razorpaySignature: body.razorpay_signature })) {
+      return NextResponse.json({ error: "Payment signature is invalid" }, { status: 400 });
+    }
+    const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: claims.orderId }, include: { booking: true } });
+    if (!payment || payment.bookingId !== claims.bookingId || payment.booking.userId !== claims.userId) return NextResponse.json({ error: "Payment order not found" }, { status: 404 });
+    const gatewayPayment = await fetchRazorpayPayment(body.razorpay_payment_id);
+    if (gatewayPayment.order_id !== claims.orderId || gatewayPayment.currency !== "INR" || gatewayPayment.amount !== Math.round(Number(payment.amount) * 100) || gatewayPayment.status !== "captured") {
+      return NextResponse.json({ error: "Payment is not captured for this booking" }, { status: 409 });
+    }
+    const result = await confirmRazorpayPayment({ orderId: claims.orderId, paymentId: body.razorpay_payment_id, signature: body.razorpay_signature, amountPaise: gatewayPayment.amount });
+    await invalidateSeatCache(payment.booking.tripId);
+    return NextResponse.json({ success: true, bookingId: result.bookingId, returnUri: claims.returnUri }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof PaymentConfirmationError) return NextResponse.json({ error: error.message }, { status: 409 });
+    console.error("Hosted checkout verification failed", error);
+    return NextResponse.json({ error: "Payment could not yet be verified" }, { status: 503 });
+  }
+}

@@ -11,7 +11,7 @@ export async function GET() {
 
   const user = await prisma.user.findUnique({
     where: { id: sessionUser.id },
-    select: { id: true, name: true, email: true, phone: true, address: true, language: true, phoneVerified: true, emailVerified: true },
+    select: { id: true, name: true, email: true, phone: true, address: true, language: true, phoneVerified: true, emailVerified: true, role: true },
   });
   if (!user) return NextResponse.json({ error: "Not logged in" }, { status: 401 });
   return NextResponse.json({ user });

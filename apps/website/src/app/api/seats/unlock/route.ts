@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@auth0/nextjs-auth0";
 import { z } from "zod";
+import { getCustomSession } from "@/lib/session";
+import { getSeatLocks, invalidateSeatCache, releaseSeatLock, seatLockKey } from "@/lib/redis";
+import { publishBookingEvent } from "@/lib/bookingEvents";
 export const dynamic = "force-dynamic";
 
 
@@ -17,13 +19,13 @@ const unlockSchema = z.object({
  * locked the seat (or an admin) can unlock it.
  */
 export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session?.user?.sub) {
+  const sessionUser = await getCustomSession();
+  if (!sessionUser) {
     return NextResponse.json({ error: "Log in to unlock seats" }, { status: 401 });
   }
 
   const dbUser = await prisma.user.findUnique({
-    where: { auth0Id: session.user.sub },
+    where: { id: sessionUser.id },
     select: { id: true, role: true },
   });
   if (!dbUser) {
@@ -46,14 +48,24 @@ export async function POST(req: NextRequest) {
     },
     select: {
       id: true,
+      seatTemplateId: true,
       status: true,
+      lockedByUserId: true,
     },
   });
 
   // Only unlock seats that are actually locked
   const lockedIds = reservations
-    .filter((r) => r.status === "LOCKED")
+    .filter((r) => r.status === "LOCKED" && (r.lockedByUserId === sessionUser.id || dbUser.role === "ADMIN"))
     .map((r) => r.id);
+
+  const redisLocks = await getSeatLocks(tripId, seatTemplateIds);
+  await Promise.all(seatTemplateIds.map(async (seatTemplateId) => {
+    const lock = redisLocks.get(seatTemplateId);
+    if (lock && (lock.owner === sessionUser.id || dbUser.role === "ADMIN")) {
+      await releaseSeatLock(seatLockKey(tripId, seatTemplateId), lock.owner);
+    }
+  }));
 
   if (lockedIds.length === 0) {
     return NextResponse.json({
@@ -68,8 +80,11 @@ export async function POST(req: NextRequest) {
       status: "AVAILABLE",
       lockedAt: null,
       lockedUntil: null,
+      lockedByUserId: null,
     },
   });
+  await invalidateSeatCache(tripId);
+  await publishBookingEvent(tripId, "seat_released", { tripId, seatTemplateIds: reservations.filter((reservation) => lockedIds.includes(reservation.id)).map((reservation) => reservation.seatTemplateId) });
 
   return NextResponse.json({ success: true });
 }

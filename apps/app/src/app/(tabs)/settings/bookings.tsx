@@ -17,19 +17,26 @@ export default function Bookings() {
   const showingHistory = view === 'history';
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: ['bookings'], queryFn: () => api('/api/bookings', { schema: BookingListSchema }), enabled: Boolean(user) });
+  const query = useQuery({
+    queryKey: ['bookings'],
+    queryFn: () => api(`/api/bookings${showingHistory ? '?status=CANCELLED' : ''}`, { schema: BookingListSchema }),
+    enabled: Boolean(user),
+  });
 
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [upiId, setUpiId] = useState('');
+  const [cancelSeats, setCancelSeats] = useState<string[]>([]);
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
   const cancel = useMutation({
-    mutationFn: (vars: { id: string; upiId: string }) =>
-      api(`/api/bookings/${vars.id}/cancel`, { method: 'POST', body: { upiId: vars.upiId.trim() } }),
+    mutationFn: (vars: { id: string; upiId: string; seatNumbers: string[] }) =>
+      api(`/api/bookings/${vars.id}/cancel`, { method: 'POST', body: { upiId: vars.upiId.trim() || undefined, seatNumbers: vars.seatNumbers } }),
     onSuccess: () => {
       setMessage({ tone: 'success', text: t('cancelSent') });
       setCancelId(null);
       setUpiId('');
+      setCancelSeats([]);
+      void queryClient.invalidateQueries({ queryKey: ['bookings'] });
     },
     onError: (e: Error) => setMessage({ tone: 'error', text: e.message }),
   });
@@ -81,7 +88,7 @@ export default function Bookings() {
       ) : null}
 
       {visibleBookings.map((b) => {
-        const canCancel = ['CONFIRMED', 'PENDING'].includes(b.status);
+        const canCancel = b.status === 'CONFIRMED' && b.payment?.status === 'PAID';
         const canDelete = ['CANCELLED', 'REFUNDED'].includes(b.status) || (b.status === 'PENDING' && b.payment?.status !== 'PAID');
         const phone = b.trip.bus.ownerPhone;
         return (
@@ -101,7 +108,7 @@ export default function Bookings() {
             </Pressable>
 
             <View style={{ gap: 8, marginTop: 8 }}>
-              {canCancel ? <Button small variant="amber" title={t('requestCancel')} onPress={() => { setCancelId(b.id); setMessage(null); }} /> : null}
+              {canCancel ? <Button small variant="amber" title={t('requestCancel')} onPress={() => { setCancelId(b.id); setCancelSeats((b.passengerInfo as { seatNumbers?: string[] }).seatNumbers ?? []); setMessage(null); }} /> : null}
               {canDelete ? <Button small variant="danger" title={b.status === 'PENDING' ? t('cancelDelete') : t('deleteHistory')} disabled={remove.isPending} onPress={() => confirmDelete(b)} /> : null}
               <Button small variant="outline" title={t('reportIssue')} onPress={() => router.push({ pathname: '/support', params: { bookingId: b.id } })} />
             </View>
@@ -110,9 +117,14 @@ export default function Bookings() {
               <View style={{ backgroundColor: colors.amber50, borderColor: colors.amber200, borderWidth: 1, borderRadius: 12, padding: 12, gap: 10, marginTop: 8 }}>
                 <Text style={{ fontWeight: '700', color: colors.amber900 }}>{t('upiTitle')}</Text>
                 <Text style={{ color: colors.amber900 }}>{t('upiSub')}</Text>
-                <Field label="UPI ID" value={upiId} onChangeText={setUpiId} placeholder="name@upi" autoCapitalize="none" autoCorrect={false} />
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{((b.passengerInfo as { seatNumbers?: string[] }).seatNumbers ?? []).map((seat) => (
+                  <Pressable key={seat} onPress={() => setCancelSeats((current) => current.includes(seat) ? current.filter((item) => item !== seat) : [...current, seat])} style={{ borderRadius: 8, borderWidth: 1, borderColor: cancelSeats.includes(seat) ? colors.brand600 : colors.gray300, backgroundColor: cancelSeats.includes(seat) ? colors.brand100 : colors.white, paddingHorizontal: 12, paddingVertical: 8 }}>
+                    <Text style={{ color: colors.gray900 }}>{cancelSeats.includes(seat) ? '✓ ' : ''}{seat}</Text>
+                  </Pressable>
+                ))}</View>
+                <Field label="UPI ID (manual payments only)" value={upiId} onChangeText={setUpiId} placeholder="name@upi" autoCapitalize="none" autoCorrect={false} />
                 <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <View style={{ flex: 1 }}><Button small title={t('submit')} loading={cancel.isPending} disabled={upiId.trim().length < 3} onPress={() => cancel.mutate({ id: b.id, upiId })} /></View>
+                  <View style={{ flex: 1 }}><Button small title={t('submit')} loading={cancel.isPending} disabled={cancelSeats.length === 0} onPress={() => cancel.mutate({ id: b.id, upiId, seatNumbers: cancelSeats })} /></View>
                   <View style={{ flex: 1 }}><Button small variant="outline" title={t('close')} onPress={() => setCancelId(null)} /></View>
                 </View>
               </View>

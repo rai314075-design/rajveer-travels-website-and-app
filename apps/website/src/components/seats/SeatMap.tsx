@@ -24,6 +24,7 @@ export function SeatMap({
   initialSelection = [],
 }: SeatMapProps) {
   const [seats, setSeats] = useState<SeatState[]>([]);
+  const [remainingSeats, setRemainingSeats] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedSeats, setSelectedSeats] = useState<string[]>(initialSelection);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -36,6 +37,7 @@ export function SeatMap({
       if (res.ok) {
         const data = await res.json();
         setSeats(data.seats);
+        setRemainingSeats(data.remainingSeats);
       }
       setLoading(false);
     }
@@ -47,9 +49,12 @@ export function SeatMap({
     const interval = setInterval(() => {
       fetch(`/api/seats/status?tripId=${tripId}`)
         .then((res) => res.json())
-        .then((data) => setSeats(data.seats))
+        .then((data) => {
+          setSeats(data.seats);
+          setRemainingSeats(data.remainingSeats);
+        })
         .catch(console.error);
-    }, 15000); // Every 15 seconds
+    }, 5000); // Keep availability responsive during checkout
 
     return () => clearInterval(interval);
   }, [tripId]);
@@ -111,6 +116,7 @@ export function SeatMap({
     switch (seat.status) {
       case "AVAILABLE": return "available";
       case "LOCKED": return "locked";
+      case "PAYMENT_PENDING": return "locked";
       case "BOOKED": return "booked";
       default: return "available";
     }
@@ -134,7 +140,7 @@ export function SeatMap({
     <div className="bg-white rounded-xl shadow p-6 space-y-4">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-xl font-bold">Select Your Seats</h2>
-        <span className="text-sm text-gray-500">{selectedSeats.length ? `${selectedSeats.length} selected` : "Click a seat to select it"}</span>
+        <span className="text-sm text-gray-500">{remainingSeats === null ? "Loading availability..." : `${remainingSeats} remaining · ${selectedSeats.length} selected`}</span>
       </div>
 
       <SeatLegend />

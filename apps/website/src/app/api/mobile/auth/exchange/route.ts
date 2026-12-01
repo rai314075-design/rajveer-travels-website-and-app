@@ -7,7 +7,11 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null) as { code?: unknown } | null;
+  if (process.env.NODE_ENV !== "production") {
+    console.info("[AUTH] Mobile code exchange started", { hasCode: typeof body?.code === "string" });
+  }
   if (typeof body?.code !== "string" || body.code.length < 20 || body.code.length > 200) {
+    if (process.env.NODE_ENV !== "production") console.warn("[AUTH] Mobile exchange rejected: invalid code format");
     return NextResponse.json({ error: "A valid sign-in code is required." }, { status: 400 });
   }
 
@@ -24,7 +28,10 @@ export async function POST(request: NextRequest) {
     return consumed.count === 1 ? pending.userId : null;
   });
 
-  if (!userId) return NextResponse.json({ error: "This sign-in link has expired or was already used." }, { status: 401 });
+  if (!userId) {
+    if (process.env.NODE_ENV !== "production") console.warn("[AUTH] Mobile exchange rejected: code expired or already used");
+    return NextResponse.json({ error: "This sign-in link has expired or was already used." }, { status: 401 });
+  }
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -34,8 +41,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "This account cannot sign in right now." }, { status: 403 });
   }
 
+  const token = signMobileToken(user.id);
+  if (process.env.NODE_ENV !== "production") console.info("[AUTH] Mobile token issued", { tokenRedacted: true });
   return NextResponse.json(
-    { token: signMobileToken(user.id), user },
+    { token, user },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

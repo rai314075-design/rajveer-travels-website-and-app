@@ -14,6 +14,7 @@ interface RateLimitResult {
   remaining: number;
   resetAt: number;
   retryAfterMs?: number;
+  unavailable?: boolean;
 }
 
 export class RateLimiter {
@@ -33,7 +34,7 @@ export class RateLimiter {
         })
       : null;
     if (!this.ratelimit && process.env.NODE_ENV === "production") {
-      console.warn("[RateLimiter] Upstash Redis is not configured; using process-local fallback.");
+      console.warn("[RateLimiter] Upstash Redis is not configured; production rate-limited requests will fail closed with 503.");
     }
   }
 
@@ -42,11 +43,11 @@ export class RateLimiter {
     const ip = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim()
       || requestHeaders.get("x-real-ip")
       || "unknown";
-    return `${ip}:${requestHeaders.get("user-agent")?.substring(0, 50) ?? ""}`;
+    return ip;
   }
 
-  async limit(): Promise<RateLimitResult & { headers: Record<string, string> }> {
-    const clientId = await this.getClientId();
+  async limit(identity?: string): Promise<RateLimitResult & { headers: Record<string, string> }> {
+    const clientId = identity ?? await this.getClientId();
     if (this.ratelimit) {
       const result = await this.ratelimit.limit(clientId);
       return {
@@ -61,6 +62,18 @@ export class RateLimiter {
           "X-RateLimit-Reset": String(Math.ceil(result.reset / 1000)),
           ...(!result.success ? { "Retry-After": String(Math.ceil((result.reset - Date.now()) / 1000)) } : {}),
         },
+      };
+    }
+
+    if (process.env.NODE_ENV === "production") {
+      return {
+        success: false,
+        limit: this.config.requests,
+        remaining: 0,
+        resetAt: Date.now() + 60_000,
+        retryAfterMs: 60_000,
+        unavailable: true,
+        headers: { "Retry-After": "60" },
       };
     }
 
@@ -94,11 +107,13 @@ export class RateLimiter {
   }
 
   static createRateLimitResponse(result: RateLimitResult): Response {
+    const retryAfter = Math.max(1, Math.ceil((result.retryAfterMs ?? 1000) / 1000));
     return new Response(JSON.stringify({
-      error: "Too many requests. Please try again later.",
-      retryAfter: result.retryAfterMs ? Math.ceil(result.retryAfterMs / 1000) : undefined,
+      success: false,
+      message: result.unavailable ? "Rate limiting is temporarily unavailable. Please retry shortly." : "Too many requests. Try again later.",
+      retryAfter,
     }), {
-      status: 429,
+      status: result.unavailable ? 503 : 429,
       headers: {
         "Content-Type": "application/json",
         "X-RateLimit-Limit": String(result.limit),
@@ -111,9 +126,16 @@ export class RateLimiter {
 }
 
 export const bookingCreateLimiter = new RateLimiter({ requests: 20, windowMs: 60_000, prefix: "rl:booking:create" });
-export const searchLimiter = new RateLimiter({ requests: 100, windowMs: 60_000, prefix: "rl:search" });
-export const authLimiter = new RateLimiter({ requests: 10, windowMs: 60_000, prefix: "rl:auth" });
-export const paymentLimiter = new RateLimiter({ requests: 30, windowMs: 60_000, prefix: "rl:payment" });
+export const seatHoldUserLimiter = new RateLimiter({ requests: 10, windowMs: 60_000, prefix: "rl:seat:user" });
+export const seatHoldIpLimiter = new RateLimiter({ requests: 20, windowMs: 60_000, prefix: "rl:seat:ip" });
+export const searchLimiter = new RateLimiter({ requests: 100, windowMs: 60_000, prefix: "rl:search:user" });
+export const searchIpLimiter = new RateLimiter({ requests: 300, windowMs: 60_000, prefix: "rl:search:ip" });
+export const authLimiter = new RateLimiter({ requests: 5, windowMs: 60_000, prefix: "rl:auth:ip" });
+export const authUserHourlyLimiter = new RateLimiter({ requests: 10, windowMs: 60 * 60_000, prefix: "rl:auth:user" });
+export const paymentLimiter = new RateLimiter({ requests: 5, windowMs: 60_000, prefix: "rl:payment:booking" });
+export const paymentUserHourlyLimiter = new RateLimiter({ requests: 10, windowMs: 60 * 60_000, prefix: "rl:payment:user" });
+export const paymentConfirmLimiter = new RateLimiter({ requests: 3, windowMs: 60_000, prefix: "rl:payment:confirm" });
+export const couponLimiter = new RateLimiter({ requests: 20, windowMs: 60_000, prefix: "rl:coupon" });
 export const adminLimiter = new RateLimiter({ requests: 200, windowMs: 60_000, prefix: "rl:admin" });
 
 export async function withRateLimit(limiter: RateLimiter, handler: () => Promise<Response>): Promise<Response> {

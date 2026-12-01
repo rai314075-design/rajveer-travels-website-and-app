@@ -1,0 +1,179 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/requireAdmin";
+import { verifyTicketQr } from "@/lib/ticket";
+
+export const dynamic = "force-dynamic";
+
+const scanSchema = z.object({
+  ticketCode: z.string().trim().min(1).max(4096),
+  tripId: z.string().trim().optional(),
+  manualReason: z.string().trim().max(500).optional(),
+});
+
+function scanIp(req: NextRequest) {
+  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+}
+
+async function writeScanLog(input: {
+  ticketCode: string;
+  bookingId?: string;
+  result: string;
+  reason: string;
+  scannedBy: string;
+  ip: string | null;
+}) {
+  await prisma.scanLog.create({ data: input });
+}
+
+export async function POST(req: NextRequest) {
+  const auth = await requireAdmin(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.message }, { status: auth.status });
+
+  const parsed = scanSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  }
+
+  const submittedValue = parsed.data.ticketCode;
+  const isQrPayload = submittedValue.split(".").length === 3;
+  const ip = scanIp(req);
+  let qrPayload: Awaited<ReturnType<typeof verifyTicketQr>> | null = null;
+
+  if (isQrPayload) {
+    if (!process.env.TICKET_QR_SECRET && !process.env.JWT_SECRET) {
+      return NextResponse.json({ error: "Ticket QR verification is not configured" }, { status: 503 });
+    }
+    try {
+      qrPayload = await verifyTicketQr(submittedValue);
+    } catch {
+      await writeScanLog({
+        ticketCode: "INVALID_QR",
+        result: "REJECTED",
+        reason: "Invalid or expired QR ticket",
+        scannedBy: auth.user.id,
+        ip,
+      });
+      return NextResponse.json({ error: "Invalid or expired QR ticket" }, { status: 400 });
+    }
+  } else if (!parsed.data.tripId || !parsed.data.manualReason?.trim()) {
+    return NextResponse.json({ error: "Select a trip and enter a manual check-in reason" }, { status: 400 });
+  }
+
+  const booking = await prisma.booking.findFirst({
+    where: qrPayload ? { id: qrPayload.bookingId } : { ticketCode: submittedValue },
+    include: {
+      user: { select: { name: true, phone: true } },
+      trip: { include: { bus: true, route: true } },
+      seats: { select: { seatNumber: true } },
+    },
+  });
+
+  if (!booking) {
+    await writeScanLog({
+      ticketCode: qrPayload?.ticketCode ?? submittedValue,
+      result: "REJECTED",
+      reason: "Ticket not found",
+      scannedBy: auth.user.id,
+      ip,
+    });
+    return NextResponse.json({ error: "Ticket not found" }, { status: 404 });
+  }
+
+  const seatNumbers = booking.seats.map((seat) => seat.seatNumber);
+  const reject = async (reason: string, result = "REJECTED") => {
+    await writeScanLog({
+      ticketCode: booking.ticketCode,
+      bookingId: booking.id,
+      result,
+      reason,
+      scannedBy: auth.user.id,
+      ip,
+    });
+    return NextResponse.json({ error: reason }, { status: 409 });
+  };
+
+  if (qrPayload) {
+    const qrSeats = [...qrPayload.seatNumbers].sort();
+    const currentSeats = [...seatNumbers].sort();
+    if (
+      qrPayload.tripId !== booking.tripId ||
+      qrPayload.ticketCode !== booking.ticketCode ||
+      qrSeats.length !== currentSeats.length ||
+      qrSeats.some((seat, index) => seat !== currentSeats[index])
+    ) {
+      return reject("QR ticket details do not match this booking");
+    }
+  } else if (parsed.data.tripId !== booking.tripId) {
+    return reject("Ticket does not belong to the selected trip");
+  }
+
+  if (booking.status === "BOARDED" || booking.boardedAt) {
+    return reject("Ticket has already been boarded", "DUPLICATE");
+  }
+  if (booking.status !== "CONFIRMED") {
+    return reject(`Ticket is ${booking.status.toLowerCase()}`);
+  }
+  if (booking.trip.departureTime <= new Date()) {
+    return reject("Departure time has passed");
+  }
+  if (seatNumbers.length === 0) {
+    return reject("No booked seats were found for this ticket");
+  }
+
+  const now = new Date();
+  const manualReason = qrPayload ? null : parsed.data.manualReason!.trim();
+  const boarded = await prisma.$transaction(async (tx) => {
+    const update = await tx.booking.updateMany({
+      where: { id: booking.id, status: "CONFIRMED", boardedAt: null },
+      data: { status: "BOARDED", boardedAt: now, boardedBy: auth.user.id },
+    });
+    if (update.count !== 1) return false;
+
+    await tx.boardingRecord.createMany({
+      data: seatNumbers.map((seatNumber) => ({
+        bookingId: booking.id,
+        seatNumber,
+        boardedAt: now,
+        boardedBy: auth.user.id,
+        manualReason,
+      })),
+    });
+    await tx.scanLog.create({
+      data: {
+        ticketCode: booking.ticketCode,
+        bookingId: booking.id,
+        result: "BOARDED",
+        reason: manualReason ?? "Signed QR ticket",
+        scannedBy: auth.user.id,
+        ip,
+      },
+    });
+    return true;
+  });
+
+  if (!boarded) return reject("Ticket has already been boarded", "DUPLICATE");
+
+  const passengerInfo = booking.passengerInfo;
+  const passengerName =
+    passengerInfo && typeof passengerInfo === "object" && "name" in passengerInfo &&
+    typeof passengerInfo.name === "string"
+      ? passengerInfo.name
+      : booking.user.name;
+
+  return NextResponse.json({
+    success: true,
+    message: "Passenger checked in successfully",
+    passenger: passengerName,
+    phone: booking.user.phone,
+    seatNumber: seatNumbers.join(", "),
+    trip: {
+      bus: { busNumber: booking.trip.bus.busNumber },
+      route: {
+        source: booking.trip.route.source,
+        destination: booking.trip.route.destination,
+      },
+    },
+  });
+}

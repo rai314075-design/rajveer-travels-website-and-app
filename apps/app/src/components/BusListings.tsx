@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { FlatList, Image, RefreshControl, Text, View } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, Card, Notice, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -14,9 +14,11 @@ export function BusListings() {
   const { user, canBook } = useAuth();
   const { source = '', destination = '', date = '' } = useLocalSearchParams<{ source?: string; destination?: string; date?: string }>();
 
+  const queryClient = useQueryClient();
+
   const query = useQuery({
     queryKey: ['trips', source, destination, date],
-    queryFn: () => {
+    queryFn: async () => {
       const qs = new URLSearchParams();
       if (source) qs.set('source', source);
       if (destination) qs.set('destination', destination);
@@ -28,11 +30,15 @@ export function BusListings() {
   });
   const trips = query.data?.trips ?? [];
 
-  const action = (tripId: string) => {
-    if (canBook) router.push(`/trip/${tripId}`);
+  // On press, skip the affordance for sold-out trips entirely.
+  const onPressTrip = (trip: TripSummary) => {
+    if (trip.soldOut) return; // hide the press affordance entirely when fully sold out
+    void queryClient.invalidateQueries({ queryKey: ['seatStatus', trip.id] });
+    if (canBook) router.push(`/trip/${trip.id}`);
     else if (user) router.push('/settings/profile');
     else router.push('/login');
   };
+
   const actionLabel = canBook ? t('selectSeats') : user ? t('verifyToBook') : t('loginToBook');
 
   return (
@@ -61,11 +67,19 @@ export function BusListings() {
         )
       }
       renderItem={({ item: trip }) => (
-        <Card style={{ gap: 8 }}>
+        <Card style={{ gap: 8, opacity: trip.soldOut ? 0.6 : 1, paddingHorizontal: 0 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
             <View style={{ flex: 1, gap: 6 }}>
               <Text style={{ fontWeight: '700', fontSize: 16, color: colors.gray950 }}>{trip.bus.operator} · {trip.bus.busNumber}</Text>
               <Badge tone="brand" label={trip.bus.type.replace(/_/g, ' ')} />
+              {trip.soldOut ? (
+                <Badge tone="danger" label={t('soldOut')} />
+              ) : (
+                <>
+                  <Badge label={t('available')} />
+                  <Text style={{ fontSize: 11, color: colors.gray400 }}>{trip.totalSeats - trip.takenSeats}/{trip.totalSeats}</Text>
+                </>
+              )}
             </View>
             <View style={{ alignItems: 'flex-end' }}>
               <Text style={{ fontSize: 12, color: colors.gray500 }}>{t('startingFrom')}</Text>
@@ -81,7 +95,12 @@ export function BusListings() {
           </Text>
           {trip.bus.upiId ? <Text style={{ color: colors.gray700, fontSize: 12 }}>{t('upi')}: {trip.bus.upiId}</Text> : null}
           {trip.bus.paymentQrUrl ? <Image source={{ uri: trip.bus.paymentQrUrl }} style={{ width: 64, height: 64, borderRadius: 6 }} /> : null}
-          <Button title={actionLabel} onPress={() => action(trip.id)} />
+          <Button
+            title={trip.soldOut ? t('soldOut') : actionLabel}
+            disabled={trip.soldOut}
+            onPress={() => onPressTrip(trip)}
+            variant={trip.soldOut ? 'outline' : 'default'}
+          />
         </Card>
       )}
     />

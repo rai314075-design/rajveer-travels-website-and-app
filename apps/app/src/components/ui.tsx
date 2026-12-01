@@ -40,7 +40,7 @@ export function Heading({ children, style }: { children: ReactNode; style?: Styl
   return <Text style={[s.heading, style]}>{children}</Text>;
 }
 
-type Variant = 'primary' | 'outline' | 'danger' | 'amber';
+type Variant = 'primary' | 'outline' | 'danger' | 'amber' | 'default';
 
 export function Button({
   title, onPress, loading, disabled, variant = 'primary', small,
@@ -93,12 +93,13 @@ export function Chip({ label, selected, onPress }: { label: string; selected?: b
   );
 }
 
-export function Badge({ label, tone = 'gray' }: { label: string; tone?: 'gray' | 'green' | 'blue' | 'brand' }) {
+export function Badge({ label, tone = 'gray' }: { label: string; tone?: 'gray' | 'green' | 'blue' | 'brand' | 'danger' }) {
   const map = {
     gray: [colors.gray100, colors.gray600],
     green: [colors.green50, colors.green700],
     blue: [colors.blue50, colors.blue700],
     brand: [colors.brand50, colors.brand700],
+    danger: [colors.red50, colors.red200, colors.red700],
   } as const;
   const [bg, fg] = map[tone];
   return (

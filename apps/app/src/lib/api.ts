@@ -46,37 +46,39 @@ interface Options<T> {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   schema?: { parse(data: unknown): T };
+  headers?: Record<string, string>;
 }
 
-export async function api<T>(path: string, { method = 'GET', body, schema }: Options<T> = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  if (memoryToken) headers.Authorization = `Bearer ${memoryToken}`;
+export async function api<T>(path: string, { method = 'GET', body, schema, headers: extraHeaders }: Options<T> = {}): Promise<T> {
+  const send = async (): Promise<Response> => {
+    const headers: Record<string, string> = { Accept: 'application/json', ...(extraHeaders ?? {}) };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (memoryToken) headers.Authorization = `Bearer ${memoryToken}`;
+    try {
+      return await fetch(buildApiUrl(API_URL, path), {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        // The app uses bearer tokens only; never send the website cookie jar.
+        credentials: 'omit',
+      });
+    } catch {
+      throw new ApiError(
+        `Can't connect to ${API_URL}. Start the website with "pnpm dev" from the workspace root. On a phone, use your computer's Wi-Fi IP in EXPO_PUBLIC_API_URL, not localhost.`,
+        0,
+      );
+    }
+  };
 
-  let res: Response;
-  try {
-    res = await fetch(buildApiUrl(API_URL, path), {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      // Never use the native cookie jar: auth is the Bearer token only, so logging out
-      // really logs out even if the server also sets a web session cookie.
-      credentials: 'omit',
-    });
-  } catch {
-    throw new ApiError(
-      `Can't connect to ${API_URL}. Start the website with "pnpm dev" from the workspace root. On a phone, use your computer's Wi-Fi IP in EXPO_PUBLIC_API_URL, not localhost.`,
-      0,
-    );
-  }
+  const res = await send();
 
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
+    if (__DEV__ && (path === "/api/me" || path === "/api/tickets/mine")) {
+      console.info("[Auth] API auth response:", { path, status: res.status, message: errorMessage(data) });
+    }
     if (res.status === 401 && memoryToken) onUnauthorized?.();
     throw new ApiError(errorMessage(data) ?? `Something went wrong (${res.status}).`, res.status);
   }
   return schema ? parseApiData(data, schema) : (data as T);
 }
-
-
-

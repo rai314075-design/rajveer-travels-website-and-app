@@ -8,8 +8,11 @@ export const dynamic = "force-dynamic";
 
 /** Return a short lived, one-time code after the Auth0 browser session completes. */
 export async function GET(request: NextRequest) {
-  const redirectUri = request.nextUrl.searchParams.get("redirectUri");
-  if (!redirectUri || !isAllowedMobileAuthRedirect(redirectUri)) {
+  if (process.env.NODE_ENV !== "production") {
+    console.info("[AUTH] Mobile completion endpoint reached");
+  }
+  const appReturnUri = request.nextUrl.searchParams.get("appReturnUri") ?? request.nextUrl.searchParams.get("redirectUri");
+  if (!appReturnUri || !isAllowedMobileAuthRedirect(appReturnUri)) {
     return NextResponse.json({ error: "Invalid mobile sign-in callback." }, { status: 400 });
   }
 
@@ -34,10 +37,21 @@ export async function GET(request: NextRequest) {
   await prisma.mobileAuthCode.create({
     data: { codeHash, userId: user.id, expiresAt: new Date(now.getTime() + 5 * 60 * 1000) },
   });
+  if (process.env.NODE_ENV !== "production") {
+    console.info("[AUTH] One-time mobile code generated", { expiresInSeconds: 300 });
+  }
 
-  const callback = new URL(redirectUri);
+  const callback = new URL(appReturnUri);
   callback.searchParams.set("code", code);
-  const response = NextResponse.redirect(callback);
+  if (process.env.NODE_ENV !== "production") {
+    console.info("[AUTH] Final mobile redirect generated", {
+      destination: `${callback.protocol}//${callback.host}${callback.pathname}?code=[REDACTED]`,
+      delivery: "redirect-uri",
+      hasCode: callback.searchParams.has("code"),
+    });
+  }
+
+  const response = NextResponse.redirect(callback, 302);
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
   return response;

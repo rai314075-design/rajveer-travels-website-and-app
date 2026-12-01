@@ -89,7 +89,7 @@ export default function Profile() {
         <View style={{ gap: 6 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text style={{ fontWeight: '600', color: colors.gray900 }}>{t('email')}</Text>
-            {status(user.emailVerified)}
+            {status(Boolean(user.emailVerified))}
           </View>
           <Text style={{ color: colors.gray500, fontSize: 12 }}>{t('emailFixed')}</Text>
           {!user.emailVerified && !emailSent ? <Button small variant="outline" title={t('sendEmailCode')} loading={busy} onPress={sendEmailCode} /> : null}
@@ -104,7 +104,7 @@ export default function Profile() {
         <View style={{ gap: 6 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Text style={{ fontWeight: '600', color: colors.gray900 }}>{t('phone')}: {user.phone ?? '—'}</Text>
-            {status(user.phoneVerified)}
+            {status(Boolean(user.phoneVerified))}
           </View>
           {!user.phoneVerified ? (
             <>

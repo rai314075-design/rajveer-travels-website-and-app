@@ -27,6 +27,7 @@ export async function GET(
           lockedUntil: true,
         },
       },
+      vehicle: { include: { seatTemplates: true } },
     },
   });
 
@@ -34,7 +35,25 @@ export async function GET(
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   }
 
-  return NextResponse.json(trip);
+  const templateBySeatNumber = new Map(
+    trip.vehicle?.seatTemplates.map((template) => [template.seatNumber, template]) ?? [],
+  );
+  return NextResponse.json({
+    ...trip,
+    seats: trip.seats.map((seat) => {
+      const template = templateBySeatNumber.get(seat.seatNumber);
+      return {
+        ...seat,
+        seatTemplateId: template?.id ?? seat.id,
+        type: template?.type,
+        deck: template?.deck,
+        rowSpan: template?.rowSpan,
+        colSpan: template?.colSpan,
+        xPosition: template?.xPosition,
+        yPosition: template?.yPosition,
+      };
+    }),
+  });
 }
 
 /**

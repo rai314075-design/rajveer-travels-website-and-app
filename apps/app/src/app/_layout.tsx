@@ -1,12 +1,64 @@
 import { Stack } from 'expo-router';
+import { useEffect } from 'react';
+import { ActivityIndicator, AppState, View } from 'react-native';
+import * as Linking from 'expo-linking';
+import NetInfo from '@react-native-community/netinfo';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, View } from 'react-native';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { useT } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
+import { Provider } from 'react-redux';
+import { store } from '@/lib/store';
+import * as WebBrowser from 'expo-web-browser';
+
+WebBrowser.maybeCompleteAuthSession();
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 15_000 } } });
+
+function redactAuthUrl(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    for (const key of ['code', 'state', 'access_token', 'refresh_token']) {
+      if (parsed.searchParams.has(key)) parsed.searchParams.set(key, '[REDACTED]');
+    }
+    return parsed.toString();
+  } catch {
+    return '[unparseable URL]';
+  }
+}
+
+onlineManager.setEventListener((setOnline) => NetInfo.addEventListener((state) => setOnline(Boolean(state.isConnected))));
+
+function RefreshOnFocus() {
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void queryClient.invalidateQueries({ queryKey: ['tickets'] });
+    });
+    return () => subscription.remove();
+  }, []);
+  return null;
+}
+
+function AuthDeepLinkDiagnostics() {
+  useEffect(() => {
+    let active = true;
+    void Linking.getInitialURL().then((url) => {
+      if (active && __DEV__) console.info('[AUTH LINK] Initial URL', redactAuthUrl(url));
+    }).catch((error: unknown) => {
+      if (__DEV__) console.warn('[AUTH LINK] Could not read initial URL', error);
+    });
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      if (__DEV__) console.info('[AUTH LINK] URL event', redactAuthUrl(url));
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+  return null;
+}
 
 function RootStack() {
   const { ready } = useAuth();
@@ -18,6 +70,7 @@ function RootStack() {
       </View>
     );
   }
+
   return (
     <Stack
       screenOptions={{
@@ -31,9 +84,11 @@ function RootStack() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="search" options={{ title: t('bookABus') }} />
       <Stack.Screen name="trip/[id]" options={{ title: t('tripTitle') }} />
+      <Stack.Screen name="ticket/[id]" options={{ title: 'Ticket' }} />
       <Stack.Screen name="login" options={{ title: t('login') }} />
       <Stack.Screen name="register" options={{ title: t('register') }} />
-      <Stack.Screen name="auth/callback" options={{ title: t('googleSignIn') }} />
+      <Stack.Screen name="auth/callback" options={{ title: t('login') }} />
+      <Stack.Screen name="auth/logout" options={{ headerShown: false }} />
       <Stack.Screen name="notifications" options={{ title: t('notifications') }} />
     </Stack>
   );
@@ -41,11 +96,15 @@ function RootStack() {
 
 export default function RootLayout() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <StatusBar style="light" />
-        <RootStack />
-      </AuthProvider>
-    </QueryClientProvider>
+    <Provider store={store}>
+      <QueryClientProvider client={queryClient}>
+        <RefreshOnFocus />
+        <AuthDeepLinkDiagnostics />
+        <AuthProvider>
+          <StatusBar style="light" />
+          <RootStack />
+        </AuthProvider>
+      </QueryClientProvider>
+    </Provider>
   );
 }

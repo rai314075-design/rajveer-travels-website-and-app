@@ -140,7 +140,7 @@ export default function CreateBusLayoutPage() {
   }
 
   async function deleteLayout(item: SavedLayout) {
-    if (!item.layoutId || !window.confirm(`Delete the seat layout for bus ${item.busNumber}?\n\nIt will be permanently removed from the website and trip setup. The bus record will stay, but it will need a new layout before it can be scheduled. This cannot be undone.`)) return;
+    if (!item.layoutId || !window.confirm(`Delete the seat layout for bus ${item.busNumber}?\n\nIt will be removed from scheduling. Upcoming or in-progress trips must be removed first. Past trip and seat history will be preserved. The bus will need a new layout before it can be scheduled again.`)) return;
 
     setDeletingLayoutId(item.id);
     setMessage(null);
@@ -153,7 +153,12 @@ export default function CreateBusLayoutPage() {
         ? { ...saved, layoutId: null, rows: 0, cols: 0, seatCount: 0, decks: [] }
         : saved));
       if (savedBusId === item.id) setSavedBusId(null);
-      setMessage({ type: "success", text: `Layout permanently deleted for ${item.busNumber}. The bus still needs a layout before it can be scheduled.` });
+      setMessage({
+        type: "success",
+        text: data?.historyPreserved
+          ? `Layout deleted for ${item.busNumber}. Existing trip and seat history was preserved; create a new layout before scheduling more trips.`
+          : `Layout deleted for ${item.busNumber}. The bus needs a new layout before it can be scheduled.`,
+      });
     } catch (error) {
       setMessage({ type: "error", text: error instanceof Error ? error.message : "Could not delete layout" });
     } finally {

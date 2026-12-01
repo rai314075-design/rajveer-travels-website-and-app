@@ -2,6 +2,8 @@ import { cookies, headers } from "next/headers";
 import { verifyMobileToken } from "@/lib/mobileToken";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@auth0/nextjs-auth0";
+import { fetchAuth0UserInfo, verifyAuth0AccessToken } from "@/lib/auth0AccessToken";
+import { findAuth0UserBySub, resolveAuth0User } from "@/lib/auth0User";
 
 export interface SessionUser {
   id: string;
@@ -18,12 +20,33 @@ export interface SessionUser {
 export async function getCustomSession(): Promise<SessionUser | null> {
   const authHeader = headers().get("authorization");
   if (authHeader?.toLowerCase().startsWith("bearer ")) {
-    const userId = verifyMobileToken(authHeader.slice(7).trim());
-    if (!userId) return null;
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, name: true, email: true, phone: true, phoneVerified: true, emailVerified: true, language: true, role: true, bannedUntil: true },
-    });
+    const token = authHeader.slice(7).trim();
+    const userId = verifyMobileToken(token);
+    const auth0Payload = userId ? null : await verifyAuth0AccessToken(token);
+    const auth0Id = typeof auth0Payload?.sub === "string" ? auth0Payload.sub : null;
+    if (!userId && !auth0Id) return null;
+    let user = userId
+      ? await prisma.user.findUnique({
+          where: { id: userId },
+          select: { id: true, name: true, email: true, phone: true, phoneVerified: true, emailVerified: true, language: true, role: true, bannedUntil: true },
+        })
+      : await findAuth0UserBySub(auth0Id!);
+    if (user && auth0Payload && auth0Id && !user.emailVerified) {
+      const claims = auth0Payload.email_verified === true
+        ? auth0Payload
+        : await fetchAuth0UserInfo(token);
+      if (claims?.sub === auth0Id && claims.email_verified === true) {
+        user = await resolveAuth0User({ ...auth0Payload, ...claims, sub: auth0Id });
+      }
+    }
+    if (!user && auth0Payload && auth0Id) {
+      const userInfo = await fetchAuth0UserInfo(token);
+      if (userInfo?.sub === auth0Id) {
+        user = await resolveAuth0User({ ...auth0Payload, ...userInfo, sub: auth0Id });
+      } else if (typeof auth0Payload.email === "string") {
+        user = await resolveAuth0User(auth0Payload);
+      }
+    }
     return user && (!user.bannedUntil || user.bannedUntil <= new Date()) ? user : null;
   }
   // 1Ã¯Â¸ÂÃ¢Æ’Â£ Try our custom session cookie
@@ -49,10 +72,7 @@ export async function getCustomSession(): Promise<SessionUser | null> {
   try {
     const auth0Session = await getSession();
     if (auth0Session?.user?.sub) {
-      const user = await prisma.user.findUnique({
-        where: { auth0Id: auth0Session.user.sub },
-        select: { id: true, name: true, email: true, phone: true, phoneVerified: true, emailVerified: true, language: true, role: true, bannedUntil: true },
-      });
+      const user = await findAuth0UserBySub(auth0Session.user.sub);
       if (user && (!user.bannedUntil || user.bannedUntil <= new Date())) return user;
     }
   } catch {

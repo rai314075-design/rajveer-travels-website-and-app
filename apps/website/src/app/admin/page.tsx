@@ -1,13 +1,23 @@
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import AdminBookingActions from "./AdminBookingActions";
+import DashboardSummary from "./DashboardSummary";
 
 export default async function AdminDashboard() {
-  const [busCount, routeCount, tripCount, bookingCount, upcomingTrips, recentBookings, fleetBuses, fleetLayouts] = await Promise.all([
+  const today = new Date();
+  const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+  const [busCount, routeCount, tripCount, bookingCount, todayTrips, todaySeatsSold, todayBoarded, todayRevenue, noShows, suspiciousScans, upcomingTrips, recentBookings, fleetBuses, fleetLayouts] = await Promise.all([
     prisma.bus.count({ where: { isActive: true } }),
     prisma.route.count({ where: { isActive: true } }),
     prisma.trip.count({ where: { isActive: true } }),
     prisma.booking.count({ where: { status: "CONFIRMED" } }),
+    prisma.trip.count({ where: { departureTime: { gte: dayStart, lt: dayEnd }, isActive: true } }),
+    prisma.seat.count({ where: { status: "BOOKED", booking: { createdAt: { gte: dayStart, lt: dayEnd } } } }),
+    prisma.boardingRecord.count({ where: { boardedAt: { gte: dayStart, lt: dayEnd } } }),
+    prisma.payment.aggregate({ where: { status: "PAID", createdAt: { gte: dayStart, lt: dayEnd } }, _sum: { amount: true } }),
+    prisma.booking.count({ where: { status: "CONFIRMED", trip: { departureTime: { lt: today } } } }),
+    prisma.scanLog.findMany({ where: { result: "DUPLICATE", scannedAt: { gte: dayStart, lt: dayEnd } }, orderBy: { scannedAt: "desc" }, take: 5 }),
     prisma.trip.findMany({
       where: { isActive: true, departureTime: { gte: new Date() } },
       include: { bus: true, route: true },
@@ -51,6 +61,11 @@ export default async function AdminDashboard() {
     { label: "Routes", value: routeCount, href: "/admin/routes" },
     { label: "Scheduled Trips", value: tripCount, href: "/admin/trips" },
     { label: "Confirmed Bookings", value: bookingCount, href: "/admin/bookings" },
+    { label: "Today's Trips", value: todayTrips, href: "/admin/trips" },
+    { label: "Today's Seats Sold", value: todaySeatsSold, href: "/admin/bookings" },
+    { label: "Boarded Today", value: todayBoarded, href: "/admin/scan" },
+    { label: "Today's Revenue", value: `₹${Number(todayRevenue._sum.amount ?? 0).toLocaleString("en-IN")}`, href: "/admin/bookings" },
+    { label: "No-shows", value: noShows, href: "/admin/bookings" },
   ];
 
   return (
@@ -66,6 +81,7 @@ export default async function AdminDashboard() {
           <Link href="/admin/trips" className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-semibold hover:bg-gray-800">Schedule trip</Link>
         </div>
       </div>
+      <DashboardSummary />
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         {stats.map((s, index) => (
           <Link key={s.label} href={s.href} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
@@ -74,6 +90,12 @@ export default async function AdminDashboard() {
           </Link>
         ))}
       </div>
+      <section className="rounded-xl border border-red-200 bg-red-50 p-5">
+        <div className="flex items-center justify-between">
+          <div><h2 className="font-semibold text-red-950">Suspicious scans today</h2><p className="text-sm text-red-800">Duplicate ticket attempts are recorded even when rejected.</p></div>
+          <span className="text-2xl font-bold text-red-700">{suspiciousScans.length}</span>
+        </div>
+      </section>
       <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-col gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-end sm:justify-between">
           <div>

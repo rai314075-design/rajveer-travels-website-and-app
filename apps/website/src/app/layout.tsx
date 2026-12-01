@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { getCustomSession } from "@/lib/session";
 import HeaderNav from "@/components/HeaderNav";
+import Footer from "@/components/Footer";
 import LanguageProvider from "@/components/LanguageProvider";
 import QueryClientProvider from "./QueryClientProvider";
+import ReduxProvider from "./ReduxProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,20 +19,23 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="en">
       <body>
-        <LanguageProvider initialLanguage={(user?.language as "ENGLISH" | "HINDI") || "ENGLISH"}>
-          <header className="bg-[#C84310] text-white">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-7 sm:px-6">
-              <a href="/" className="text-xl font-bold tracking-tight">
-                Rajveer Travels
-              </a>
-              <HeaderNav sessionUser={!!sessionUser} user={user} />
-            </div>
-          </header>
+        <ReduxProvider>
+          <LanguageProvider initialLanguage={(user?.language as "ENGLISH" | "HINDI") || "ENGLISH"}>
+            <header className="bg-[#C84310] text-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-7 sm:px-6">
+                <a href="/" className="text-xl font-bold tracking-tight">
+                  Rajveer Travels
+                </a>
+                <HeaderNav sessionUser={!!sessionUser} user={user} />
+              </div>
+            </header>
 
-          <QueryClientProvider>
-            <main>{children}</main>
-          </QueryClientProvider>
-        </LanguageProvider>
+            <QueryClientProvider>
+              <div>{children}</div>
+            </QueryClientProvider>
+            <Footer />
+          </LanguageProvider>
+        </ReduxProvider>
       </body>
     </html>
   );

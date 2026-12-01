@@ -1,37 +1,29 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState } from "react";
+import { useEffect } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import { setLanguage } from "@rajveer/shared";
+import type { RootState } from "@rajveer/shared";
 
 export type Language = "ENGLISH" | "HINDI";
 
-type LanguageContextValue = {
-  language: Language;
-  hindi: boolean;
-  setLanguage: (language: Language) => void;
-};
-
-const LanguageContext = createContext<LanguageContextValue | null>(null);
-
-/**
- * Holds the active UI language on the client so a language change applies to
- * every client component immediately, without a page refresh. The initial value
- * is seeded from the server-rendered user record.
- */
 export function LanguageProvider({ initialLanguage, children }: { initialLanguage: Language; children: React.ReactNode }) {
-  const [language, setLanguage] = useState<Language>(initialLanguage);
-
-  const value = useMemo(
-    () => ({ language, hindi: language === "HINDI", setLanguage }),
-    [language]
-  );
-
-  return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
+  const dispatch = useDispatch();
+  const language = useSelector((state: RootState) => state.language.value);
+  useEffect(() => {
+    dispatch(setLanguage(initialLanguage));
+  }, [dispatch, initialLanguage]);
+  return <>{children}</>;
 }
 
 export default LanguageProvider;
 
 export function useLanguage() {
-  const context = useContext(LanguageContext);
-  if (!context) throw new Error("useLanguage must be used within a LanguageProvider");
-  return context;
+  const dispatch = useDispatch();
+  const language = useSelector((state: RootState) => state.language.value);
+  return {
+    language,
+    hindi: language === "HINDI",
+    setLanguage: (nextLanguage: Language) => dispatch(setLanguage(nextLanguage)),
+  };
 }

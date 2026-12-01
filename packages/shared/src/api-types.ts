@@ -14,6 +14,8 @@ export const ApiResponseSchema = z.object({
   data: z.unknown().optional(),
   error: z.string().optional(),
   message: z.string().optional(),
+  status: z.number().int().optional(),
+  code: z.string().optional(),
 });
 
 export type ApiResponse<T = unknown> = z.infer<typeof ApiResponseSchema> & { data?: T };
@@ -67,7 +69,7 @@ export const UserProfileSchema = z.object({
   language: z.enum(["ENGLISH", "HINDI"]),
   phoneVerified: z.boolean(),
   emailVerified: z.boolean(),
-  role: z.enum(["USER", "ADMIN"]),
+  role: z.enum(["USER", "ADMIN", "CONDUCTOR"]),
   isSuperAdmin: z.boolean().default(false),
   bannedUntil: z.string().nullable().optional(),
   createdAt: z.string(),
@@ -85,6 +87,7 @@ export const UserResponseSchema = z.object({
     language: true,
     phoneVerified: true,
     emailVerified: true,
+    role: true,
   }),
 });
 export type UserResponse = z.infer<typeof UserResponseSchema>;
@@ -113,7 +116,7 @@ export const SeatInfoSchema = z.object({
   id: z.string(),
   seatTemplateId: z.string().optional(),
   seatNumber: z.string(),
-  status: z.enum(["AVAILABLE", "LOCKED", "BOOKED"]),
+  status: z.enum(["AVAILABLE", "LOCKED", "PAYMENT_PENDING", "BOOKED"]),
   deck: z.enum(["LOWER", "UPPER"]).optional(),
   type: z.enum(["SEAT", "SLEEPER"]).optional(),
   rowSpan: z.number().int().positive().optional(),
@@ -163,7 +166,7 @@ export const CreateBookingSchema = CreateBookingRequestSchema;
 export const CreateBookingResponseSchema = z.object({
   bookingId: z.string(),
   ticketCode: z.string(),
-  qrToken: z.string(),
+  qrToken: z.string().optional(),
   status: z.enum(["PENDING", "CONFIRMED", "BOARDED", "COMPLETED", "CANCELLED", "REFUNDED", "EXPIRED"]),
   total: z.number().nonnegative(),
   seats: BookingPassengerInfoSchema,
@@ -203,6 +206,7 @@ export const BookingDetailSchema = z.object({
 });
 
 export type BookingDetail = z.infer<typeof BookingDetailSchema>;
+export type Booking = BookingDetail;
 
 export const BookingListResponseSchema = z.array(BookingDetailSchema);
 export type BookingListResponse = z.infer<typeof BookingListResponseSchema>;
@@ -226,6 +230,7 @@ export const BusSummarySchema = z.object({
 export type BusSummary = z.infer<typeof BusSummarySchema>;
 
 export const RouteSummarySchema = z.object({
+  id: z.string().optional(),
   source: z.string(),
   destination: z.string(),
   pickupPoint: z.string().nullable(),
@@ -279,6 +284,47 @@ export type TripDetail = z.infer<typeof TripDetailSchema>;
 // Payment Types
 // ============================================
 
+export const PaymentStatusSchema = z.enum(["PENDING", "PAID", "FAILED", "REFUNDED"]);
+export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
+
+export const CreateOrderRequestSchema = z.object({
+  amount: z.number().finite().positive(),
+  currency: z.string().default("INR"),
+  receipt: z.string().max(40).optional(),
+  notes: z.record(z.string()).optional(),
+});
+export type CreateOrderRequest = z.infer<typeof CreateOrderRequestSchema>;
+
+export const CreateBookingOrderRequestSchema = z.object({
+  bookingId: z.string().min(1),
+  returnUri: z.string().optional(),
+});
+export type CreateBookingOrderRequest = z.infer<typeof CreateBookingOrderRequestSchema>;
+
+export const CreateOrderResponseSchema = z.object({
+  orderId: z.string().min(1),
+  amount: z.number().int().positive(),
+  currency: z.string(),
+  keyId: z.string().min(1),
+  bookingId: z.string().optional(),
+  checkoutUrl: z.string().url().optional(),
+});
+export type CreateOrderResponse = z.infer<typeof CreateOrderResponseSchema>;
+
+export const VerifyPaymentRequestSchema = z.object({
+  razorpay_order_id: z.string().min(1),
+  razorpay_payment_id: z.string().min(1),
+  razorpay_signature: z.string().min(1),
+  bookingId: z.string().min(1),
+});
+export type VerifyPaymentRequest = z.infer<typeof VerifyPaymentRequestSchema>;
+
+export const VerifyPaymentResponseSchema = z.object({
+  verified: z.boolean(),
+  status: PaymentStatusSchema,
+});
+export type VerifyPaymentResponse = z.infer<typeof VerifyPaymentResponseSchema>;
+
 export const PaymentOrderSchema = z.object({
   orderId: z.string(),
   amount: z.number().positive(),
@@ -303,6 +349,21 @@ export const PaymentVerifyResponseSchema = z.object({
 });
 
 export type PaymentVerifyResponse = z.infer<typeof PaymentVerifyResponseSchema>;
+
+export const PaymentCheckoutOptionsSchema = z.object({
+  orderId: z.string(),
+  instrument_type: z.enum(["bank_card", "voucher", "upi"]),
+});
+
+export type PaymentCheckoutOptions = z.infer<typeof PaymentCheckoutOptionsSchema>;
+
+export const PaymentCheckoutResponseSchema = z.object({
+  key: z.string(),
+  orderId: z.string(),
+  sessionId: z.string(),
+});
+
+export type PaymentCheckoutResponse = z.infer<typeof PaymentCheckoutResponseSchema>;
 
 // ============================================
 // Notification Types
@@ -446,6 +507,24 @@ export function extractRateLimitInfo(headers: Headers): RateLimitInfo | null {
     resetAt: parseInt(reset, 10),
     retryAfter: retryAfter ? parseInt(retryAfter, 10) : undefined,
   };
+}
+
+export function inrToPaise(amount: number): number {
+  if (!Number.isFinite(amount)) throw new TypeError("INR amount must be a finite number.");
+  const paise = Math.round(amount * 100);
+  if (!Number.isSafeInteger(paise)) throw new RangeError("INR amount is outside the supported range.");
+  return paise;
+}
+
+export function formatINR(amount: number | string): string {
+  const value = Number(amount);
+  if (!Number.isFinite(value)) throw new TypeError("INR amount must be a finite number.");
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(value);
 }
 
 // (intentionally standalone — index.ts re-exports this file to avoid circular imports)

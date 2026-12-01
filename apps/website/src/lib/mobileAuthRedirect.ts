@@ -1,5 +1,14 @@
-/** Restrict the post-Auth0 deep link to this app's callback. */
+/** Restrict the post-login mobile deep link to this app's callback. */
 export function isAllowedMobileAuthRedirect(value: string): boolean {
+  return isAllowedMobileAppRedirect(value, "callback");
+}
+
+/** Restrict the post-logout mobile deep link to this app's logout route. */
+export function isAllowedMobileLogoutRedirect(value: string): boolean {
+  return isAllowedMobileAppRedirect(value, "logout");
+}
+
+function isAllowedMobileAppRedirect(value: string, route: "callback" | "logout"): boolean {
   let url: URL;
   try {
     url = new URL(value);
@@ -12,18 +21,27 @@ export function isAllowedMobileAuthRedirect(value: string): boolean {
   if (
     url.protocol === "rajveertravels:" &&
     url.hostname === "auth" &&
-    url.pathname === "/callback" &&
+    url.pathname === `/${route}` &&
+    !url.port
+  ) {
+    return true;
+  }
+
+  if (
+    url.protocol === "rajveertravels:" &&
+    !url.hostname &&
+    url.pathname === `/auth/${route}` &&
     !url.port
   ) {
     return true;
   }
 
   // Expo Go uses an exp:// URL during local development. Limit it to a local
-  // network address and the app's callback route; never allow this in production.
+  // network address and the app's matching auth route; never allow this in production.
   if (
     process.env.NODE_ENV !== "production" &&
     url.protocol === "exp:" &&
-    url.pathname === "/--/auth/callback" &&
+    url.pathname === `/--/auth/${route}` &&
     !url.username &&
     !url.password &&
     isPrivateDevelopmentHost(url.hostname) &&

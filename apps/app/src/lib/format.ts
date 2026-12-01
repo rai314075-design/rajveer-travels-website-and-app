@@ -1,3 +1,5 @@
+export { formatINR } from '@rajveer/shared';
+
 // Buses run in India, so times are always shown in IST (UTC+05:30, no DST). Done by hand to
 // avoid depending on Intl time-zone support in the JS engine.
 const IST_OFFSET_MS = 330 * 60 * 1000;
@@ -41,11 +43,6 @@ export function nextDays(count: number): { iso: string; day: string; label: stri
     out.push({ iso: toISODate(d), day: i === 0 ? 'Today' : DAYS[d.getDay()], label: `${d.getDate()} ${MONTHS[d.getMonth()]}` });
   }
   return out;
-}
-
-export function formatINR(value: number | string): string {
-  const n = Number(value);
-  return `₹${Number.isFinite(n) ? n : 0}`;
 }
 
 export function seatNumbers(passengerInfo: unknown): string {

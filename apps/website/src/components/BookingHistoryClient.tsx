@@ -29,6 +29,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
   const { hindi } = useLanguage();
   const [bookings, setBookings] = useState(initialBookings || []);
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
+  const [cancelSeats, setCancelSeats] = useState<string[]>([]);
   const [upiId, setUpiId] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -46,7 +47,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
     const response = await fetch(`/api/bookings/${selectedBooking}/cancel`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ upiId }),
+      body: JSON.stringify({ upiId: upiId || undefined, seatNumbers: cancelSeats.length ? cancelSeats : undefined }),
     });
     const data = await response.json().catch(() => ({}));
     setMessage(response.ok ? (hindi ? "रद्दीकरण अनुरोध भेज दिया गया है।" : "Cancellation request sent for admin review.") : data.error || "Could not request cancellation.");
@@ -55,6 +56,13 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
       setUpiId("");
     }
     setBusy(false);
+  }
+
+  function seatsFor(bookingId: string) {
+    const info = bookings.find((booking) => booking.id === bookingId)?.passengerInfo;
+    if (!info || typeof info !== "object" || !("seatNumbers" in info)) return [] as string[];
+    const seats = (info as { seatNumbers?: unknown }).seatNumbers;
+    return Array.isArray(seats) ? seats.filter((seat): seat is string => typeof seat === "string") : [];
   }
 
   async function deleteBooking(id: string) {
@@ -85,7 +93,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
       {bookings.length === 0 ? <p className="text-sm text-gray-500">{hindi ? "अभी कोई बुकिंग नहीं है।" : "No bookings yet."}</p> : (
         <div className="space-y-4">
           {bookings.map((booking) => {
-            const canCancel = ["CONFIRMED", "PENDING"].includes(booking.status);
+            const canCancel = booking.status === "CONFIRMED" && booking.payment?.status === "PAID";
             const canDelete = ["CANCELLED", "REFUNDED"].includes(booking.status) || (booking.status === "PENDING" && booking.payment?.status !== "PAID");
             const seats = booking.passengerInfo && typeof booking.passengerInfo === "object" && "seatNumbers" in booking.passengerInfo
               ? String((booking.passengerInfo as { seatNumbers?: string[] }).seatNumbers?.join(", ") || "-")
@@ -102,7 +110,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
                   <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${booking.status === "CONFIRMED" ? "bg-emerald-50 text-emerald-700" : booking.status === "REFUNDED" ? "bg-blue-50 text-blue-700" : "bg-gray-100 text-gray-600"}`}>{booking.status}</span>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-3">
-                  {canCancel && <button type="button" onClick={() => { setSelectedBooking(booking.id); setMessage(""); }} className="rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60" disabled={busy}>{hindi ? "रद्द करने का अनुरोध" : "Request cancellation"}</button>}
+                  {canCancel && <button type="button" onClick={() => { setSelectedBooking(booking.id); setCancelSeats(seatsFor(booking.id)); setMessage(""); }} className="rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60" disabled={busy}>{hindi ? "रद्द करने का अनुरोध" : "Request cancellation"}</button>}
                   {canDelete && <button type="button" onClick={() => deleteBooking(booking.id)} className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60" disabled={busy}>{booking.status === "PENDING" ? (hindi ? "रद्द करें और हटाएं" : "Cancel & delete") : (hindi ? "इतिहास से हटाएं" : "Delete from history")}</button>}
                 </div>
               </article>
@@ -116,7 +124,8 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
           <div><h3 className="font-semibold text-amber-900">{hindi ? "रिफंड के लिए UPI ID" : "UPI ID for refund"}</h3><p className="mt-1 text-sm text-amber-800">{hindi ? "एडमिन अनुरोध की समीक्षा करेगा।" : "An admin will review the cancellation request."}</p></div>
           <button type="button" onClick={() => setSelectedBooking(null)} className="text-sm font-semibold text-amber-900">{hindi ? "बंद करें" : "Close"}</button>
         </div>
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row"><input required value={upiId} onChange={(event) => setUpiId(event.target.value)} placeholder="name@upi" className="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-3 py-2" /><button type="submit" disabled={busy} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">{hindi ? "भेजें" : "Submit"}</button></div>
+        <div className="mt-3 flex flex-wrap gap-2">{seatsFor(selectedBooking).map((seat) => <label key={seat} className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm"><input type="checkbox" checked={cancelSeats.includes(seat)} onChange={() => setCancelSeats((current) => current.includes(seat) ? current.filter((item) => item !== seat) : [...current, seat])} />Seat {seat}</label>)}</div>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row"><input value={upiId} onChange={(event) => setUpiId(event.target.value)} placeholder="UPI ID (manual payments only)" className="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-3 py-2" /><button type="submit" disabled={busy || cancelSeats.length === 0} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">{hindi ? "भेजें" : "Submit"}</button></div>
       </form>}
       {message && <p className="mt-4 text-sm text-gray-700">{message}</p>}
     </section>

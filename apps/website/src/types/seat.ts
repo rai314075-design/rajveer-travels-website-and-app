@@ -2,7 +2,7 @@
 
 export type Deck = "LOWER" | "UPPER";
 export type SeatType = "SEAT" | "SLEEPER";
-export type ReservationStatus = "AVAILABLE" | "LOCKED" | "BOOKED";
+export type ReservationStatus = "AVAILABLE" | "LOCKED" | "PAYMENT_PENDING" | "BOOKED";
 
 /**
  * A seat template defines the static layout of a seat on a vehicle.
@@ -31,7 +31,9 @@ export interface SeatState {
   type: SeatType;
   deck: Deck;
   status: ReservationStatus;
+  lockedAt?: string | null;
   lockedBy?: string | null;
+  bookingId?: string | null;
   lockedUntil?: string | null;
   rowSpan: number;
   colSpan: number;

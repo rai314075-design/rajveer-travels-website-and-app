@@ -1,6 +1,6 @@
 import { Tabs } from 'expo-router';
 import type { ColorValue } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Ionicons } from '@expo/vector-icons';
 import { NotificationBell } from '@/components/NotificationBell';
 import { useT } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
@@ -33,6 +33,7 @@ export default function TabsLayout() {
           tabBarIcon: icon('bus-outline', 'bus'),
         }}
       />
+      <Tabs.Screen name="tickets" options={{ title: 'My Tickets', tabBarLabel: 'My Tickets', tabBarIcon: icon('ticket-outline', 'ticket') }} />
       <Tabs.Screen name="support" options={{ title: t('help'), tabBarLabel: t('tabHelp'), tabBarIcon: icon('help-circle-outline', 'help-circle') }} />
       <Tabs.Screen name="settings" options={{ headerShown: false, title: t('settings'), tabBarLabel: t('tabSettings'), tabBarIcon: icon('settings-outline', 'settings') }} />
       <Tabs.Screen name="bookings" options={{ href: null }} />

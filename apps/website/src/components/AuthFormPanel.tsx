@@ -177,12 +177,14 @@ export default function AuthFormPanel({ initialMode, initialError, returnTo }: A
             <div className="h-px flex-1 bg-[#E7E5DF]" />
           </div>
 
-          <a href={googleHref} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#DEDCD6] bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition-colors duration-150 hover:bg-[#FAF9F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C96F54] focus-visible:ring-offset-2">
+          <a href={googleHref} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#DEDCD6] bg-white px-4 py-2.5 text-sm font-semibold text-[#4285F4] transition-colors duration-150 hover:bg-[#FAF9F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C96F54] focus-visible:ring-offset-2">
             <GoogleIcon />
             Continue with Google
           </a>
 
-          <p className="mt-5 min-h-5 text-center text-sm text-gray-500">
+          <div className="my-4 h-px bg-[#E7E5DF]" aria-hidden="true" />
+
+          <p className="min-h-5 text-center text-sm text-gray-500">
             {mode === "login" ? "Don't have an account? " : "Already have an account? "}
             <button type="button" onClick={() => selectMode(mode === "login" ? "register" : "login")} className="font-semibold text-[#A65343] transition-colors hover:text-[#8F4437]">
               {mode === "login" ? "Register" : "Log in"}

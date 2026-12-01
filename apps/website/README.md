@@ -31,11 +31,36 @@ the payment verify route.
 ## Auth0 setup notes
 
 In your Auth0 app settings, set:
-- Allowed Callback URLs: `http://localhost:5000/api/auth/callback`
-- Allowed Logout URLs: `http://localhost:5000`
-- Allowed Web Origins: `http://localhost:5000`
+- Allowed Callback URLs:
+  - `http://localhost:5000/api/auth/callback`
+  - `http://192.168.1.5:5000/api/auth/callback`
+- Allowed Logout URLs:
+  - `http://localhost:5000`
+  - `http://192.168.1.5:5000`
+- Allowed Web Origins:
+  - `http://localhost:5000`
+  - `http://192.168.1.5:5000`
 
-For mobile testing, also add `http://<PC-LAN-IP>:5000/api/auth/callback` to Allowed Callback URLs and `http://<PC-LAN-IP>:5000` to Allowed Logout URLs and Allowed Web Origins. Replace `<PC-LAN-IP>` with your computer's current Wi-Fi IPv4 address (the host in `apps/app/.env`). For example, if it is `192.168.1.5`, the mobile callback is `http://192.168.1.5:5000/api/auth/callback`. Auth0 requires an exact callback URL match. The app's `rajveertravels://auth/callback` is its final deep link, not the callback URL registered with Auth0.
+Replace `192.168.1.5` whenever the computer's LAN address changes. Auth0 requires
+exact matches. The app's `rajveertravels://auth/callback` is the final deep link
+after the backend callback; it is not the Auth0 callback URL for this
+backend-mediated flow.
+
+The mobile login uses a short-lived, one-time bridge code:
+Auth0 -> `/api/auth/callback` -> `/api/mobile/auth/complete` ->
+`rajveertravels://auth/callback?code=...` -> `/api/mobile/auth/exchange`.
+The backend Auth0 SDK performs the authorization-code exchange and validates
+the Auth0 transaction state. The mobile app exchanges the bridge code for the
+project JWT and stores it in secure storage; it does not exchange an Auth0
+authorization code directly with Auth0.
+
+For a standalone Android development build, `scheme: "rajveertravels"` is
+compiled into the Android intent filter. Expo Go cannot register that custom
+scheme, so it uses an `exp://` callback instead. The development server accepts
+that callback only for private LAN hosts. Use a development build when testing
+the `rajveertravels://auth/callback` URL or production-like Auth0 settings.
+Because the local API is HTTP, the Android development build enables cleartext
+traffic. Prefer an HTTPS tunnel or HTTPS local server outside local development.
 
 The first user to log in with the email matching `ADMIN_EMAIL` is automatically given the `ADMIN`
 role in Postgres and can access `/admin`.

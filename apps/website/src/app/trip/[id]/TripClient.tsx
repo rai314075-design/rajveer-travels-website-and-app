@@ -1,7 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import { clearSeatCart, toggleSeat } from "@rajveer/shared";
+import type { RootState } from "@rajveer/shared";
 import { SeatMap } from "@/components/seats/SeatMap";
+import { RazorpayCheckoutButton } from "@/components/RazorpayCheckoutButton";
+import { useSeatLock } from "@/hooks/useSeatLock";
 
 interface TripData {
   id: string;
@@ -24,6 +29,12 @@ interface TripData {
     seatNumber: string;
     status: string;
     seatTemplateId: string;
+    deck?: "LOWER" | "UPPER";
+    type?: "SEAT" | "SLEEPER";
+    rowSpan?: number;
+    colSpan?: number;
+    xPosition?: number;
+    yPosition?: number;
   }>;
 }
 
@@ -34,20 +45,28 @@ interface TripClientProps {
 }
 
 export function TripClient({ trip, userId, tripId }: TripClientProps) {
-  const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
-  const [booking, setBooking] = useState<{ bookingId: string; ownerName: string; ownerPhone: string | null; total: number; message: string } | null>(null);
+  const dispatch = useDispatch();
+  const selectedSeats = useSelector((state: RootState) => state.seatCart.tripId === tripId ? state.seatCart.seatTemplateIds : []);
+  const [booking, setBooking] = useState<{ bookingId: string; total: number } | null>(null);
   const [bookingError, setBookingError] = useState("");
   const [bookingLoading, setBookingLoading] = useState(false);
+  const [paymentComplete, setPaymentComplete] = useState(false);
+  const idempotencyKey = useRef<string | null>(null);
+  const getIdempotencyKey = () => {
+    if (!idempotencyKey.current) idempotencyKey.current = `booking-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    return idempotencyKey.current;
+  };
+  const seatLock = useSeatLock(tripId, {
+    cleanupOnUnmount: true,
+    onExpired: () => setBookingError("Your seat hold expired. Select the seats again."),
+  });
 
   const handleSeatSelect = (seatIds: string[]) => {
-    setSelectedSeats((prev) => {
-      const next = new Set([...prev, ...seatIds]);
-      return Array.from(next);
-    });
+    seatIds.forEach((seatTemplateId) => dispatch(toggleSeat({ tripId, seatTemplateId })));
   };
 
   const handleSeatDeselect = (seatIds: string[]) => {
-    setSelectedSeats((prev) => prev.filter((id) => !seatIds.includes(id)));
+    seatIds.forEach((seatTemplateId) => dispatch(toggleSeat({ tripId, seatTemplateId })));
   };
 
   const calculateTotal = () => {
@@ -58,19 +77,25 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
   async function bookTicket() {
     setBookingLoading(true);
     setBookingError("");
-    const response = await fetch("/api/bookings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tripId, seatTemplateIds: selectedSeats }),
-    });
-    const data = await response.json().catch(() => null);
-    setBookingLoading(false);
-    if (!response.ok) {
-      setBookingError(data?.error || "Could not book these seats. Please try again.");
-      return;
+    try {
+      await seatLock.lockSeats(selectedSeats);
+      const response = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": getIdempotencyKey() },
+        body: JSON.stringify({ tripId, seatTemplateIds: selectedSeats }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        setBookingError(data?.error || "Could not book these seats. Please try again.");
+        return;
+      }
+      setBooking(data);
+      dispatch(clearSeatCart());
+    } catch (error) {
+      setBookingError(error instanceof Error ? error.message : "Could not lock these seats.");
+    } finally {
+      setBookingLoading(false);
     }
-    setBooking(data);
-    setSelectedSeats([]);
   }
 
   return (
@@ -119,16 +144,24 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
           </div>
         ) : booking ? (
           <div className="rounded-2xl border border-green-200 bg-green-50 p-6 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-green-700">Booking confirmed</p>
-            <h2 className="mt-2 text-2xl font-bold text-green-950">Your ticket is booked</h2>
-            <p className="mt-2 text-sm text-green-900">The bus owner will call you soon with the final travel details.</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-green-700">Seats held</p>
+            <h2 className="mt-2 text-2xl font-bold text-green-950">Complete payment to confirm</h2>
+            <p className="mt-2 text-sm text-green-900">Your seats are reserved temporarily. The ticket is issued only after Razorpay confirms payment.</p>
             <div className="mt-5 grid gap-3 rounded-xl border border-green-200 bg-white p-4 text-sm sm:grid-cols-2">
               <div><span className="text-gray-500">Booking ID</span><p className="font-semibold text-gray-950">{booking.bookingId}</p></div>
-              <div><span className="text-gray-500">Bus owner</span><p className="font-semibold text-gray-950">{booking.ownerName}</p></div>
-              <div><span className="text-gray-500">Owner phone</span><p className="font-semibold text-brand-700">{booking.ownerPhone || "The owner will contact you"}</p></div>
               <div><span className="text-gray-500">Total fare</span><p className="font-semibold text-gray-950">₹{booking.total}</p></div>
             </div>
-            <p className="mt-4 text-sm font-medium text-green-800">{booking.message}</p>
+            {paymentComplete ? (
+              <a href="/settings" className="mt-5 inline-flex w-full justify-center rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700">Payment confirmed · View bookings</a>
+            ) : seatLock.secondsRemaining > 0 ? (
+              <RazorpayCheckoutButton
+                bookingId={booking.bookingId}
+                idempotencyKey={getIdempotencyKey()}
+                onSuccess={() => { setBookingError(""); setPaymentComplete(true); }}
+                onError={setBookingError}
+              />
+            ) : null}
+            {bookingError && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{bookingError}</p>}
           </div>
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -162,7 +195,7 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
                 <div className="mt-5 border-t pt-4">
                   <div className="flex items-center justify-between text-sm text-gray-500"><span>Fare</span><span>₹{trip.fare} × {selectedSeats.length}</span></div>
                   <div className="mt-2 flex items-center justify-between"><span className="font-semibold text-gray-900">Total</span><span className="text-2xl font-bold text-brand-700">₹{calculateTotal()}</span></div>
-                  <button onClick={bookTicket} disabled={bookingLoading} className="mt-5 w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700 disabled:opacity-50">{bookingLoading ? "Booking ticket..." : "Book ticket"}</button>
+                  <button onClick={bookTicket} disabled={bookingLoading} className="mt-5 w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700 disabled:opacity-50">{bookingLoading ? "Holding seats..." : "Continue to payment"}</button>
                   {bookingError && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{bookingError}</p>}
                 </div>
               </aside>

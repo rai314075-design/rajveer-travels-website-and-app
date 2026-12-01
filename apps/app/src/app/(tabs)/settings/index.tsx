@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 import { LoginPrompt } from '@/components/LoginPrompt';
 import { Card, Heading, Screen } from '@/components/ui';
@@ -73,6 +73,14 @@ export default function SettingsHome() {
         <SettingsRow icon="time-outline" title={t('bookingHistory')} subtitle={t('bookingHistorySub')} onPress={() => router.push('/settings/bookings?view=history')} />
         <View style={{ height: 1, backgroundColor: colors.gray100 }} />
         <SettingsRow icon="notifications-outline" title={t('notifications')} onPress={() => router.push('/notifications')} />
+        {user.role === 'ADMIN' ? <>
+          <View style={{ height: 1, backgroundColor: colors.gray100 }} />
+          <SettingsRow icon="settings-outline" title="Admin console" subtitle="Manage buses, routes, layouts, trips, and boarding" onPress={() => router.push('/admin')} />
+        </> : null}
+        {user.role === 'CONDUCTOR' ? <>
+          <View style={{ height: 1, backgroundColor: colors.gray100 }} />
+          <SettingsRow icon="scan-outline" title="Scan / board tickets" subtitle="Check passengers in for their trip" onPress={() => router.push('/admin/scan')} />
+        </> : null}
         <View style={{ height: 1, backgroundColor: colors.gray100 }} />
         <SettingsRow icon="log-out-outline" title={t('logout')} subtitle={t('logoutSub')} onPress={() => void logout()} danger />
       </Card>

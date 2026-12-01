@@ -1,6 +1,13 @@
 node_modules/
 .pnpm-store/
 .turbo/
+package-lock.json
+/.expo/
+/.next/
+.vscode/settings.json
+/test_login.sh
+apps/.gradle-android/
+apps/app/android/
 apps/app/.expo/
 apps/app/dist/
 apps/website/.next/

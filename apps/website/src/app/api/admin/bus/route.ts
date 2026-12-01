@@ -89,7 +89,10 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    let prismaVehicle = await prisma.vehicle.findFirst({ where: { name: parsed.data.busNumber } });
+    // Retired vehicles may still back historical trips, so only edit an active vehicle.
+    let prismaVehicle = await prisma.vehicle.findFirst({
+      where: { name: parsed.data.busNumber, isActive: true },
+    });
     if (prismaVehicle) {
       const [tripCount, reservationCount] = await Promise.all([
         prisma.trip.count({ where: { vehicleId: prismaVehicle.id } }),
@@ -140,28 +143,6 @@ export async function POST(req: NextRequest) {
             })),
           },
         },
-      });
-    } else if (!prismaVehicle.isActive) {
-      prismaVehicle = await prisma.$transaction(async (tx) => {
-        await tx.seatTemplate.deleteMany({ where: { vehicleId: prismaVehicle!.id } });
-        return tx.vehicle.update({
-          where: { id: prismaVehicle!.id },
-          data: {
-            isActive: true,
-            totalDecks: parsed.data.decks.length,
-            seatTemplates: {
-              create: parsed.data.seats.map((seat) => ({
-                seatNumber: seat.seatNo,
-                deck: seat.deck,
-                type: seat.type === "SEATER" ? "SEAT" : "SLEEPER",
-                rowSpan: 1,
-                colSpan: 1,
-                xPosition: seat.col,
-                yPosition: seat.row,
-              })),
-            },
-          },
-        });
       });
     } else {
       // Keep the relational seat templates in sync with the edited Mongo layout.
@@ -220,38 +201,39 @@ export async function DELETE(req: NextRequest) {
     const layout = await BusLayout.findOne({ busId: bus._id });
     if (!layout) return NextResponse.json({ error: "This bus has no saved layout" }, { status: 404 });
 
-    const vehicle = await prisma.vehicle.findFirst({ where: { name: busNumber } });
+    const vehicle = await prisma.vehicle.findFirst({ where: { name: busNumber, isActive: true } });
+    let historyPreserved = false;
     if (vehicle) {
       if (vehicle.isActive) {
         await prisma.vehicle.update({ where: { id: vehicle.id }, data: { isActive: false } });
         deactivatedVehicleId = vehicle.id;
       }
 
-      const [tripCount, reservationCount] = await Promise.all([
+      const [activeTripCount, tripCount, reservationCount] = await Promise.all([
+        prisma.trip.count({
+          where: { vehicleId: vehicle.id, isActive: true, arrivalTime: { gte: new Date() } },
+        }),
         prisma.trip.count({ where: { vehicleId: vehicle.id } }),
         prisma.seatReservation.count({ where: { seatTemplate: { vehicleId: vehicle.id } } }),
       ]);
-      if (tripCount > 0 || reservationCount > 0) {
+      if (activeTripCount > 0) {
         if (deactivatedVehicleId) {
           await prisma.vehicle.update({ where: { id: deactivatedVehicleId }, data: { isActive: true } });
           deactivatedVehicleId = null;
         }
-      }
-      if (tripCount > 0) {
         return NextResponse.json({
-          error: `Cannot delete this layout because ${tripCount} trip${tripCount === 1 ? " is" : "s are"} assigned to this bus. Remove or reassign those trips first.`,
+          error: `Cannot delete this layout because ${activeTripCount} upcoming or in-progress trip${activeTripCount === 1 ? " still uses" : "s still use"} this bus. Remove or reassign those trips first.`,
         }, { status: 409 });
       }
-      if (reservationCount > 0) {
-        return NextResponse.json({ error: "Cannot delete this layout because seat reservations still use it." }, { status: 409 });
-      }
+      historyPreserved = tripCount > 0 || reservationCount > 0;
     }
 
     try {
       const deleteResult = await BusLayout.deleteOne({ busId: bus._id });
       if (deleteResult.deletedCount !== 1) throw new Error("The saved layout was not found during deletion.");
       mongoLayoutDeleted = true;
-      if (vehicle) {
+      // Keep archived vehicles and seat templates when trip or reservation history references them.
+      if (vehicle && !historyPreserved) {
         await prisma.$transaction(async (tx) => {
           await tx.seatTemplate.deleteMany({ where: { vehicleId: vehicle.id } });
           await tx.vehicle.delete({ where: { id: vehicle.id } });
@@ -264,7 +246,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     deactivatedVehicleId = null;
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, historyPreserved });
   } catch (error) {
     if (deactivatedVehicleId) {
       await prisma.vehicle.update({ where: { id: deactivatedVehicleId }, data: { isActive: true } }).catch(() => undefined);
