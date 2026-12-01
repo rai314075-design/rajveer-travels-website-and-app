@@ -1,0 +1,451 @@
+/**
+ * Shared API types and response schemas for both web and mobile apps
+ * All types are exported from @rajveer/shared package
+ */
+
+import { z } from "zod";
+
+// ============================================
+// Base Response Types
+// ============================================
+
+export const ApiResponseSchema = z.object({
+  success: z.boolean(),
+  data: z.unknown().optional(),
+  error: z.string().optional(),
+  message: z.string().optional(),
+});
+
+export type ApiResponse<T = unknown> = z.infer<typeof ApiResponseSchema> & { data?: T };
+
+export const PaginatedResponseSchema = <T extends z.ZodTypeAny>(itemSchema: T) =>
+  z.object({
+    items: z.array(itemSchema),
+    total: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    pageSize: z.number().int().positive(),
+    totalPages: z.number().int().nonnegative(),
+  });
+
+// ============================================
+// Route Response Types
+// ============================================
+
+export const RouteListResponseSchema = z.object({
+  routes: z.array(
+    z.object({
+      id: z.string(),
+      source: z.string(),
+      destination: z.string(),
+      pickupPoint: z.string().nullable(),
+      dropPoint: z.string().nullable(),
+    })
+  ),
+});
+
+export type RouteListResponse = z.infer<typeof RouteListResponseSchema>;
+
+// ============================================
+// Auth & Session Types
+// ============================================
+
+export const AuthTokensSchema = z.object({
+  accessToken: z.string(),
+  refreshToken: z.string(),
+  expiresIn: z.number().int().positive(),
+  tokenType: z.literal("Bearer"),
+});
+
+export type AuthTokens = z.infer<typeof AuthTokensSchema>;
+
+export const UserProfileSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  phone: z.string().nullable(),
+  address: z.string().nullable(),
+  language: z.enum(["ENGLISH", "HINDI"]),
+  phoneVerified: z.boolean(),
+  emailVerified: z.boolean(),
+  role: z.enum(["USER", "ADMIN"]),
+  isSuperAdmin: z.boolean().default(false),
+  bannedUntil: z.string().nullable().optional(),
+  createdAt: z.string(),
+});
+
+export type UserProfile = z.infer<typeof UserProfileSchema>;
+
+export const UserResponseSchema = z.object({
+  user: UserProfileSchema.pick({
+    id: true,
+    name: true,
+    email: true,
+    phone: true,
+    address: true,
+    language: true,
+    phoneVerified: true,
+    emailVerified: true,
+  }),
+});
+export type UserResponse = z.infer<typeof UserResponseSchema>;
+
+export const LoginRequestSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8),
+});
+
+export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+export const RegisterRequestSchema = z.object({
+  name: z.string().min(2).max(100),
+  email: z.string().email(),
+  password: z.string().min(8).max(100),
+  phone: z.string().min(10).max(15).optional(),
+});
+
+export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
+
+// ============================================
+// Booking Types
+// ============================================
+
+export const SeatInfoSchema = z.object({
+  id: z.string(),
+  seatTemplateId: z.string().optional(),
+  seatNumber: z.string(),
+  status: z.enum(["AVAILABLE", "LOCKED", "BOOKED"]),
+  deck: z.enum(["LOWER", "UPPER"]).optional(),
+  type: z.enum(["SEAT", "SLEEPER"]).optional(),
+  rowSpan: z.number().int().positive().optional(),
+  colSpan: z.number().int().positive().optional(),
+  xPosition: z.number().int().optional(),
+  yPosition: z.number().int().optional(),
+  lockedUntil: z.string().nullable().optional(),
+  bookingId: z.string().nullable().optional(),
+});
+
+export type SeatInfo = z.infer<typeof SeatInfoSchema>;
+
+export const TripSeatMapSchema = z.object({
+  tripId: z.string(),
+  seats: z.array(SeatInfoSchema),
+  totalSeats: z.number().int().positive(),
+  availableSeats: z.number().int().nonnegative(),
+  remainingSeats: z.number().int().nonnegative(),
+});
+
+export type TripSeatMap = z.infer<typeof TripSeatMapSchema>;
+export const SeatMapResponseSchema = TripSeatMapSchema;
+export type SeatMapResponse = TripSeatMap;
+
+export const BookingPassengerInfoSchema = z.object({
+  seatNumbers: z.array(z.string()),
+  passengerDetails: z.array(
+    z.object({
+      name: z.string(),
+      age: z.number().int().positive().optional(),
+      gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
+      seatNumber: z.string(),
+    })
+  ).optional(),
+});
+
+export type BookingPassengerInfo = z.infer<typeof BookingPassengerInfoSchema>;
+
+export const CreateBookingRequestSchema = z.object({
+  tripId: z.string().min(1),
+  seatTemplateIds: z.array(z.string().min(1)).min(1).max(6),
+});
+
+export type CreateBookingRequest = z.infer<typeof CreateBookingRequestSchema>;
+export const CreateBookingSchema = CreateBookingRequestSchema;
+
+export const CreateBookingResponseSchema = z.object({
+  bookingId: z.string(),
+  ticketCode: z.string(),
+  qrToken: z.string(),
+  status: z.enum(["PENDING", "CONFIRMED", "BOARDED", "COMPLETED", "CANCELLED", "REFUNDED", "EXPIRED"]),
+  total: z.number().nonnegative(),
+  seats: BookingPassengerInfoSchema,
+  ownerName: z.string(),
+  ownerPhone: z.string().nullable(),
+  message: z.string(),
+});
+
+export type CreateBookingResponse = z.infer<typeof CreateBookingResponseSchema>;
+
+export const BookingDetailSchema = z.object({
+  id: z.string(),
+  ticketCode: z.string().optional(),
+  status: z.enum(["PENDING", "CONFIRMED", "BOARDED", "COMPLETED", "CANCELLED", "REFUNDED", "EXPIRED"]),
+  totalAmount: z.union([z.string(), z.number()]),
+  createdAt: z.string(),
+  passengerInfo: BookingPassengerInfoSchema,
+  payment: z.object({ status: z.string() }).nullable().optional(),
+  trip: z.object({
+    departureTime: z.string(),
+    arrivalTime: z.string(),
+    bus: z.object({
+      busNumber: z.string(),
+      operator: z.string(),
+      type: z.string(),
+      ownerPhone: z.string().nullable(),
+      pickupLocation: z.string().nullable(),
+      dropLocation: z.string().nullable(),
+    }),
+    route: z.object({
+      source: z.string(),
+      destination: z.string(),
+      pickupPoint: z.string().nullable(),
+      dropPoint: z.string().nullable(),
+    }),
+  }),
+});
+
+export type BookingDetail = z.infer<typeof BookingDetailSchema>;
+
+export const BookingListResponseSchema = z.array(BookingDetailSchema);
+export type BookingListResponse = z.infer<typeof BookingListResponseSchema>;
+
+// Alias used by the mobile booking screen so history can filter cancelled bookings.
+export const BookingListSchema = BookingListResponseSchema;
+
+// ============================================
+// Trip & Search Types
+// ============================================
+
+export const BusSummarySchema = z.object({
+  operator: z.string(),
+  busNumber: z.string(),
+  type: z.enum(["AC_SEATER", "AC_SLEEPER", "NON_AC_SEATER", "NON_AC_SLEEPER"]),
+  description: z.string().nullable().optional(),
+  upiId: z.string().nullable().optional(),
+  paymentQrUrl: z.string().nullable().optional(),
+});
+
+export type BusSummary = z.infer<typeof BusSummarySchema>;
+
+export const RouteSummarySchema = z.object({
+  source: z.string(),
+  destination: z.string(),
+  pickupPoint: z.string().nullable(),
+  dropPoint: z.string().nullable(),
+});
+
+export type RouteSummary = z.infer<typeof RouteSummarySchema>;
+
+export const TripSearchResultSchema = z.object({
+  id: z.string(),
+  departureTime: z.string(),
+  arrivalTime: z.string(),
+  travelDate: z.string(),
+  fare: z.number().nonnegative(),
+  totalSeats: z.number().int().positive(),
+  availableSeats: z.number().int().nonnegative(),
+  remainingSeats: z.number().int().nonnegative(),
+  soldOut: z.boolean(),
+  bus: BusSummarySchema,
+  route: RouteSummarySchema,
+});
+
+export type TripSearchResult = z.infer<typeof TripSearchResultSchema>;
+
+export const TripSearchResponseSchema = z.object({
+  trips: z.array(TripSearchResultSchema),
+});
+
+export type TripSearchResponse = z.infer<typeof TripSearchResponseSchema>;
+
+export const TripDetailSchema = TripSearchResultSchema.extend({
+  vehicle: z.object({
+    seatTemplates: z.array(
+      z.object({
+        id: z.string(),
+        seatNumber: z.string(),
+        deck: z.enum(["LOWER", "UPPER"]),
+        type: z.enum(["SEAT", "SLEEPER"]),
+        rowSpan: z.number().int().positive().default(1),
+        colSpan: z.number().int().positive().default(1),
+        xPosition: z.number().int(),
+        yPosition: z.number().int(),
+      })
+    ),
+  }).optional(),
+});
+
+export type TripDetail = z.infer<typeof TripDetailSchema>;
+
+// ============================================
+// Payment Types
+// ============================================
+
+export const PaymentOrderSchema = z.object({
+  orderId: z.string(),
+  amount: z.number().positive(),
+  currency: z.string().default("INR"),
+  key: z.string(), // Razorpay key
+});
+
+export type PaymentOrder = z.infer<typeof PaymentOrderSchema>;
+
+export const PaymentVerifyRequestSchema = z.object({
+  razorpayOrderId: z.string(),
+  razorpayPaymentId: z.string(),
+  razorpaySignature: z.string(),
+});
+
+export type PaymentVerifyRequest = z.infer<typeof PaymentVerifyRequestSchema>;
+
+export const PaymentVerifyResponseSchema = z.object({
+  success: z.boolean(),
+  paymentId: z.string().optional(),
+  message: z.string(),
+});
+
+export type PaymentVerifyResponse = z.infer<typeof PaymentVerifyResponseSchema>;
+
+// ============================================
+// Notification Types
+// ============================================
+
+export const NotificationSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  message: z.string(),
+  read: z.boolean().default(false),
+  createdAt: z.string(),
+});
+
+export type Notification = z.infer<typeof NotificationSchema>;
+
+// ============================================
+// Admin Types
+// ============================================
+
+export const SoldOutBusSchema = z.object({
+  id: z.string(),
+  busNumber: z.string(),
+  operator: z.string(),
+  type: z.string(),
+  totalSeats: z.number().int().positive(),
+  pickupLocation: z.string().nullable(),
+  dropLocation: z.string().nullable(),
+  isSoldOut: z.boolean(),
+  soldOutAt: z.string().nullable(),
+  tripId: z.string(),
+  departureTime: z.string(),
+  revenueCreated: z.number().nonnegative(),
+});
+
+export type SoldOutBus = z.infer<typeof SoldOutBusSchema>;
+
+export const AdminBookingSchema = BookingDetailSchema.extend({
+  user: z.object({
+    id: z.string(),
+    name: z.string(),
+    email: z.string(),
+    phone: z.string().nullable(),
+  }),
+});
+
+export type AdminBooking = z.infer<typeof AdminBookingSchema>;
+
+// ============================================
+// Error Types
+// ============================================
+
+export const ApiErrorSchema = z.object({
+  error: z.string(),
+  code: z.string().optional(),
+  details: z.record(z.unknown()).optional(),
+});
+
+export type ApiError = z.infer<typeof ApiErrorSchema>;
+
+export const ValidationErrorSchema = z.object({
+  error: z.literal("Validation failed"),
+  issues: z.array(
+    z.object({
+      path: z.array(z.union([z.string(), z.number()])),
+      message: z.string(),
+      code: z.string(),
+    })
+  ),
+});
+
+export type ValidationError = z.infer<typeof ValidationErrorSchema>;
+
+// ============================================
+// Rate Limit Types
+// ============================================
+
+export const RateLimitInfoSchema = z.object({
+  limit: z.number().int().positive(),
+  remaining: z.number().int().nonnegative(),
+  resetAt: z.number().int().positive(), // Unix timestamp in seconds
+  retryAfter: z.number().int().nonnegative().optional(),
+});
+
+export type RateLimitInfo = z.infer<typeof RateLimitInfoSchema>;
+
+// ============================================
+// Utility Functions
+// ============================================
+
+/**
+ * Builds a type-safe API URL from base URL and path
+ */
+export function buildApiUrl(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
+}
+
+/**
+ * Parses API response data with Zod schema validation
+ */
+export function parseApiResponse<T>(data: unknown, schema: z.ZodType<T>): T {
+  return schema.parse(data);
+}
+
+/**
+ * Creates a typed error response
+ */
+export function createErrorResponse(message: string, status: number = 500, code?: string): ApiResponse<never> {
+  return {
+    success: false,
+    error: message,
+    status,
+    code,
+  };
+}
+
+/**
+ * Creates a typed success response
+ */
+export function createSuccessResponse<T>(data: T, message?: string): ApiResponse<T> {
+  return {
+    success: true,
+    data,
+    message,
+  };
+}
+
+/**
+ * Extracts rate limit info from response headers
+ */
+export function extractRateLimitInfo(headers: Headers): RateLimitInfo | null {
+  const limit = headers.get("X-RateLimit-Limit");
+  const remaining = headers.get("X-RateLimit-Remaining");
+  const reset = headers.get("X-RateLimit-Reset");
+  const retryAfter = headers.get("Retry-After");
+
+  if (!limit || !remaining || !reset) return null;
+
+  return {
+    limit: parseInt(limit, 10),
+    remaining: parseInt(remaining, 10),
+    resetAt: parseInt(reset, 10),
+    retryAfter: retryAfter ? parseInt(retryAfter, 10) : undefined,
+  };
+}
+
+// (intentionally standalone — index.ts re-exports this file to avoid circular imports)
