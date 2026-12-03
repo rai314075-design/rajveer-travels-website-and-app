@@ -67,7 +67,7 @@ export function useSeatLock(
   useEffect(() => {
     const realtimeUrl = process.env.NEXT_PUBLIC_REALTIME_URL;
     if (!realtimeUrl) return;
-    const socket = io(realtimeUrl, { transports: ["websocket", "polling"], reconnection: true });
+    const socket = io(realtimeUrl, { transports: ["websocket"], reconnection: true });
     const join = () => socket.emit("trip:join", tripId);
     const refresh = () => void fetchSeatStatus();
     const events = ["seat_held", "seat_released", "seat_booked", "payment_started", "payment_success", "payment_failed"];

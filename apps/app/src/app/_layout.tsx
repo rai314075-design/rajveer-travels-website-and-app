@@ -82,6 +82,11 @@ function RootStack() {
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="about" options={{ title: 'About Us' }} />
+      <Stack.Screen name="contact" options={{ title: 'Contact Us' }} />
+      <Stack.Screen name="privacy-policy" options={{ title: 'Privacy Policy' }} />
+      <Stack.Screen name="terms" options={{ title: 'Terms & Conditions' }} />
+      <Stack.Screen name="refund-policy" options={{ title: 'Cancellation & Refunds' }} />
       <Stack.Screen name="search" options={{ title: t('bookABus') }} />
       <Stack.Screen name="trip/[id]" options={{ title: t('tripTitle') }} />
       <Stack.Screen name="ticket/[id]" options={{ title: 'Ticket' }} />

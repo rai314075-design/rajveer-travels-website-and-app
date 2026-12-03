@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { Card, Eyebrow, Notice } from '@/components/ui';
+import { LegalFooter } from '@/components/LegalFooter';
 import { api } from '@/lib/api';
 import { nextDays } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -257,6 +258,10 @@ export default function Home() {
             </View>
           </View>
         ))}
+      </View>
+
+      <View style={{ marginHorizontal: 16, marginTop: 28 }}>
+        <LegalFooter />
       </View>
     </ScrollView>
   );

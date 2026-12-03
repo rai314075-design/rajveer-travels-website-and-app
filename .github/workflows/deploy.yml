@@ -31,6 +31,8 @@ jobs:
           file: ./Dockerfile
           push: true
           tags: ${{ secrets.DOCKERHUB_USERNAME }}/rajveer-travels-backend:latest
+          build-args: |
+            NEXT_PUBLIC_REALTIME_URL=${{ vars.NEXT_PUBLIC_REALTIME_URL }}
 
       - name: Trigger Render deploy
         env:

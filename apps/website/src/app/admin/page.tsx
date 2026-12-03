@@ -3,6 +3,8 @@ import Link from "next/link";
 import AdminBookingActions from "./AdminBookingActions";
 import DashboardSummary from "./DashboardSummary";
 
+export const dynamic = "force-dynamic";
+
 export default async function AdminDashboard() {
   const today = new Date();
   const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());

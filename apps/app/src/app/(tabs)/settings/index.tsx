@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 import { LoginPrompt } from '@/components/LoginPrompt';
+import { LegalFooter } from '@/components/LegalFooter';
 import { Card, Heading, Screen } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { useT } from '@/lib/i18n';
@@ -44,6 +45,7 @@ export default function SettingsHome() {
         <Heading>{t('settings')}</Heading>
         <Text style={{ color: colors.gray500 }}>{t('settingsSub')}</Text>
         <LoginPrompt />
+        <LegalFooter />
       </Screen>
     );
   }
@@ -84,6 +86,7 @@ export default function SettingsHome() {
         <View style={{ height: 1, backgroundColor: colors.gray100 }} />
         <SettingsRow icon="log-out-outline" title={t('logout')} subtitle={t('logoutSub')} onPress={() => void logout()} danger />
       </Card>
+      <LegalFooter />
     </Screen>
   );
 }
