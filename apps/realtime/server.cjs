@@ -1,3 +1,6 @@
+import dns from "node:dns";
+
+dns.setServers(["8.8.8.8", "8.8.4.4"]);
 const http = require("node:http");
 const { createClient } = require("redis");
 const { Server } = require("socket.io");
