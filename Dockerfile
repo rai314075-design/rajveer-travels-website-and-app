@@ -56,16 +56,24 @@ COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/.next/static .
 COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/public ./apps/website/public
 COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/prisma ./apps/website/prisma
 
-# Copy generated Prisma Client WASM/engines that Next.js standalone tracing omits.
+# Next.js standalone tracing can omit the Prisma Client WASM compiler.
 RUN --mount=from=builder,source=/workspace/node_modules/.pnpm,target=/tmp/pnpm \
-    find /tmp/pnpm -maxdepth 3 -type d -name ".prisma" | while read dir; do \
-      rel="${dir#/tmp/pnpm/}"; \
-      mkdir -p "/app/node_modules/.pnpm/$(dirname "$rel")"; \
-      cp -r "$dir" "/app/node_modules/.pnpm/$(dirname "$rel")/"; \
-    done \
+    set -eu; \
+    copied=0; \
+    for prisma_dir in /tmp/pnpm/*/node_modules/.prisma; do \
+      [ -d "$prisma_dir" ] || continue; \
+      if [ -f "$prisma_dir/client/query_compiler_bg.wasm" ]; then \
+        rel="${prisma_dir#/tmp/pnpm/}"; \
+        target="/app/node_modules/.pnpm/$rel"; \
+        mkdir -p "$target"; \
+        cp -R "$prisma_dir/." "$target/"; \
+        test -f "$target/client/query_compiler_bg.wasm"; \
+        copied=1; \
+      fi; \
+    done; \
+    test "$copied" -eq 1 \
     && chown -R nextjs:nextjs /app/node_modules/.pnpm
 
-    
 USER nextjs
 EXPOSE 3000
 
