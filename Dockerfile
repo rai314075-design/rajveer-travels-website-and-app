@@ -49,12 +49,23 @@ RUN groupadd --system --gid 1001 nextjs \
 
 WORKDIR /app
 
+
 # Keep the monorepo-relative paths emitted by Next.js standalone tracing.
 COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/.next/standalone ./
 COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/.next/static ./apps/website/.next/static
 COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/public ./apps/website/public
 COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/prisma ./apps/website/prisma
 
+# Copy generated Prisma Client WASM/engines that Next.js standalone tracing omits.
+RUN --mount=from=builder,source=/workspace/node_modules/.pnpm,target=/tmp/pnpm \
+    find /tmp/pnpm -maxdepth 3 -type d -name ".prisma" | while read dir; do \
+      rel="${dir#/tmp/pnpm/}"; \
+      mkdir -p "/app/node_modules/.pnpm/$(dirname "$rel")"; \
+      cp -r "$dir" "/app/node_modules/.pnpm/$(dirname "$rel")/"; \
+    done \
+    && chown -R nextjs:nextjs /app/node_modules/.pnpm
+
+    
 USER nextjs
 EXPOSE 3000
 
