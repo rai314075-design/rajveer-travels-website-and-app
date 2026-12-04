@@ -40,6 +40,7 @@
     "socket.io-client": "^4.8.4",
     "sonner": "^2.0.8",
     "tslib": "^2.9.1",
+    "undici": "6.19.7",
     "zod": "3.23.8"
   },
   "devDependencies": {
