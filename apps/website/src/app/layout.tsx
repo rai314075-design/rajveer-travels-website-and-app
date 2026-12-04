@@ -18,7 +18,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   return (
     <html lang="en">
-      <body>
+      <body className="flex min-h-screen flex-col">
         <ReduxProvider>
           <LanguageProvider initialLanguage={(user?.language as "ENGLISH" | "HINDI") || "ENGLISH"}>
             <header className="bg-[#C84310] text-white">
@@ -31,7 +31,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </header>
 
             <QueryClientProvider>
-              <div>{children}</div>
+              <main className="flex-1">{children}</main>
             </QueryClientProvider>
             <Footer />
           </LanguageProvider>
