@@ -5,7 +5,7 @@ import ProfileView from "./ProfileView";
 
 export default async function ProfilePage() {
   const sessionUser = await getCustomSession();
-  if (!sessionUser) redirect("/login");
+  if (!sessionUser) redirect("/login?returnTo=%2Fprofile");
 
   const user = await prisma.user.findUnique({
     where: { id: sessionUser.id },
