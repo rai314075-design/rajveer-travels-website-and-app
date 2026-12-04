@@ -55,6 +55,9 @@ COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/.next/standalo
 COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/.next/static ./apps/website/.next/static
 COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/public ./apps/website/public
 COPY --from=builder --chown=nextjs:nextjs /workspace/apps/website/prisma ./apps/website/prisma
+# Firebase Auth's server bundle requires undici at runtime, but standalone tracing
+# does not reliably copy the pnpm-linked package.
+COPY --from=builder --chown=nextjs:nextjs /workspace/node_modules/.pnpm/undici@6.19.7/node_modules/undici ./node_modules/undici
 
 # Next.js standalone tracing can omit the Prisma Client WASM compiler.
 RUN --mount=from=builder,source=/workspace/node_modules/.pnpm,target=/tmp/pnpm \
