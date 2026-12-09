@@ -5,12 +5,18 @@ import { RecaptchaVerifier, getAuth, signInWithPhoneNumber, type ConfirmationRes
 import { getApps, initializeApp } from "firebase/app";
 import { useLanguage } from "@/components/LanguageProvider";
 
-const firebaseApp = getApps().length > 0 ? getApps()[0] : initializeApp({
+const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
   authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
   projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
-});
+};
+const hasFirebaseConfig = Object.values(firebaseConfig).every(
+  (value) => typeof value === "string" && value.trim().length > 0
+);
+const firebaseApp = hasFirebaseConfig
+  ? getApps()[0] ?? initializeApp(firebaseConfig)
+  : null;
 
 export type ProfileValues = {
   name: string;
@@ -57,17 +63,24 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
   // Initialize the invisible reCAPTCHA verifier once on mount so the
   // grecaptcha script is loaded before the user requests phone OTP.
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const auth = getAuth(firebaseApp);
-    if (!recaptchaVerifier.current) {
-      recaptchaVerifier.current = new RecaptchaVerifier(auth, "phone-recaptcha", {
-        size: "invisible",
-        callback: () => {
-          // reCAPTCHA solved — the verifier will be used by signInWithPhoneNumber.
-        },
-      });
+    if (typeof window === "undefined" || !firebaseApp) return;
+    try {
+      const auth = getAuth(firebaseApp);
+      if (!recaptchaVerifier.current) {
+        recaptchaVerifier.current = new RecaptchaVerifier(auth, "phone-recaptcha", {
+          size: "invisible",
+          callback: () => {
+            // reCAPTCHA solved — the verifier will be used by signInWithPhoneNumber.
+          },
+        });
+      }
+    } catch (error) {
+      console.error("Failed to initialize Firebase phone verification.", error);
+      setMessage(hindi
+        ? "फोन सत्यापन अभी उपलब्ध नहीं है। कृपया Firebase सेटिंग जांचें।"
+        : "Phone verification is unavailable. Please check the Firebase configuration.");
     }
-  }, [firebaseApp]);
+  }, [firebaseApp, hindi]);
 
   async function saveProfile(event: React.FormEvent) {
     event.preventDefault();
@@ -102,12 +115,27 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
   }
 
   async function sendOtp() {
+    if (!firebaseApp) {
+      setMessage(hindi
+        ? "फोन सत्यापन अभी उपलब्ध नहीं है क्योंकि वेबसाइट पर Firebase कॉन्फ़िगर नहीं है।"
+        : "Phone verification is unavailable because Firebase is not configured for this website.");
+      return;
+    }
+
+    const verifier = recaptchaVerifier.current;
+    if (!verifier) {
+      setMessage(hindi
+        ? "फोन सत्यापन शुरू नहीं हो सका। कृपया पेज रीफ़्रेश करके फिर कोशिश करें।"
+        : "Phone verification could not be initialized. Refresh the page and try again.");
+      return;
+    }
+
     const response = await fetch("/api/profile/phone/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone: phoneValue }) });
     const data = await response.json().catch(() => ({ error: "Could not send phone verification code. Please try again." }));
     if (response.ok) {
       try {
         const auth = getAuth(firebaseApp);
-        confirmationResult.current = await signInWithPhoneNumber(auth, data.phone || phoneValue, recaptchaVerifier.current!);
+        confirmationResult.current = await signInWithPhoneNumber(auth, data.phone || phoneValue, verifier);
         setMessage(hindi ? "फोन पर सत्यापन कोड भेज दिया गया है।" : "Phone verification code sent.");
       } catch (error) {
         const firebaseCode = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown-error";
