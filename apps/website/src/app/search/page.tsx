@@ -33,7 +33,31 @@ export default async function SearchPage({
         gt: now,
       },
     },
-    include: { bus: true, route: true },
+    select: {
+      id: true,
+      departureTime: true,
+      arrivalTime: true,
+      fare: true,
+      bus: {
+        select: {
+          operator: true,
+          busNumber: true,
+          type: true,
+          isSoldOut: true,
+          description: true,
+          upiId: true,
+          paymentQrUrl: true,
+        },
+      },
+      route: {
+        select: {
+          source: true,
+          destination: true,
+          pickupPoint: true,
+          dropPoint: true,
+        },
+      },
+    },
     orderBy: { departureTime: "asc" },
   });
 

@@ -46,7 +46,7 @@ Create a separate Render **Web Service** from this repository using the native N
 
 Set `REDIS_URL` to the Upstash TLS Redis connection URL (`rediss://...`), `WEBSITE_ORIGIN` to the exact browser origin `https://rajveer-travels.onrender.com` (additional origins may be comma-separated), and `NODE_ENV=production`. Render supplies `PORT`; do not hard-code it. Set the GitHub Actions repository **variable** `NEXT_PUBLIC_REALTIME_URL` to the realtime service's public `https://<service-name>.onrender.com` URL so the website image build embeds the correct client endpoint. Start with one instance, then scale horizontally as needed; Redis Pub/Sub distributes room broadcasts across instances. The Socket.IO client and server use WebSocket-only transport because Render does not guarantee sticky sessions for polling requests. The seat-status API continues polling as a fallback if WebSocket is unavailable.
 
-Before deploying the app, run Prisma migrations from the repository or a CI job with the production `DATABASE_URL` supplied by its secret store:
+The GitHub Actions Render deployment workflow applies Prisma migrations after building the image and before triggering Render. Configure the GitHub Actions repository secret `DATABASE_URL` with the production database URL (use the externally reachable URL when the database host requires it). If a migration fails, the workflow stops and does not trigger a deployment. For manual deployments, run migrations before deploying the image:
 
 ```powershell
 pnpm --filter rajveer-travels prisma:migrate:deploy

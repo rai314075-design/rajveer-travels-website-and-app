@@ -163,7 +163,7 @@ export const GET = handleAuth({
       /invalid_grant|Invalid authorization code|Missing state cookie/i.test(error?.message || "");
 
     if (isReplay) {
-      console.warn("Auth0 callback replayed — redirecting to login");
+      console.warn("Auth0 callback replayed — redirecting to home");
       return NextResponse.redirect(new URL("/", req.url));
     }
 

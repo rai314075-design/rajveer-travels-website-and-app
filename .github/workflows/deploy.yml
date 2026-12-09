@@ -15,6 +15,33 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Validate migration configuration
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Configure the DATABASE_URL GitHub Actions secret before deploying."
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+
+      - name: Install website dependencies
+        run: pnpm install --frozen-lockfile --filter rajveer-travels...
+
+      - name: Apply database migrations
+        run: pnpm --filter rajveer-travels prisma:migrate:deploy
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
