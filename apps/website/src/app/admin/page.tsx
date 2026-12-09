@@ -59,15 +59,15 @@ export default async function AdminDashboard() {
   const layoutByBusNumber = new Map(fleetLayouts.map((layout) => [layout.name.trim().toLowerCase(), layout]));
 
   const stats = [
-    { label: "Buses", value: busCount, href: "/admin/buses" },
-    { label: "Routes", value: routeCount, href: "/admin/routes" },
-    { label: "Scheduled Trips", value: tripCount, href: "/admin/trips" },
-    { label: "Confirmed Bookings", value: bookingCount, href: "/admin/bookings" },
-    { label: "Today's Trips", value: todayTrips, href: "/admin/trips" },
-    { label: "Today's Seats Sold", value: todaySeatsSold, href: "/admin/bookings" },
-    { label: "Boarded Today", value: todayBoarded, href: "/admin/scan" },
-    { label: "Today's Revenue", value: `₹${Number(todayRevenue._sum.amount ?? 0).toLocaleString("en-IN")}`, href: "/admin/bookings" },
-    { label: "No-shows", value: noShows, href: "/admin/bookings" },
+    { label: "Buses", value: busCount, href: "/admin/buses", accent: "border-brand-200 bg-brand-50", valueColor: "text-brand-800" },
+    { label: "Routes", value: routeCount, href: "/admin/routes", accent: "border-violet-200 bg-violet-50", valueColor: "text-violet-800" },
+    { label: "Scheduled Trips", value: tripCount, href: "/admin/trips", accent: "border-sky-200 bg-sky-50", valueColor: "text-sky-800" },
+    { label: "Confirmed Bookings", value: bookingCount, href: "/admin/bookings", accent: "border-emerald-200 bg-emerald-50", valueColor: "text-emerald-800" },
+    { label: "Today's Trips", value: todayTrips, href: "/admin/trips", accent: "border-amber-200 bg-amber-50", valueColor: "text-amber-800" },
+    { label: "Today's Seats Sold", value: todaySeatsSold, href: "/admin/bookings", accent: "border-cyan-200 bg-cyan-50", valueColor: "text-cyan-800" },
+    { label: "Boarded Today", value: todayBoarded, href: "/admin/scan", accent: "border-teal-200 bg-teal-50", valueColor: "text-teal-800" },
+    { label: "Today's Revenue", value: `₹${Number(todayRevenue._sum.amount ?? 0).toLocaleString("en-IN")}`, href: "/admin/bookings", accent: "border-indigo-200 bg-indigo-50", valueColor: "text-indigo-800" },
+    { label: "No-shows", value: noShows, href: "/admin/bookings", accent: "border-orange-200 bg-orange-50", valueColor: "text-orange-800" },
   ];
 
   return (
@@ -85,9 +85,9 @@ export default async function AdminDashboard() {
       </div>
       <DashboardSummary />
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        {stats.map((s, index) => (
-          <Link key={s.label} href={s.href} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
-            <p className={`text-3xl font-bold ${index === 0 ? "text-brand-700" : "text-gray-950"}`}>{s.value}</p>
+        {stats.map((s) => (
+          <Link key={s.label} href={s.href} className={`rounded-xl border p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${s.accent}`}>
+            <p className={`text-3xl font-bold ${s.valueColor}`}>{s.value}</p>
             <p className="mt-1 flex items-center justify-between text-sm text-gray-500"><span>{s.label}</span><span aria-hidden="true">→</span></p>
           </Link>
         ))}
