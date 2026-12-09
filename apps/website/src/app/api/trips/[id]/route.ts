@@ -16,9 +16,50 @@ export async function GET(
 ) {
   const trip = await prisma.trip.findUnique({
     where: { id: params.id },
-    include: {
-      bus: true,
-      route: true,
+    select: {
+      id: true,
+      busId: true,
+      routeId: true,
+      departureTime: true,
+      arrivalTime: true,
+      travelDate: true,
+      fare: true,
+      isActive: true,
+      createdAt: true,
+      vehicleId: true,
+      bus: {
+        select: {
+          id: true,
+          operator: true,
+          busNumber: true,
+          type: true,
+          totalSeats: true,
+          description: true,
+          isActive: true,
+          amenities: true,
+          upiId: true,
+          paymentQrUrl: true,
+          ownerPhone: true,
+          pickupLocation: true,
+          dropLocation: true,
+          isSoldOut: true,
+          soldOutAt: true,
+          createdAt: true,
+        },
+      },
+      route: {
+        select: {
+          id: true,
+          source: true,
+          destination: true,
+          pickupPoint: true,
+          dropPoint: true,
+          distanceKm: true,
+          durationMins: true,
+          isActive: true,
+          createdAt: true,
+        },
+      },
       seats: {
         select: {
           id: true,
@@ -27,7 +68,27 @@ export async function GET(
           lockedUntil: true,
         },
       },
-      vehicle: { include: { seatTemplates: true } },
+      vehicle: {
+        select: {
+          id: true,
+          name: true,
+          totalDecks: true,
+          isActive: true,
+          seatTemplates: {
+            select: {
+              id: true,
+              vehicleId: true,
+              seatNumber: true,
+              deck: true,
+              type: true,
+              rowSpan: true,
+              colSpan: true,
+              xPosition: true,
+              yPosition: true,
+            },
+          },
+        },
+      },
     },
   });
 

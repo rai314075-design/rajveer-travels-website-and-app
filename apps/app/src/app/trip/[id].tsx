@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoginPrompt } from '@/components/LoginPrompt';
 import { SeatMap } from '@/components/SeatMap';
+import { BookingJourneyInfo } from '@/components/BookingJourneyInfo';
 import { Button, Card, Eyebrow, Heading, Notice, Row, Screen, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -15,6 +16,8 @@ import { colors, radius } from '@/lib/theme';
 import {
   CreateBookingResponseSchema,
   CreateBookingSchema,
+  BookingJourneyDetailsResponseSchema,
+  TripPublicInfoSchema,
   type CreateBookingResponse,
 } from '@rajveer/shared';
 import { payForBooking } from '@/lib/payments';
@@ -35,6 +38,21 @@ export default function TripScreen() {
   const insets = useSafeAreaInsets();
 
   const trip = useQuery({ queryKey: ['trip', id], queryFn: () => api<TripDetail>(`/api/trips/${id}`) });
+  const publicInfo = useQuery({
+    queryKey: ['trip-public-info', id],
+    queryFn: () => api(`/api/trips/${encodeURIComponent(id)}/info`, { schema: TripPublicInfoSchema }),
+    enabled: Boolean(id),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const [result, setResult] = useState<CreateBookingResponse | null>(null);
+  const [paymentComplete, setPaymentComplete] = useState(false);
+  const journeyDetails = useQuery({
+    queryKey: ['booking-journey-details', result?.bookingId],
+    queryFn: () => api(`/api/bookings/journey-details?bookingId=${encodeURIComponent(result!.bookingId)}`, { schema: BookingJourneyDetailsResponseSchema }),
+    enabled: paymentComplete && Boolean(result?.bookingId),
+    retry: false,
+  });
   const seatQuery = useQuery({
     queryKey: ['seats', id],
     queryFn: () => api<{ seats: SeatState[]; remainingSeats: number }>(`/api/seats/status?tripId=${id}`),
@@ -65,8 +83,6 @@ export default function TripScreen() {
     ? selectedIds.filter((sid) => seats.some((seat) => seat.seatTemplateId === sid && seat.status === 'AVAILABLE'))
     : selectedIds;
   const [error, setError] = useState('');
-  const [result, setResult] = useState<CreateBookingResponse | null>(null);
-  const [paymentComplete, setPaymentComplete] = useState(false);
   const idempotencyKey = useRef<string | null>(null);
   const getIdempotencyKey = () => {
     if (!idempotencyKey.current) idempotencyKey.current = `booking-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -163,6 +179,18 @@ export default function TripScreen() {
           <Text style={{ color: colors.gray300, backgroundColor: colors.gray900, borderRadius: radius.sm, padding: 10, marginTop: 4 }}>{data.bus.description}</Text>
         ) : null}
       </View>
+      {publicInfo.data ? (
+        <Card style={{ gap: 8 }}>
+          <Text style={{ color: colors.gray950, fontWeight: '700' }}>Bus and route details</Text>
+          <Text style={{ color: colors.gray600 }}>{publicInfo.data.bus.type.replace(/_/g, ' ')} · {publicInfo.data.bus.amenities.join(' · ') || 'No amenities listed'}{publicInfo.data.bus.hasWifi ? ' · Wi-Fi' : ''}{publicInfo.data.bus.hasChargingPoints ? ' · Charging points' : ''}</Text>
+          <Text style={{ color: colors.gray700, fontWeight: '600' }}>Boarding · {publicInfo.data.route.pickupPoint || publicInfo.data.route.source}</Text>
+          {publicInfo.data.route.pickupAddress ? <Text style={{ color: colors.gray500 }}>{publicInfo.data.route.pickupAddress}</Text> : null}
+          {publicInfo.data.route.pickupMapsUrl ? <Text onPress={() => void Linking.openURL(publicInfo.data!.route.pickupMapsUrl!)} style={{ color: colors.brand700, fontWeight: '600' }}>Open pickup in Google Maps</Text> : null}
+          <Text style={{ color: colors.gray700, fontWeight: '600' }}>Drop · {publicInfo.data.route.dropPoint || publicInfo.data.route.destination}</Text>
+          {publicInfo.data.route.dropAddress ? <Text style={{ color: colors.gray500 }}>{publicInfo.data.route.dropAddress}</Text> : null}
+          {publicInfo.data.route.dropMapsUrl ? <Text onPress={() => void Linking.openURL(publicInfo.data!.route.dropMapsUrl!)} style={{ color: colors.brand700, fontWeight: '600' }}>Open drop in Google Maps</Text> : null}
+        </Card>
+      ) : publicInfo.isError ? <Notice tone="warn">Additional bus information is temporarily unavailable.</Notice> : null}
 
       {!user ? (
         <LoginPrompt title={t('loginRequired')} subtitle={t('loginRequiredSub')} />
@@ -184,6 +212,9 @@ export default function TripScreen() {
           </Card>
           {!paymentComplete && seatLock.secondsRemaining > 0 ? <Button title={pay.isPending ? 'Opening secure checkout…' : 'Pay securely with Razorpay'} loading={pay.isPending} onPress={() => { setError(''); pay.mutate(); }} /> : null}
           {paymentComplete && result.ownerPhone ? <Button title={t('callOwner')} onPress={() => void Linking.openURL(`tel:${result.ownerPhone}`)} /> : null}
+          {paymentComplete && journeyDetails.isLoading ? <Text style={{ color: colors.gray500 }}>Loading operator contacts and trip updates…</Text> : null}
+          {paymentComplete && journeyDetails.isError ? <Notice tone="warn">Operator details could not be loaded. You can try again from My Tickets.</Notice> : null}
+          {paymentComplete && journeyDetails.data?.items[0] ? <BookingJourneyInfo details={journeyDetails.data.items[0]} /> : null}
           {error ? <Notice tone="error">{error}</Notice> : null}
           <Button title={t('viewBookings')} variant="outline" onPress={() => router.replace('/settings/bookings?view=tickets')} />
         </Card>

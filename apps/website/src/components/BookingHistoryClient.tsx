@@ -1,8 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { BookingJourneyDetailsResponseSchema } from "@rajveer/shared";
 import { useLanguage } from "./LanguageProvider";
 import { formatDateTime } from "@/lib/formatDate";
+import BookingJourneyInfo from "@/components/BookingJourneyInfo";
 
 type Booking = {
   id: string;
@@ -33,6 +36,19 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
   const [upiId, setUpiId] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [expandedJourney, setExpandedJourney] = useState<string | null>(null);
+  const journeyDetails = useQuery({
+    queryKey: ["booking-journey-details"],
+    queryFn: async () => {
+      const response = await fetch("/api/bookings/journey-details", { cache: "no-store" });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(hindi ? "यात्रा विवरण लोड नहीं हो सका।" : "Could not load journey details.");
+      return BookingJourneyDetailsResponseSchema.parse(body).items;
+    },
+    retry: false,
+    staleTime: 30_000,
+  });
+  const journeyByBookingId = new Map((journeyDetails.data ?? []).map((item) => [item.bookingId, item]));
 
   useEffect(() => {
     if (initialBookings) return;
@@ -110,9 +126,24 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
                   <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${booking.status === "CONFIRMED" ? "bg-emerald-50 text-emerald-700" : booking.status === "REFUNDED" ? "bg-blue-50 text-blue-700" : "bg-gray-100 text-gray-600"}`}>{booking.status}</span>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedJourney((current) => current === booking.id ? null : booking.id)}
+                    className="rounded-lg border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+                  >
+                    {expandedJourney === booking.id
+                      ? (hindi ? "यात्रा विवरण छिपाएं" : "Hide trip details")
+                      : (hindi ? "ऑपरेटर और यात्रा विवरण" : "Operator and trip details")}
+                  </button>
                   {canCancel && <button type="button" onClick={() => { setSelectedBooking(booking.id); setCancelSeats(seatsFor(booking.id)); setMessage(""); }} className="rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60" disabled={busy}>{hindi ? "रद्द करने का अनुरोध" : "Request cancellation"}</button>}
                   {canDelete && <button type="button" onClick={() => deleteBooking(booking.id)} className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60" disabled={busy}>{booking.status === "PENDING" ? (hindi ? "रद्द करें और हटाएं" : "Cancel & delete") : (hindi ? "इतिहास से हटाएं" : "Delete from history")}</button>}
                 </div>
+                {expandedJourney === booking.id && (
+                  journeyDetails.isLoading ? <p className="mt-3 text-sm text-gray-500">{hindi ? "यात्रा विवरण लोड हो रहे हैं…" : "Loading trip details…"}</p>
+                    : journeyDetails.isError ? <p className="mt-3 text-sm text-red-700">{journeyDetails.error.message}</p>
+                      : journeyByBookingId.has(booking.id) ? <BookingJourneyInfo details={journeyByBookingId.get(booking.id)!} />
+                        : <p className="mt-3 text-sm text-gray-500">{hindi ? "विवरण उपलब्ध नहीं हैं।" : "Journey details are unavailable."}</p>
+                )}
               </article>
             );
           })}

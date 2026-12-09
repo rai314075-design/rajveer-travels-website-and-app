@@ -13,12 +13,26 @@ type RouteRow = {
   scheduledTripCount: number;
 };
 
+type EditableRouteInfo = {
+  id: string;
+  source: string;
+  destination: string;
+  pickupPoint: string;
+  dropPoint: string;
+  pickupAddress: string;
+  pickupMapsUrl: string;
+  dropAddress: string;
+  dropMapsUrl: string;
+};
+
 export default function AdminRoutesPage() {
   const [routes, setRoutes] = useState<RouteRow[]>([]);
   const [form, setForm] = useState({ source: "", destination: "", pickupPoint: "", dropPoint: "", distanceKm: 0, durationMins: 0 });
   const [loading, setLoading] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [editingInfo, setEditingInfo] = useState<EditableRouteInfo | null>(null);
+  const [savingInfo, setSavingInfo] = useState(false);
 
   async function loadRoutes() {
     const res = await fetch("/api/admin/routes");
@@ -66,6 +80,56 @@ export default function AdminRoutesPage() {
     setRoutes((current) => current.filter((item) => item.id !== route.id));
   }
 
+  async function editRouteInfo(route: RouteRow) {
+    setError("");
+    const response = await fetch(`/api/admin/routes/${encodeURIComponent(route.id)}/info`);
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      setError(data?.error || "Could not load boarding and dropping details.");
+      return;
+    }
+    setEditingInfo({
+      id: route.id,
+      source: route.source,
+      destination: route.destination,
+      pickupPoint: data.pickupPoint ?? "",
+      dropPoint: data.dropPoint ?? "",
+      pickupAddress: data.pickupAddress ?? "",
+      pickupMapsUrl: data.pickupMapsUrl ?? "",
+      dropAddress: data.dropAddress ?? "",
+      dropMapsUrl: data.dropMapsUrl ?? "",
+    });
+  }
+
+  async function saveRouteInfo(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editingInfo) return;
+    setSavingInfo(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/admin/routes/${encodeURIComponent(editingInfo.id)}/info`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pickupAddress: editingInfo.pickupAddress.trim() || null,
+          pickupMapsUrl: editingInfo.pickupMapsUrl.trim() || null,
+          dropAddress: editingInfo.dropAddress.trim() || null,
+          dropMapsUrl: editingInfo.dropMapsUrl.trim() || null,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        setError(data?.error || "Could not save route details.");
+        return;
+      }
+      setEditingInfo(null);
+    } catch {
+      setError("Could not connect to the server. Try again.");
+    } finally {
+      setSavingInfo(false);
+    }
+  }
+
   return (
     <div>
       <h1 className="text-2xl font-bold mb-2">Manage Routes</h1>
@@ -102,6 +166,9 @@ export default function AdminRoutesPage() {
             <div className="flex items-center gap-4 text-gray-500">
               <span>{r.distanceKm} km</span>
               <span>{r.durationMins} mins</span>
+              <button type="button" onClick={() => void editRouteInfo(r)} className="rounded-lg border border-brand-200 px-3 py-1 text-sm font-medium text-brand-700 hover:bg-brand-50">
+                Boarding and drop details
+              </button>
               <button type="button" onClick={() => handleRemove(r)} disabled={removingId === r.id} className="rounded-lg border border-red-200 px-3 py-1 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
                 {removingId === r.id ? "Removing..." : "Remove"}
               </button>
@@ -110,6 +177,22 @@ export default function AdminRoutesPage() {
         ))}
         {routes.length === 0 && <p className="p-4 text-gray-400">No routes added yet.</p>}
       </div>
+      {editingInfo && (
+        <form onSubmit={saveRouteInfo} className="mt-6 grid gap-3 rounded-xl border border-brand-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <h2 className="text-lg font-semibold text-gray-950">{editingInfo.source} → {editingInfo.destination}</h2>
+            <p className="mt-1 text-sm text-gray-500">The pickup and drop names are managed on the route; add optional street addresses and Google Maps links here.</p>
+          </div>
+          <label className="text-sm font-medium text-gray-700">Pickup address<input value={editingInfo.pickupAddress} onChange={(event) => setEditingInfo({ ...editingInfo, pickupAddress: event.target.value })} maxLength={300} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
+          <label className="text-sm font-medium text-gray-700">Pickup Google Maps link<input type="url" value={editingInfo.pickupMapsUrl} onChange={(event) => setEditingInfo({ ...editingInfo, pickupMapsUrl: event.target.value })} maxLength={2048} className="mt-1 w-full rounded-lg border px-3 py-2" placeholder="https://maps.google.com/..." /></label>
+          <label className="text-sm font-medium text-gray-700">Drop address<input value={editingInfo.dropAddress} onChange={(event) => setEditingInfo({ ...editingInfo, dropAddress: event.target.value })} maxLength={300} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
+          <label className="text-sm font-medium text-gray-700">Drop Google Maps link<input type="url" value={editingInfo.dropMapsUrl} onChange={(event) => setEditingInfo({ ...editingInfo, dropMapsUrl: event.target.value })} maxLength={2048} className="mt-1 w-full rounded-lg border px-3 py-2" placeholder="https://maps.google.com/..." /></label>
+          <div className="flex gap-3 sm:col-span-2">
+            <button type="submit" disabled={savingInfo} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{savingInfo ? "Saving..." : "Save route details"}</button>
+            <button type="button" onClick={() => setEditingInfo(null)} className="rounded-lg border px-4 py-2 text-gray-700">Cancel</button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

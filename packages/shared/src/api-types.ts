@@ -215,6 +215,156 @@ export type BookingListResponse = z.infer<typeof BookingListResponseSchema>;
 export const BookingListSchema = BookingListResponseSchema;
 
 // ============================================
+// Operator information and trip journey
+// ============================================
+
+export const TripJourneyStatusSchema = z.enum([
+  "UPCOMING",
+  "BOARDING",
+  "STARTED",
+  "ON_TIME",
+  "DELAYED",
+  "ARRIVING",
+  "COMPLETED",
+]);
+export type TripJourneyStatus = z.infer<typeof TripJourneyStatusSchema>;
+
+export const TRIP_JOURNEY_TRANSITIONS = {
+  UPCOMING: ["BOARDING", "STARTED"],
+  BOARDING: ["STARTED", "DELAYED"],
+  STARTED: ["ON_TIME", "DELAYED", "ARRIVING", "COMPLETED"],
+  ON_TIME: ["DELAYED", "ARRIVING", "COMPLETED"],
+  DELAYED: ["ON_TIME", "ARRIVING", "COMPLETED"],
+  ARRIVING: ["DELAYED", "COMPLETED"],
+  COMPLETED: [],
+} as const satisfies Record<TripJourneyStatus, readonly TripJourneyStatus[]>;
+
+export const TripStatusSourceSchema = z.enum(["ADMIN", "QR_SCAN", "MIGRATION"]);
+export type TripStatusSource = z.infer<typeof TripStatusSourceSchema>;
+
+export const TripStatusHistoryItemSchema = z.object({
+  id: z.string(),
+  previousStatus: TripJourneyStatusSchema.nullable(),
+  status: TripJourneyStatusSchema,
+  source: TripStatusSourceSchema,
+  createdAt: z.string().datetime(),
+});
+export type TripStatusHistoryItem = z.infer<typeof TripStatusHistoryItemSchema>;
+
+export const PassengerJourneyStatusSchema = z.enum([
+  "PENDING",
+  "BOOKED",
+  "BOARDED",
+  "IN_JOURNEY",
+  "COMPLETED",
+  "CANCELLED",
+]);
+
+export const BookingJourneyDetailsSchema = z.object({
+  bookingId: z.string(),
+  bookingStatus: z.enum(["PENDING", "CONFIRMED", "BOARDED", "COMPLETED", "CANCELLED", "REFUNDED", "EXPIRED"]),
+  passengerStatus: PassengerJourneyStatusSchema,
+  paymentStatus: z.string().nullable(),
+  seatNumbers: z.array(z.string()),
+  operator: z.object({
+    name: z.string(),
+    ownerPhone: z.string().nullable(),
+    supportPhone: z.string().nullable(),
+    emergencyPhone: z.string().nullable(),
+  }),
+  bus: z.object({
+    busNumber: z.string(),
+    type: z.string(),
+    description: z.string().nullable(),
+    amenities: z.array(z.string()),
+    hasWifi: z.boolean(),
+    hasChargingPoints: z.boolean(),
+  }),
+  route: z.object({
+    source: z.string(),
+    destination: z.string(),
+    pickupPoint: z.string().nullable(),
+    dropPoint: z.string().nullable(),
+    pickupAddress: z.string().nullable(),
+    pickupMapsUrl: z.string().nullable(),
+    dropAddress: z.string().nullable(),
+    dropMapsUrl: z.string().nullable(),
+  }),
+  trip: z.object({
+    id: z.string(),
+    departureTime: z.string().datetime(),
+    arrivalTime: z.string().datetime(),
+    journeyStatus: TripJourneyStatusSchema,
+    statusHistory: z.array(TripStatusHistoryItemSchema),
+  }),
+});
+export type BookingJourneyDetails = z.infer<typeof BookingJourneyDetailsSchema>;
+
+export const BookingJourneyDetailsResponseSchema = z.object({
+  items: z.array(BookingJourneyDetailsSchema),
+});
+
+export const TripPublicInfoSchema = z.object({
+  id: z.string(),
+  bus: z.object({
+    operator: z.string(),
+    busNumber: z.string(),
+    type: z.string(),
+    description: z.string().nullable(),
+    amenities: z.array(z.string()),
+    hasWifi: z.boolean(),
+    hasChargingPoints: z.boolean(),
+  }),
+  route: z.object({
+    source: z.string(),
+    destination: z.string(),
+    pickupPoint: z.string().nullable(),
+    dropPoint: z.string().nullable(),
+    pickupAddress: z.string().nullable(),
+    pickupMapsUrl: z.string().nullable(),
+    dropAddress: z.string().nullable(),
+    dropMapsUrl: z.string().nullable(),
+  }),
+});
+export type TripPublicInfo = z.infer<typeof TripPublicInfoSchema>;
+
+export const OperatorInformationUpdateSchema = z.object({
+  operatorName: z.string().trim().min(2).max(120),
+  ownerPhone: z.string().trim().max(30).nullable(),
+  supportPhone: z.string().trim().max(30).nullable(),
+  emergencyPhone: z.string().trim().max(30).nullable(),
+  hasWifi: z.boolean(),
+  hasChargingPoints: z.boolean(),
+});
+export type OperatorInformationUpdate = z.infer<typeof OperatorInformationUpdateSchema>;
+
+export const RouteInformationUpdateSchema = z.object({
+  pickupAddress: z.string().trim().max(300).nullable(),
+  pickupMapsUrl: z.string().trim().url().max(2048).nullable(),
+  dropAddress: z.string().trim().max(300).nullable(),
+  dropMapsUrl: z.string().trim().url().max(2048).nullable(),
+});
+export type RouteInformationUpdate = z.infer<typeof RouteInformationUpdateSchema>;
+
+export const TripJourneyStatusUpdateSchema = z.object({
+  status: TripJourneyStatusSchema,
+  note: z.string().trim().max(500).optional(),
+});
+export type TripJourneyStatusUpdate = z.infer<typeof TripJourneyStatusUpdateSchema>;
+
+export const TripJourneyStatusEntrySchema = z.object({
+  tripId: z.string(),
+  status: TripJourneyStatusSchema,
+  updatedAt: z.string().datetime(),
+  startedAt: z.string().datetime().nullable(),
+  completedAt: z.string().datetime().nullable(),
+});
+
+export const TripJourneyStatusesResponseSchema = z.object({
+  items: z.array(TripJourneyStatusEntrySchema),
+});
+
+// ============================================
 // Trip & Search Types
 // ============================================
 

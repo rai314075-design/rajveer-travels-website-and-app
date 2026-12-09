@@ -40,8 +40,20 @@ export interface TripDetail {
     ownerPhone: string | null;
     upiId: string | null;
     amenities?: string[];
+    type?: string;
+    hasWifi?: boolean;
+    hasChargingPoints?: boolean;
   };
-  route: { source: string; destination: string; pickupPoint?: string | null; dropPoint?: string | null };
+  route: {
+    source: string;
+    destination: string;
+    pickupPoint?: string | null;
+    dropPoint?: string | null;
+    pickupAddress?: string | null;
+    pickupMapsUrl?: string | null;
+    dropAddress?: string | null;
+    dropMapsUrl?: string | null;
+  };
 }
 
 export type Deck = 'LOWER' | 'UPPER';

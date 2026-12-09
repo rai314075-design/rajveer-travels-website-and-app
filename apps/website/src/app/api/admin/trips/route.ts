@@ -23,7 +23,51 @@ export async function GET(req: NextRequest) {
     // Past trips are exposed through /api/admin/expired-buses instead of the
     // active schedule so the two admin sections cannot show the same trip.
     where: { isActive: true, departureTime: { gte: new Date() } },
-    include: { bus: true, route: true },
+    select: {
+      id: true,
+      busId: true,
+      routeId: true,
+      departureTime: true,
+      arrivalTime: true,
+      travelDate: true,
+      fare: true,
+      isActive: true,
+      createdAt: true,
+      vehicleId: true,
+      bus: {
+        select: {
+          id: true,
+          operator: true,
+          busNumber: true,
+          type: true,
+          totalSeats: true,
+          description: true,
+          isActive: true,
+          amenities: true,
+          upiId: true,
+          paymentQrUrl: true,
+          ownerPhone: true,
+          pickupLocation: true,
+          dropLocation: true,
+          isSoldOut: true,
+          soldOutAt: true,
+          createdAt: true,
+        },
+      },
+      route: {
+        select: {
+          id: true,
+          source: true,
+          destination: true,
+          pickupPoint: true,
+          dropPoint: true,
+          distanceKm: true,
+          durationMins: true,
+          isActive: true,
+          createdAt: true,
+        },
+      },
+    },
     orderBy: { departureTime: "asc" },
   });
 
@@ -98,22 +142,37 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const trip = await prisma.trip.create({
-      data: {
-        busId: parsed.data.busId,
-        routeId: parsed.data.routeId,
-        travelDate: new Date(parsed.data.travelDate),
-        departureTime: new Date(parsed.data.departureTime),
-        arrivalTime: new Date(parsed.data.arrivalTime),
-        fare: parsed.data.fare,
-        vehicleId: vehicle.id,
-        seats: {
-          create: vehicle.seatTemplates.map((template) => ({
-            seatNumber: template.seatNumber,
-          })),
+    const trip = await prisma.$transaction(async (tx) => {
+      const createdTrip = await tx.trip.create({
+        data: {
+          busId: parsed.data.busId,
+          routeId: parsed.data.routeId,
+          travelDate: new Date(parsed.data.travelDate),
+          departureTime: new Date(parsed.data.departureTime),
+          arrivalTime: new Date(parsed.data.arrivalTime),
+          fare: parsed.data.fare,
+          vehicleId: vehicle.id,
+          seats: {
+            create: vehicle.seatTemplates.map((template) => ({
+              seatNumber: template.seatNumber,
+            })),
+          },
         },
-      },
-      include: { seats: true },
+        include: { seats: true },
+      });
+      await tx.tripJourneyState.create({
+        data: { tripId: createdTrip.id, status: "UPCOMING" },
+      });
+      await tx.tripStatusHistory.create({
+        data: {
+          tripId: createdTrip.id,
+          status: "UPCOMING",
+          source: "ADMIN",
+          actorId: guard.user.id,
+          note: "Trip scheduled",
+        },
+      });
+      return createdTrip;
     });
 
     return NextResponse.json(trip, { status: 201 });

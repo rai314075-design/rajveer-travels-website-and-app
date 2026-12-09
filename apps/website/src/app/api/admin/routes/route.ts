@@ -18,7 +18,18 @@ export async function GET() {
   const routes = await prisma.route.findMany({
     where: { isActive: true },
     orderBy: { createdAt: "desc" },
-    include: { _count: { select: { trips: { where: { isActive: true } } } } },
+    select: {
+      id: true,
+      source: true,
+      destination: true,
+      pickupPoint: true,
+      dropPoint: true,
+      distanceKm: true,
+      durationMins: true,
+      isActive: true,
+      createdAt: true,
+      _count: { select: { trips: { where: { isActive: true } } } },
+    },
   });
   return NextResponse.json(routes.map(({ _count, ...route }) => ({ ...route, scheduledTripCount: _count.trips })));
 }
@@ -38,6 +49,17 @@ export async function POST(req: NextRequest) {
       ...parsed.data,
       pickupPoint: parsed.data.pickupPoint?.trim() || undefined,
       dropPoint: parsed.data.dropPoint?.trim() || undefined,
+    },
+    select: {
+      id: true,
+      source: true,
+      destination: true,
+      pickupPoint: true,
+      dropPoint: true,
+      distanceKm: true,
+      durationMins: true,
+      isActive: true,
+      createdAt: true,
     },
   });
   return NextResponse.json(route, { status: 201 });

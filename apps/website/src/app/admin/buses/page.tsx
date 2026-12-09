@@ -19,6 +19,17 @@ type Bus = {
   dropLocation?: string | null;
 };
 
+type EditableBusInfo = {
+  busId: string;
+  busNumber: string;
+  operatorName: string;
+  ownerPhone: string;
+  supportPhone: string;
+  emergencyPhone: string;
+  hasWifi: boolean;
+  hasChargingPoints: boolean;
+};
+
 export default function AdminBusesPage() {
   const queryClient = useQueryClient();
   const [form, setForm] = useState({
@@ -26,6 +37,7 @@ export default function AdminBusesPage() {
     type: "AC_SEATER",
     totalSeats: 40,
     description: "",
+    amenities: "",
     upiId: "",
     paymentQrUrl: "",
     ownerPhone: "",
@@ -34,6 +46,8 @@ export default function AdminBusesPage() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [editingInfo, setEditingInfo] = useState<EditableBusInfo | null>(null);
+  const [infoSaving, setInfoSaving] = useState(false);
 
   const { data: busesList = [] } = useQuery<Bus[]>({
     queryKey: ["admin-buses"],
@@ -54,7 +68,11 @@ export default function AdminBusesPage() {
     const res = await fetch("/api/admin/buses", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...form, totalSeats: Number(form.totalSeats) }),
+      body: JSON.stringify({
+        ...form,
+        totalSeats: Number(form.totalSeats),
+        amenities: form.amenities.split(",").map((amenity) => amenity.trim()).filter(Boolean),
+      }),
     });
     setLoading(false);
     if (!res.ok) {
@@ -62,8 +80,59 @@ export default function AdminBusesPage() {
       setError(data.error?.formErrors?.join(", ") || "Failed to add bus");
       return;
     }
-    setForm({ busNumber: "", type: "AC_SEATER", totalSeats: 40, description: "", upiId: "", paymentQrUrl: "", ownerPhone: "", pickupLocation: "", dropLocation: "" });
+    setForm({ busNumber: "", type: "AC_SEATER", totalSeats: 40, description: "", amenities: "", upiId: "", paymentQrUrl: "", ownerPhone: "", pickupLocation: "", dropLocation: "" });
     queryClient.invalidateQueries({ queryKey: ["admin-buses"] });
+  }
+
+  async function editBusInfo(bus: Bus) {
+    setError("");
+    const response = await fetch(`/api/admin/buses/${encodeURIComponent(bus.id)}/info`);
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      setError(data?.error || "Could not load operator information.");
+      return;
+    }
+    setEditingInfo({
+      busId: data.busId,
+      busNumber: data.busNumber,
+      operatorName: data.operator,
+      ownerPhone: data.ownerPhone ?? "",
+      supportPhone: data.supportPhone ?? "",
+      emergencyPhone: data.emergencyPhone ?? "",
+      hasWifi: data.hasWifi,
+      hasChargingPoints: data.hasChargingPoints,
+    });
+  }
+
+  async function saveBusInfo(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editingInfo) return;
+    setInfoSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/admin/buses/${encodeURIComponent(editingInfo.busId)}/info`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          operatorName: editingInfo.operatorName.trim(),
+          ownerPhone: editingInfo.ownerPhone.trim() || null,
+          supportPhone: editingInfo.supportPhone.trim() || null,
+          emergencyPhone: editingInfo.emergencyPhone.trim() || null,
+          hasWifi: editingInfo.hasWifi,
+          hasChargingPoints: editingInfo.hasChargingPoints,
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        setError(data?.error || "Could not save operator information.");
+        return;
+      }
+      setEditingInfo(null);
+    } catch {
+      setError("Could not connect to the server. Try again.");
+    } finally {
+      setInfoSaving(false);
+    }
   }
 
   const deleteMutation = useMutation({
@@ -132,6 +201,12 @@ export default function AdminBusesPage() {
           className="border rounded-lg px-3 py-2 sm:col-span-2 lg:col-span-3"
         />
         <input
+          placeholder="Amenities (comma separated, e.g. water, blanket)"
+          value={form.amenities}
+          onChange={(e) => setForm({ ...form, amenities: e.target.value })}
+          className="border rounded-lg px-3 py-2 sm:col-span-2 lg:col-span-3"
+        />
+        <input
           placeholder="UPI ID (name@upi)"
           value={form.upiId}
           onChange={(e) => setForm({ ...form, upiId: e.target.value })}
@@ -182,6 +257,13 @@ export default function AdminBusesPage() {
                 {b.ownerPhone && <div>Owner: {b.ownerPhone}</div>}
                 {(b.pickupLocation || b.dropLocation) && <div>{b.pickupLocation || "Any pickup"} → {b.dropLocation || "Any drop"}</div>}
               </div>
+              <button
+                type="button"
+                onClick={() => void editBusInfo(b)}
+                className="mt-3 rounded-lg border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+              >
+                Operator contacts and amenities
+              </button>
             </div>
             <div className="flex items-start gap-4">
               <div className="text-right">
@@ -203,6 +285,47 @@ export default function AdminBusesPage() {
         ))}
         {buses.length === 0 && <p className="p-4 text-gray-400">No buses added yet.</p>}
       </div>
+
+      {editingInfo && (
+        <form onSubmit={saveBusInfo} className="mt-6 grid gap-4 rounded-xl border border-brand-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <h2 className="text-lg font-semibold text-gray-950">Operator details · {editingInfo.busNumber}</h2>
+            <p className="mt-1 text-sm text-gray-500">Existing bookings and tickets can display these contacts after payment is confirmed.</p>
+          </div>
+          <label className="text-sm font-medium text-gray-700">
+            Operator name
+            <input type="text" value={editingInfo.operatorName} onChange={(event) => setEditingInfo({ ...editingInfo, operatorName: event.target.value })} maxLength={120} required minLength={2} className="mt-1 w-full rounded-lg border px-3 py-2" />
+          </label>
+          <label className="text-sm font-medium text-gray-700">
+            Owner/operator phone
+            <input type="tel" value={editingInfo.ownerPhone} onChange={(event) => setEditingInfo({ ...editingInfo, ownerPhone: event.target.value })} maxLength={30} className="mt-1 w-full rounded-lg border px-3 py-2" />
+          </label>
+          <label className="text-sm font-medium text-gray-700">
+            Support contact number
+            <input type="tel" value={editingInfo.supportPhone} onChange={(event) => setEditingInfo({ ...editingInfo, supportPhone: event.target.value })} maxLength={30} className="mt-1 w-full rounded-lg border px-3 py-2" />
+          </label>
+          <label className="text-sm font-medium text-gray-700">
+            Emergency contact number (optional)
+            <input type="tel" value={editingInfo.emergencyPhone} onChange={(event) => setEditingInfo({ ...editingInfo, emergencyPhone: event.target.value })} maxLength={30} className="mt-1 w-full rounded-lg border px-3 py-2" />
+          </label>
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={editingInfo.hasWifi} onChange={(event) => setEditingInfo({ ...editingInfo, hasWifi: event.target.checked })} />
+            Wi-Fi available
+          </label>
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            <input type="checkbox" checked={editingInfo.hasChargingPoints} onChange={(event) => setEditingInfo({ ...editingInfo, hasChargingPoints: event.target.checked })} />
+            Charging points available
+          </label>
+          <div className="flex gap-3 sm:col-span-2">
+            <button type="submit" disabled={infoSaving} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">
+              {infoSaving ? "Saving..." : "Save operator information"}
+            </button>
+            <button type="button" onClick={() => setEditingInfo(null)} className="rounded-lg border px-4 py-2 text-gray-700">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
 
       <ConfirmDialog
         open={deleteConfirm.open}

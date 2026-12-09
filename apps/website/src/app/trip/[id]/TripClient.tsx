@@ -1,11 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useDispatch, useSelector } from "react-redux";
-import { clearSeatCart, toggleSeat } from "@rajveer/shared";
+import { BookingJourneyDetailsResponseSchema, clearSeatCart, toggleSeat } from "@rajveer/shared";
 import type { RootState } from "@rajveer/shared";
 import { SeatMap } from "@/components/seats/SeatMap";
 import { RazorpayCheckoutButton } from "@/components/RazorpayCheckoutButton";
+import BookingJourneyInfo from "@/components/BookingJourneyInfo";
 import { useSeatLock } from "@/hooks/useSeatLock";
 
 interface TripData {
@@ -15,10 +17,20 @@ interface TripData {
     busNumber: string;
     description: string | null;
     ownerPhone: string | null;
+    type: string;
+    amenities: string[];
+    hasWifi: boolean;
+    hasChargingPoints: boolean;
   };
   route: {
     source: string;
     destination: string;
+    pickupPoint: string | null;
+    dropPoint: string | null;
+    pickupAddress: string | null;
+    pickupMapsUrl: string | null;
+    dropAddress: string | null;
+    dropMapsUrl: string | null;
   };
   travelDate: string; // DD/MM/YYYY
   departureTime: string; // HH:mm
@@ -51,6 +63,17 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
   const [bookingError, setBookingError] = useState("");
   const [bookingLoading, setBookingLoading] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
+  const journeyDetails = useQuery({
+    queryKey: ["booking-journey-details", booking?.bookingId],
+    queryFn: async () => {
+      const response = await fetch(`/api/bookings/journey-details?bookingId=${encodeURIComponent(booking!.bookingId)}`, { cache: "no-store" });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error("Could not load operator details. View My Bookings to try again.");
+      return BookingJourneyDetailsResponseSchema.parse(body).items[0] ?? null;
+    },
+    enabled: paymentComplete && Boolean(booking?.bookingId),
+    retry: false,
+  });
   const idempotencyKey = useRef<string | null>(null);
   const getIdempotencyKey = () => {
     if (!idempotencyKey.current) idempotencyKey.current = `booking-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -123,6 +146,26 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
               {trip.bus.description}
             </p>
           )}
+          <div className="mt-4 flex flex-wrap gap-2 text-sm text-gray-200">
+            <span className="rounded-full bg-gray-800 px-3 py-1">{trip.bus.type.replace(/_/g, " ")}</span>
+            {trip.bus.hasWifi && <span className="rounded-full bg-gray-800 px-3 py-1">Wi-Fi</span>}
+            {trip.bus.hasChargingPoints && <span className="rounded-full bg-gray-800 px-3 py-1">Charging points</span>}
+            {trip.bus.amenities.map((amenity) => <span key={amenity} className="rounded-full bg-gray-800 px-3 py-1">{amenity}</span>)}
+          </div>
+          {(trip.route.pickupPoint || trip.route.dropPoint || trip.route.pickupAddress || trip.route.dropAddress) && (
+            <div className="mt-4 grid gap-3 border-t border-gray-700 pt-4 text-sm text-gray-200 sm:grid-cols-2">
+              <div>
+                <p className="font-semibold">Boarding · {trip.route.pickupPoint || trip.route.source}</p>
+                {trip.route.pickupAddress && <p className="mt-1 text-gray-300">{trip.route.pickupAddress}</p>}
+                {trip.route.pickupMapsUrl && <a className="mt-1 inline-block text-orange-300 underline" href={trip.route.pickupMapsUrl} target="_blank" rel="noopener noreferrer">Open pickup in Google Maps</a>}
+              </div>
+              <div>
+                <p className="font-semibold">Drop · {trip.route.dropPoint || trip.route.destination}</p>
+                {trip.route.dropAddress && <p className="mt-1 text-gray-300">{trip.route.dropAddress}</p>}
+                {trip.route.dropMapsUrl && <a className="mt-1 inline-block text-orange-300 underline" href={trip.route.dropMapsUrl} target="_blank" rel="noopener noreferrer">Open drop in Google Maps</a>}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Seat Selection */}
@@ -152,7 +195,12 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
               <div><span className="text-gray-500">Total fare</span><p className="font-semibold text-gray-950">₹{booking.total}</p></div>
             </div>
             {paymentComplete ? (
-              <a href="/settings" className="mt-5 inline-flex w-full justify-center rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700">Payment confirmed · View bookings</a>
+              <>
+                <a href="/settings" className="mt-5 inline-flex w-full justify-center rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700">Payment confirmed · View bookings</a>
+                {journeyDetails.isLoading && <p className="mt-3 text-sm text-gray-600">Loading operator contacts and trip updates…</p>}
+                {journeyDetails.isError && <p className="mt-3 text-sm text-red-700">{journeyDetails.error.message}</p>}
+                {journeyDetails.data && <BookingJourneyInfo details={journeyDetails.data} />}
+              </>
             ) : seatLock.secondsRemaining > 0 ? (
               <RazorpayCheckoutButton
                 bookingId={booking.bookingId}

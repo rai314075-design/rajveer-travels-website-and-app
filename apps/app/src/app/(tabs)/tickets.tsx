@@ -7,7 +7,9 @@ import { formatDateTime, formatINR } from '@/lib/format';
 import { fetchTickets, type PassengerTicket } from '@/lib/tickets';
 import { colors } from '@/lib/theme';
 import { useAuth } from '@/lib/auth';
-import { ApiError } from '@/lib/api';
+import { ApiError, api } from '@/lib/api';
+import { BookingJourneyDetailsResponseSchema } from '@rajveer/shared';
+import { BookingJourneyInfo } from '@/components/BookingJourneyInfo';
 
 type Filter = 'upcoming' | 'past' | 'cancelled';
 
@@ -17,6 +19,7 @@ function isCancelled(ticket: PassengerTicket) {
 
 export default function TicketsScreen() {
   const [filter, setFilter] = useState<Filter>('upcoming');
+  const [expandedJourney, setExpandedJourney] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
   const { user, ready } = useAuth();
   const query = useQuery({
@@ -27,6 +30,14 @@ export default function TicketsScreen() {
     staleTime: 5_000,
     refetchOnReconnect: true,
   });
+  const journeyDetails = useQuery({
+    queryKey: ['booking-journey-details'],
+    queryFn: () => api('/api/bookings/journey-details', { schema: BookingJourneyDetailsResponseSchema }),
+    enabled: ready && Boolean(user),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const journeyByBookingId = new Map((journeyDetails.data?.items ?? []).map((item) => [item.bookingId, item]));
   const tickets = useMemo(() => (query.data ?? []).filter((ticket) => {
     if (filter === 'cancelled') return isCancelled(ticket);
     const future = new Date(ticket.trip.departureTime).getTime() >= now;
@@ -65,6 +76,18 @@ export default function TicketsScreen() {
           <Text onPress={() => router.push({ pathname: '/ticket/[id]', params: { id: ticket.id } })} style={{ color: colors.brand700, fontWeight: '700', marginTop: 4 }}>
             View ticket
           </Text>
+          <Text
+            onPress={() => setExpandedJourney((current) => current === ticket.id ? null : ticket.id)}
+            style={{ color: colors.brand700, fontWeight: '700', marginTop: 8 }}
+          >
+            {expandedJourney === ticket.id ? 'Hide operator and trip details' : 'Operator and trip details'}
+          </Text>
+          {expandedJourney === ticket.id ? (
+            journeyDetails.isLoading ? <Notice tone="info">Loading trip details…</Notice>
+              : journeyDetails.isError ? <Notice tone="warn">Trip details could not be loaded. Pull down to retry.</Notice>
+                : journeyByBookingId.has(ticket.id) ? <BookingJourneyInfo details={journeyByBookingId.get(ticket.id)!} />
+                  : <Notice tone="info">Trip details are unavailable.</Notice>
+          ) : null}
         </Card>
       ))}
     </Screen>

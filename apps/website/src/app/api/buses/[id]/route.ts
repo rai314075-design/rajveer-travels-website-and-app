@@ -14,7 +14,51 @@ export async function GET(
 ) {
   const bus = await prisma.bus.findUnique({
     where: { id: params.id },
-    include: { trips: { include: { route: true } } },
+    select: {
+      id: true,
+      operator: true,
+      busNumber: true,
+      type: true,
+      totalSeats: true,
+      description: true,
+      isActive: true,
+      amenities: true,
+      upiId: true,
+      paymentQrUrl: true,
+      ownerPhone: true,
+      pickupLocation: true,
+      dropLocation: true,
+      isSoldOut: true,
+      soldOutAt: true,
+      createdAt: true,
+      trips: {
+        select: {
+          id: true,
+          busId: true,
+          routeId: true,
+          departureTime: true,
+          arrivalTime: true,
+          travelDate: true,
+          fare: true,
+          isActive: true,
+          createdAt: true,
+          vehicleId: true,
+          route: {
+            select: {
+              id: true,
+              source: true,
+              destination: true,
+              pickupPoint: true,
+              dropPoint: true,
+              distanceKm: true,
+              durationMins: true,
+              isActive: true,
+              createdAt: true,
+            },
+          },
+        },
+      },
+    },
   });
 
   if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });

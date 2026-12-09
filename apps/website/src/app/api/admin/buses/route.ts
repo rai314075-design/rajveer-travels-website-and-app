@@ -22,6 +22,24 @@ export async function GET() {
   const buses = await prisma.bus.findMany({
     where: { isActive: true },
     orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      operator: true,
+      busNumber: true,
+      type: true,
+      totalSeats: true,
+      description: true,
+      isActive: true,
+      amenities: true,
+      upiId: true,
+      paymentQrUrl: true,
+      ownerPhone: true,
+      pickupLocation: true,
+      dropLocation: true,
+      isSoldOut: true,
+      soldOutAt: true,
+      createdAt: true,
+    },
   });
   return NextResponse.json(buses);
 }
@@ -46,7 +64,27 @@ export async function POST(req: NextRequest) {
     dropLocation: parsed.data.dropLocation?.trim() || null,
   };
 
-  const bus = await prisma.bus.create({ data: normalizedData });
+  const bus = await prisma.bus.create({
+    data: normalizedData,
+    select: {
+      id: true,
+      operator: true,
+      busNumber: true,
+      type: true,
+      totalSeats: true,
+      description: true,
+      isActive: true,
+      amenities: true,
+      upiId: true,
+      paymentQrUrl: true,
+      ownerPhone: true,
+      pickupLocation: true,
+      dropLocation: true,
+      isSoldOut: true,
+      soldOutAt: true,
+      createdAt: true,
+    },
+  });
   return NextResponse.json(bus, { status: 201 });
 }
 

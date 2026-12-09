@@ -6,6 +6,9 @@ import * as Brightness from 'expo-brightness';
 import { useQuery } from '@tanstack/react-query';
 import { fetchTicket, type PassengerTicket } from '@/lib/tickets';
 import { formatDateTime, formatINR } from '@/lib/format';
+import { BookingJourneyDetailsResponseSchema } from '@rajveer/shared';
+import { BookingJourneyInfo } from '@/components/BookingJourneyInfo';
+import { api } from '@/lib/api';
 import { Badge, Card, Heading, Notice, Row, Screen, Spinner } from '@/components/ui';
 import { colors } from '@/lib/theme';
 
@@ -22,6 +25,13 @@ export default function TicketScreen() {
     enabled: Boolean(id),
     staleTime: 5_000,
     refetchOnReconnect: true,
+  });
+  const journeyDetails = useQuery({
+    queryKey: ['booking-journey-details', id],
+    queryFn: () => api(`/api/bookings/journey-details?bookingId=${encodeURIComponent(id)}`, { schema: BookingJourneyDetailsResponseSchema }),
+    enabled: Boolean(id),
+    staleTime: 30_000,
+    retry: false,
   });
   const ticket = query.data?.ticket;
   const showQr = Boolean(ticket?.qrToken) && ticket?.status === 'CONFIRMED';
@@ -55,7 +65,7 @@ export default function TicketScreen() {
   }
 
   return (
-    <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
+    <Screen refreshing={query.isRefetching || journeyDetails.isRefetching} onRefresh={() => { void query.refetch(); void journeyDetails.refetch(); }}>
       <Heading>{ticket.trip.route.source} → {ticket.trip.route.destination}</Heading>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text style={{ color: colors.gray500 }}>{ticket.trip.bus.busNumber} · {formatDateTime(ticket.trip.departureTime)}</Text>
@@ -70,6 +80,9 @@ export default function TicketScreen() {
       </Card>
       {ticket.status === 'BOARDED' && ticket.boardedAt ? <Notice tone="info">Already used at {formatDateTime(ticket.boardedAt)}.</Notice> : null}
       {ticket.cancellation ? <Notice tone="warn">Refund: {ticket.cancellation.status}{ticket.cancellation.message ? ` · ${ticket.cancellation.message}` : ''}</Notice> : null}
+      {journeyDetails.isLoading ? <Notice tone="info">Loading operator and route details…</Notice> : null}
+      {journeyDetails.isError ? <Notice tone="warn">Operator and route details could not be loaded. Pull down to retry.</Notice> : null}
+      {journeyDetails.data?.items[0] ? <BookingJourneyInfo details={journeyDetails.data.items[0]} /> : null}
       {showQr ? (
         <Card style={{ alignItems: 'center', gap: 16 }}>
           <Text style={{ fontWeight: '700', color: colors.gray950 }}>Show this QR code at boarding</Text>

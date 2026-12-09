@@ -1,0 +1,96 @@
+import { NextRequest, NextResponse } from "next/server";
+import {
+  OperatorInformationUpdateSchema,
+} from "@rajveer/shared";
+import { prisma } from "@/lib/prisma";
+import { requireAdmin } from "@/lib/requireAdmin";
+import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
+
+export const dynamic = "force-dynamic";
+
+const phonePattern = /^\+?[0-9][0-9\s()-]{6,28}[0-9]$/;
+
+function isAdmin(role: string) {
+  return role === "ADMIN";
+}
+
+export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+  const guard = await requireAdmin(request);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isAdmin(guard.user.role)) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+
+  const bus = await prisma.bus.findUnique({
+    where: { id: params.id },
+    select: {
+      id: true,
+      busNumber: true,
+      operator: true,
+      ownerPhone: true,
+      type: true,
+      amenities: true,
+      hasWifi: true,
+      hasChargingPoints: true,
+      operatorInformation: { select: { supportPhone: true, emergencyPhone: true } },
+    },
+  });
+  if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
+
+  return NextResponse.json({
+    busId: bus.id,
+    busNumber: bus.busNumber,
+    operator: bus.operator,
+    ownerPhone: bus.ownerPhone,
+    type: bus.type,
+    amenities: bus.amenities,
+    hasWifi: bus.hasWifi,
+    hasChargingPoints: bus.hasChargingPoints,
+    supportPhone: bus.operatorInformation?.supportPhone ?? null,
+    emergencyPhone: bus.operatorInformation?.emergencyPhone ?? null,
+  }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+  const guard = await requireAdmin(request);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isAdmin(guard.user.role)) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+  const rateResult = await adminLimiter.limit(guard.user.id);
+  if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
+
+  const parsed = OperatorInformationUpdateSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+
+  const operatorName = parsed.data.operatorName.trim();
+  const ownerPhone = parsed.data.ownerPhone?.trim() || null;
+  const supportPhone = parsed.data.supportPhone?.trim() || null;
+  const emergencyPhone = parsed.data.emergencyPhone?.trim() || null;
+  if ([ownerPhone, supportPhone, emergencyPhone].some((phone) => phone !== null && !phonePattern.test(phone))) {
+    return NextResponse.json({ error: "Enter a valid contact number, including the country code when applicable." }, { status: 400 });
+  }
+
+  const bus = await prisma.bus.findUnique({ where: { id: params.id }, select: { id: true } });
+  if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
+
+  const result = await prisma.$transaction(async (tx) => {
+    const operatorInformation = await tx.operatorInformation.upsert({
+      where: { busId: bus.id },
+      create: { busId: bus.id, supportPhone, emergencyPhone },
+      update: { supportPhone, emergencyPhone },
+      select: { supportPhone: true, emergencyPhone: true },
+    });
+    const updatedBus = await tx.bus.update({
+      where: { id: bus.id },
+      data: {
+        operator: operatorName,
+        ownerPhone,
+        hasWifi: parsed.data.hasWifi,
+        hasChargingPoints: parsed.data.hasChargingPoints,
+      },
+      select: { id: true, busNumber: true, operator: true, ownerPhone: true, hasWifi: true, hasChargingPoints: true },
+    });
+    return { ...updatedBus, ...operatorInformation };
+  });
+
+  const response = NextResponse.json(result, { headers: { "Cache-Control": "private, no-store" } });
+  Object.entries(rateResult.headers).forEach(([key, value]) => response.headers.set(key, value));
+  return response;
+}

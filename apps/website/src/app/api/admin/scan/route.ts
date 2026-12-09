@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
     where: qrPayload ? { id: qrPayload.bookingId } : { ticketCode: submittedValue },
     include: {
       user: { select: { name: true, phone: true } },
-      trip: { include: { bus: true, route: true } },
+      trip: { include: { bus: true, route: true, journeyState: true } },
       seats: { select: { seatNumber: true } },
     },
   });
@@ -115,6 +115,9 @@ export async function POST(req: NextRequest) {
   if (booking.status !== "CONFIRMED") {
     return reject(`Ticket is ${booking.status.toLowerCase()}`);
   }
+  if (booking.trip.journeyState?.status === "COMPLETED") {
+    return reject("Trip has already completed");
+  }
   if (booking.trip.departureTime <= new Date()) {
     return reject("Departure time has passed");
   }
@@ -125,11 +128,16 @@ export async function POST(req: NextRequest) {
   const now = new Date();
   const manualReason = qrPayload ? null : parsed.data.manualReason!.trim();
   const boarded = await prisma.$transaction(async (tx) => {
+    const journeyState = await tx.tripJourneyState.findUnique({
+      where: { tripId: booking.tripId },
+    });
+    if (!journeyState) return "STATE_MISSING" as const;
+
     const update = await tx.booking.updateMany({
       where: { id: booking.id, status: "CONFIRMED", boardedAt: null },
       data: { status: "BOARDED", boardedAt: now, boardedBy: auth.user.id },
     });
-    if (update.count !== 1) return false;
+    if (update.count !== 1) return "DUPLICATE" as const;
 
     await tx.boardingRecord.createMany({
       data: seatNumbers.map((seatNumber) => ({
@@ -150,10 +158,29 @@ export async function POST(req: NextRequest) {
         ip,
       },
     });
-    return true;
+    if (journeyState.status === "UPCOMING") {
+      const stateUpdate = await tx.tripJourneyState.updateMany({
+        where: { id: journeyState.id, status: "UPCOMING" },
+        data: { status: "BOARDING", updatedAt: now },
+      });
+      if (stateUpdate.count === 1) {
+        await tx.tripStatusHistory.create({
+          data: {
+            tripId: booking.tripId,
+            previousStatus: "UPCOMING",
+            status: "BOARDING",
+            source: "QR_SCAN",
+            actorId: auth.user.id,
+            note: "Passenger boarding scanned",
+          },
+        });
+      }
+    }
+    return "BOARDED" as const;
   });
 
-  if (!boarded) return reject("Ticket has already been boarded", "DUPLICATE");
+  if (boarded === "STATE_MISSING") return reject("Trip status is unavailable. Please contact an administrator.");
+  if (boarded === "DUPLICATE") return reject("Ticket has already been boarded", "DUPLICATE");
 
   const passengerInfo = booking.passengerInfo;
   const passengerName =

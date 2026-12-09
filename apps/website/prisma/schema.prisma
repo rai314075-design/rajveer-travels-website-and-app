@@ -80,6 +80,22 @@ enum Language {
   HINDI
 }
 
+enum TripJourneyStatus {
+  UPCOMING
+  BOARDING
+  STARTED
+  ON_TIME
+  DELAYED
+  ARRIVING
+  COMPLETED
+}
+
+enum TripStatusSource {
+  ADMIN
+  QR_SCAN
+  MIGRATION
+}
+
 model User {
   id         String    @id @default(cuid())
   auth0Id    String?   @unique
@@ -109,6 +125,7 @@ model User {
   refunds    RefundRequest[]
   mobileAuthCodes MobileAuthCode[]
   auth0Identities Auth0Identity[]
+  tripStatusEvents TripStatusHistory[] @relation("TripStatusActor")
 }
 
 // A user may have separate Auth0 database and social identities. Each verified
@@ -145,6 +162,8 @@ model Bus {
   description       String?
   isActive          Boolean  @default(true)
   amenities         String[] @default([])
+  hasWifi           Boolean  @default(false)
+  hasChargingPoints Boolean  @default(false)
   upiId             String?
   paymentQrUrl      String?
   ownerPhone        String?
@@ -154,6 +173,7 @@ model Bus {
   soldOutAt         DateTime?
   createdAt         DateTime @default(now())
   trips             Trip[]
+  operatorInformation OperatorInformation?
 }
 
 model Route {
@@ -162,6 +182,10 @@ model Route {
   destination   String
   pickupPoint   String?
   dropPoint     String?
+  pickupAddress String?
+  pickupMapsUrl String?
+  dropAddress   String?
+  dropMapsUrl   String?
   distanceKm    Int
   durationMins  Int
   isActive      Boolean  @default(true)
@@ -187,6 +211,8 @@ model Trip {
   bookings       Booking[]
   vehicleId      String?
   vehicle        Vehicle?  @relation(fields: [vehicleId], references: [id])
+  journeyState   TripJourneyState?
+  journeyEvents  TripStatusHistory[]
 
   @@index([travelDate])
   @@index([routeId, travelDate])
@@ -302,6 +328,43 @@ model PaymentWebhookEvent {
   processedAt    DateTime?
 
   @@index([status, receivedAt])
+}
+
+model OperatorInformation {
+  id              String   @id @default(cuid())
+  busId           String   @unique
+  bus             Bus      @relation(fields: [busId], references: [id], onDelete: Cascade)
+  supportPhone    String?
+  emergencyPhone  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model TripJourneyState {
+  id             String           @id @default(cuid())
+  tripId         String           @unique
+  trip           Trip             @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  status         TripJourneyStatus @default(UPCOMING)
+  startedAt      DateTime?
+  completedAt    DateTime?
+  updatedAt      DateTime         @updatedAt
+}
+
+model TripStatusHistory {
+  id              String           @id @default(cuid())
+  tripId          String
+  trip            Trip             @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  previousStatus  TripJourneyStatus?
+  status          TripJourneyStatus
+  source          TripStatusSource
+  actorId         String?
+  actor           User?            @relation("TripStatusActor", fields: [actorId], references: [id], onDelete: SetNull)
+  note            String?
+  idempotencyKey  String?          @unique
+  createdAt       DateTime         @default(now())
+
+  @@index([tripId, createdAt])
+  @@index([status, createdAt])
 }
 
 model BookingAuditLog {

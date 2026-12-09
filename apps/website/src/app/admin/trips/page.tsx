@@ -4,6 +4,11 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDate, formatDateTime } from "@/lib/formatDate";
+import {
+  TRIP_JOURNEY_TRANSITIONS,
+  TripJourneyStatusesResponseSchema,
+  type TripJourneyStatus,
+} from "@rajveer/shared";
 
 type Bus = { id: string; busNumber: string; ownerPhone?: string | null; pickupLocation?: string | null; dropLocation?: string | null };
 type RouteRow = { id: string; source: string; destination: string; pickupPoint?: string | null; dropPoint?: string | null };
@@ -46,6 +51,17 @@ export default function AdminTripsPage() {
     },
     staleTime: 60 * 1000,
   });
+  const journeyStatusesQuery = useQuery({
+    queryKey: ["admin-trip-journey-statuses"],
+    queryFn: async () => {
+      const response = await fetch("/api/admin/trips/statuses");
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error("Failed to load trip journey statuses");
+      return TripJourneyStatusesResponseSchema.parse(body);
+    },
+    staleTime: 30 * 1000,
+  });
+  const journeyStatusByTrip = new Map((journeyStatusesQuery.data?.items ?? []).map((item) => [item.tripId, item.status]));
 
   const selectedBus = buses.find((bus) => bus.id === form.busId);
   const matchingLayouts = selectedBus
@@ -108,6 +124,25 @@ export default function AdminTripsPage() {
     },
   });
 
+  const statusMutation = useMutation({
+    mutationFn: async ({ tripId, status }: { tripId: string; status: TripJourneyStatus }) => {
+      const response = await fetch(`/api/admin/trips/${encodeURIComponent(tripId)}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || "Failed to update journey status");
+      return body;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-trip-journey-statuses"] });
+    },
+    onError: (updateError) => {
+      setError(updateError instanceof Error ? updateError.message : "Failed to update journey status");
+    },
+  });
+
   function confirmDeleteTrip(trip: Trip) {
     const confirmed = window.confirm(
       `Are you sure you want to delete this trip?\n\n${trip.bus.busNumber}: ${trip.route.source} to ${trip.route.destination} on ${formatDate(trip.travelDate)}.\n\nThis permanently removes it from the dashboard, trip list, and route counts. Trips with booking history cannot be deleted.`
@@ -164,15 +199,36 @@ export default function AdminTripsPage() {
       </form>
 
       {error && <p className="text-red-600 mb-4">{error}</p>}
+      {journeyStatusesQuery.isError && <p className="mb-4 text-red-600">{journeyStatusesQuery.error.message}</p>}
 
       <div className="bg-white rounded-xl shadow divide-y">
-        {visibleTrips.map((t) => (
+        {visibleTrips.map((t) => {
+          const journeyStatus = journeyStatusByTrip.get(t.id) ?? "UPCOMING";
+          const nextStatuses = TRIP_JOURNEY_TRANSITIONS[journeyStatus as TripJourneyStatus];
+          return (
           <div key={t.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
             <span className="font-medium">{t.bus.busNumber} — {t.route.source} → {t.route.destination}</span>
             <span className="text-gray-500">{formatDate(t.travelDate)}</span>
             {new Date(t.departureTime).getTime() < Date.now() && <span className="rounded-full bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600">Past trip</span>}
             <span className="text-gray-500">{formatDateTime(t.departureTime)}</span>
             <span className="font-semibold text-brand-700">₹{t.fare}</span>
+            <label className="flex items-center gap-2">
+              <span className="text-gray-500">Journey</span>
+              <select
+                aria-label={`Journey status for bus ${t.bus.busNumber}`}
+                value={journeyStatus}
+                disabled={statusMutation.isPending || journeyStatusesQuery.isPending || journeyStatusesQuery.isError || nextStatuses.length === 0}
+                onChange={(event) => {
+                  const status = event.target.value as TripJourneyStatus;
+                  if (status === "COMPLETED" && !window.confirm(`Mark ${t.bus.busNumber} as completed?`)) return;
+                  statusMutation.mutate({ tripId: t.id, status });
+                }}
+                className="rounded-lg border border-gray-300 px-2 py-1 text-xs"
+              >
+                <option value={journeyStatus}>{journeyStatus.replace(/_/g, " ")}</option>
+                {nextStatuses.map((status) => <option key={status} value={status}>{status.replace(/_/g, " ")}</option>)}
+              </select>
+            </label>
             <button
               type="button"
               onClick={() => confirmDeleteTrip(t)}
@@ -182,7 +238,8 @@ export default function AdminTripsPage() {
               {deleteMutation.isPending ? "Deleting..." : "Delete"}
             </button>
           </div>
-        ))}
+          );
+        })}
         {visibleTrips.length === 0 && <p className="p-4 text-gray-400">{filteredRoute ? `No trips are scheduled for ${filteredRoute.source} → ${filteredRoute.destination}.` : "No trips scheduled yet."}</p>}
       </div>
 

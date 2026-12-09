@@ -10,10 +10,20 @@ interface TripData {
     busNumber: string;
     description: string | null;
     ownerPhone: string | null;
+    type: string;
+    amenities: string[];
+    hasWifi: boolean;
+    hasChargingPoints: boolean;
   };
   route: {
     source: string;
     destination: string;
+    pickupPoint: string | null;
+    dropPoint: string | null;
+    pickupAddress: string | null;
+    pickupMapsUrl: string | null;
+    dropAddress: string | null;
+    dropMapsUrl: string | null;
   };
   travelDate: string; // DD/MM/YYYY
   departureTime: string; // HH:mm
@@ -100,10 +110,20 @@ export default async function TripPage({ params }: { params: { id: string } }) {
       busNumber: trip.bus.busNumber,
       description: trip.bus.description,
       ownerPhone: trip.bus.ownerPhone,
+      type: trip.bus.type,
+      amenities: trip.bus.amenities,
+      hasWifi: trip.bus.hasWifi,
+      hasChargingPoints: trip.bus.hasChargingPoints,
     },
     route: {
       source: trip.route.source,
       destination: trip.route.destination,
+      pickupPoint: trip.route.pickupPoint,
+      dropPoint: trip.route.dropPoint,
+      pickupAddress: trip.route.pickupAddress,
+      pickupMapsUrl: trip.route.pickupMapsUrl,
+      dropAddress: trip.route.dropAddress,
+      dropMapsUrl: trip.route.dropMapsUrl,
     },
     travelDate: formatDate(trip.travelDate),
     departureTime: formatTime(trip.departureTime),

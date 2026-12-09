@@ -22,7 +22,53 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   const [complaints, refunds] = await Promise.all([
     prisma.complaint.findMany({ include: { user: true }, orderBy: { createdAt: "desc" } }),
-    prisma.refundRequest.findMany({ include: { user: true, booking: { include: { trip: { include: { bus: true, route: true } } } } }, orderBy: { createdAt: "desc" } }),
+    prisma.refundRequest.findMany({
+      include: {
+        user: true,
+        booking: {
+          include: {
+            trip: {
+              include: {
+                bus: {
+                  select: {
+                    id: true,
+                    operator: true,
+                    busNumber: true,
+                    type: true,
+                    totalSeats: true,
+                    description: true,
+                    isActive: true,
+                    amenities: true,
+                    upiId: true,
+                    paymentQrUrl: true,
+                    ownerPhone: true,
+                    pickupLocation: true,
+                    dropLocation: true,
+                    isSoldOut: true,
+                    soldOutAt: true,
+                    createdAt: true,
+                  },
+                },
+                route: {
+                  select: {
+                    id: true,
+                    source: true,
+                    destination: true,
+                    pickupPoint: true,
+                    dropPoint: true,
+                    distanceKm: true,
+                    durationMins: true,
+                    isActive: true,
+                    createdAt: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
   return NextResponse.json({ complaints, refunds });
 }
