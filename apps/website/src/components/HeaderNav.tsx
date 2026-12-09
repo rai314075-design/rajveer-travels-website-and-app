@@ -15,7 +15,6 @@ export default function HeaderNav({ sessionUser, user }: Props) {
 
   const links = [
     { href: "/search", label: hindi ? "बस बुक करें" : "Book a Bus" },
-    { href: "/profile", label: hindi ? "प्रोफ़ाइल" : "Profile" },
     ...(sessionUser ? [{ href: "/support", label: hindi ? "सहायता" : "Help" }] : []),
     ...(user?.role === "ADMIN"
       ? [{ href: "/admin", label: hindi ? "डैशबोर्ड" : "Dashboard" }]
