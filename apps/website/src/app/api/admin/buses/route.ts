@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
 export const dynamic = "force-dynamic";
 
-
 const busSchema = z.object({
-  busNumber: z.string().min(2),
+  busNumber: z.string().trim().min(2).max(40).transform((value) => value.replace(/\s+/g, " ").toUpperCase()),
   type: z.enum(["AC_SEATER", "AC_SLEEPER", "NON_AC_SEATER", "NON_AC_SLEEPER"]),
   totalSeats: z.number().int().positive(),
   description: z.string().trim().max(1000).optional().or(z.literal("")),
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
   const guard = await requireAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
-  const body = await req.json();
+  const body = await req.json().catch(() => null);
   const parsed = busSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
@@ -64,28 +64,40 @@ export async function POST(req: NextRequest) {
     dropLocation: parsed.data.dropLocation?.trim() || null,
   };
 
-  const bus = await prisma.bus.create({
-    data: normalizedData,
-    select: {
-      id: true,
-      operator: true,
-      busNumber: true,
-      type: true,
-      totalSeats: true,
-      description: true,
-      isActive: true,
-      amenities: true,
-      upiId: true,
-      paymentQrUrl: true,
-      ownerPhone: true,
-      pickupLocation: true,
-      dropLocation: true,
-      isSoldOut: true,
-      soldOutAt: true,
-      createdAt: true,
-    },
-  });
-  return NextResponse.json(bus, { status: 201 });
+  try {
+    const bus = await prisma.bus.create({
+      data: normalizedData,
+      select: {
+        id: true,
+        operator: true,
+        busNumber: true,
+        type: true,
+        totalSeats: true,
+        description: true,
+        isActive: true,
+        amenities: true,
+        upiId: true,
+        paymentQrUrl: true,
+        ownerPhone: true,
+        pickupLocation: true,
+        dropLocation: true,
+        isSoldOut: true,
+        soldOutAt: true,
+        createdAt: true,
+      },
+    });
+    return NextResponse.json(bus, { status: 201 });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json(
+        { error: "A bus with this bus number already exists." },
+        { status: 409 }
+      );
+    }
+
+    console.error("Failed to create bus", error);
+    return NextResponse.json({ error: "Unable to create bus." }, { status: 500 });
+  }
 }
 
 export async function DELETE(req: NextRequest) {

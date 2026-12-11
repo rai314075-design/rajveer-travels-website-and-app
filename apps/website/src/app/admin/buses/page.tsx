@@ -46,6 +46,7 @@ export default function AdminBusesPage() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [busNumberError, setBusNumberError] = useState("");
   const [editingInfo, setEditingInfo] = useState<EditableBusInfo | null>(null);
   const [infoSaving, setInfoSaving] = useState(false);
 
@@ -65,23 +66,33 @@ export default function AdminBusesPage() {
     e.preventDefault();
     setLoading(true);
     setError("");
-    const res = await fetch("/api/admin/buses", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        totalSeats: Number(form.totalSeats),
-        amenities: form.amenities.split(",").map((amenity) => amenity.trim()).filter(Boolean),
-      }),
-    });
-    setLoading(false);
-    if (!res.ok) {
-      const data = await res.json();
-      setError(data.error?.formErrors?.join(", ") || "Failed to add bus");
-      return;
+    setBusNumberError("");
+    try {
+      const res = await fetch("/api/admin/buses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          totalSeats: Number(form.totalSeats),
+          amenities: form.amenities.split(",").map((amenity) => amenity.trim()).filter(Boolean),
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (res.status === 409) {
+          setBusNumberError("Bus number already exists");
+          return;
+        }
+        setError(data?.error?.formErrors?.join(", ") || "Failed to add bus");
+        return;
+      }
+      setForm({ busNumber: "", type: "AC_SEATER", totalSeats: 40, description: "", amenities: "", upiId: "", paymentQrUrl: "", ownerPhone: "", pickupLocation: "", dropLocation: "" });
+      queryClient.invalidateQueries({ queryKey: ["admin-buses"] });
+    } catch {
+      setError("Could not connect to the server. Try again.");
+    } finally {
+      setLoading(false);
     }
-    setForm({ busNumber: "", type: "AC_SEATER", totalSeats: 40, description: "", amenities: "", upiId: "", paymentQrUrl: "", ownerPhone: "", pickupLocation: "", dropLocation: "" });
-    queryClient.invalidateQueries({ queryKey: ["admin-buses"] });
   }
 
   async function editBusInfo(bus: Bus) {
@@ -166,13 +177,23 @@ export default function AdminBusesPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow p-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-8">
-        <input
-          placeholder="Bus number (e.g. RJ-101)"
-          value={form.busNumber}
-          onChange={(e) => setForm({ ...form, busNumber: e.target.value })}
-          required
-          className="border rounded-lg px-3 py-2"
-        />
+        <div className="space-y-1">
+          <label htmlFor="bus-number" className="text-sm font-medium text-gray-700">Bus number</label>
+          <input
+            id="bus-number"
+            placeholder="e.g. RJ-101"
+            value={form.busNumber}
+            onChange={(e) => {
+              setForm({ ...form, busNumber: e.target.value });
+              setBusNumberError("");
+            }}
+            required
+            aria-invalid={Boolean(busNumberError)}
+            aria-describedby={busNumberError ? "bus-number-error" : undefined}
+            className="w-full border rounded-lg px-3 py-2"
+          />
+          {busNumberError && <p id="bus-number-error" className="text-sm text-red-600">{busNumberError}</p>}
+        </div>
         <select
           value={form.type}
           onChange={(e) => setForm({ ...form, type: e.target.value })}
@@ -236,7 +257,7 @@ export default function AdminBusesPage() {
           onChange={(e) => setForm({ ...form, dropLocation: e.target.value })}
           className="border rounded-lg px-3 py-2"
         />
-        <button disabled={loading} className="lg:col-span-3 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2">
+        <button type="submit" disabled={loading} className="lg:col-span-3 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 disabled:cursor-wait disabled:opacity-50">
           {loading ? "Adding..." : "Add Bus"}
         </button>
       </form>
