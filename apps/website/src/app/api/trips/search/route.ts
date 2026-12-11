@@ -65,6 +65,7 @@ export async function GET(req: NextRequest) {
         arrivalTime: trip.arrivalTime,
         travelDate: trip.travelDate,
         fare: Number(trip.fare),
+        baseFare: Number(trip.fare),
         totalSeats: trip.seats.length,
         availableSeats: trip.seats.filter((seat) => seat.status === "AVAILABLE").length,
         remainingSeats: trip.seats.filter((seat) => seat.status === "AVAILABLE").length,

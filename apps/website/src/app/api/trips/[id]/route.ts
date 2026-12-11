@@ -79,6 +79,7 @@ export async function GET(
               seatNumber: true,
               deck: true,
               type: true,
+              addOn: true,
               rowSpan: true,
               colSpan: true,
               xPosition: true,
@@ -99,12 +100,14 @@ export async function GET(
   );
   return NextResponse.json({
     ...trip,
+    baseFare: Number(trip.fare),
     seats: trip.seats.map((seat) => {
       const template = templateBySeatNumber.get(seat.seatNumber);
       return {
         ...seat,
         seatTemplateId: template?.id ?? seat.id,
         type: template?.type,
+        addOn: template ? Number(template.addOn) : 0,
         deck: template?.deck,
         rowSpan: template?.rowSpan,
         colSpan: template?.colSpan,

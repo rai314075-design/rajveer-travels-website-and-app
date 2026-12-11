@@ -7,6 +7,7 @@ export interface TripSummary {
   arrivalTime: string;
   travelDate: string;
   fare: number;
+  baseFare?: number;
   totalSeats: number;
   takenSeats: number;
   soldOut: boolean;
@@ -33,6 +34,7 @@ export interface TripDetail {
   arrivalTime: string;
   travelDate: string;
   fare: string | number;
+  baseFare?: string | number;
   bus: {
     operator: string;
     busNumber: string;
@@ -65,6 +67,9 @@ export interface SeatState {
   seatTemplateId: string;
   seatNumber: string;
   type: SeatType;
+  baseFare?: number;
+  addOn?: number;
+  amount?: number;
   deck: Deck;
   status: SeatStatus;
   lockedUntil: string | null;

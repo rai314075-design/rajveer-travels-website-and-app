@@ -29,6 +29,9 @@ export async function POST(req: NextRequest) {
     if (!isJson) return NextResponse.redirect(new URL("/login?error=invalid_credentials", req.url));
     return NextResponse.json({ error: "Invalid credentials." }, { status: 401 });
   }
+  if (!user.isActive) {
+    return isJson ? NextResponse.json({ error: "This account is inactive." }, { status: 403 }) : NextResponse.redirect(new URL("/login?error=account_inactive", req.url));
+  }
 
   const valid = await bcrypt.compare(password, user.password);
   if (!valid) {

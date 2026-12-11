@@ -5,6 +5,8 @@ import { connectMongo } from "@/lib/mongodb";
 import Notification from "@/models/Notification";
 import { prisma } from "@/lib/prisma";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { invalidateSeatCache } from "@/lib/redis";
+import { publishBookingEvent } from "@/lib/bookingEvents";
 
 export const dynamic = "force-dynamic";
 
@@ -24,14 +26,36 @@ export async function POST(_request: Request, { params }: { params: { id: string
   });
   if (!booking) return NextResponse.json({ error: "Active booking not found" }, { status: 404 });
 
-  const paid = booking.payment?.status === "PAID";
+  const paid = booking.paymentStatus === "PAID" && booking.payment?.status === "PAID";
+  const heldSeats = await client.seatReservation.findMany({
+    where: { bookingId: booking.id, status: { in: ["LOCKED", "PAYMENT_PENDING", "BOOKED"] } },
+    select: { seatTemplateId: true },
+  });
   await client.$transaction(async (tx) => {
     if (paid && !await tx.refundRequest.findUnique({ where: { bookingId: booking.id } })) {
       await tx.refundRequest.create({ data: { userId: booking.userId, bookingId: booking.id, upiId: "ADMIN_INITIATED", amount: booking.totalAmount, cancellationOtp: null } });
     }
-    await tx.booking.update({ where: { id: booking.id }, data: { status: "CANCELLED", cancelledAt: new Date(), cancelledByAdmin: true } });
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: paid ? "CANCELLED" : "FAILED",
+        paymentStatus: paid ? "PAID" : "FAILED",
+        holdExpiresAt: null,
+        cancelledAt: new Date(),
+        cancelledByAdmin: true,
+      },
+    });
     await tx.seat.updateMany({ where: { bookingId: booking.id }, data: { status: "AVAILABLE", bookingId: null } });
+    await tx.seatReservation.updateMany({
+      where: { bookingId: booking.id, status: { in: ["LOCKED", "PAYMENT_PENDING", "BOOKED"] } },
+      data: { status: "AVAILABLE", bookingId: null, lockedAt: null, lockedUntil: null, lockedByUserId: null },
+    });
+    if (!paid) {
+      await tx.payment.updateMany({ where: { bookingId: booking.id, status: "CREATED" }, data: { status: "FAILED", failureCode: "ADMIN_CANCELLED", failureDescription: "Booking cancelled by an administrator." } });
+    }
   });
+  await invalidateSeatCache(booking.tripId);
+  if (heldSeats.length) await publishBookingEvent(booking.tripId, "seat_released", { tripId: booking.tripId, seatTemplateIds: heldSeats.map((hold) => hold.seatTemplateId) });
 
   if (paid) {
     await notifyUserAdminCancellation({ email: booking.user.email, phone: booking.user.phone, name: booking.user.name, bookingId: booking.id, refundAmount: booking.totalAmount.toString() });

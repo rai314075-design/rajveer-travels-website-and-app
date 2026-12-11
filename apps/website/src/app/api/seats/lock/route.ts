@@ -8,7 +8,7 @@ import { publishBookingEvent } from "@/lib/bookingEvents";
 
 export const dynamic = "force-dynamic";
 
-const LOCK_DURATION_MINUTES = 2;
+const LOCK_DURATION_MINUTES = 10;
 
 const lockSchema = z.object({
   tripId: z.string(),
@@ -21,7 +21,7 @@ const lockSchema = z.object({
 /**
  * POST /api/seats/lock
  *
- * Locks the requested seats for 2 minutes so the user can proceed to
+ * Locks the requested seats for 10 minutes so the user can proceed to
  * payment without someone else grabbing them.
  *
  * Concurrency safety:
@@ -97,10 +97,24 @@ export async function POST(req: NextRequest) {
         id: { in: seatTemplateIds },
         vehicle: { trips: { some: { id: tripId } } },
       },
-      select: { id: true },
+      select: { id: true, seatNumber: true },
     });
     if (templates.length !== new Set(seatTemplateIds).size) {
       throw new Error("One or more selected seats are invalid");
+    }
+    const bookedSeats = await tx.seat.findMany({
+      where: {
+        tripId,
+        seatNumber: { in: templates.map((template) => template.seatNumber) },
+        OR: [
+          { status: "BOOKED" },
+          { status: "LOCKED", lockedUntil: { gt: now } },
+        ],
+      },
+      select: { seatNumber: true },
+    });
+    if (bookedSeats.length > 0) {
+      throw new Error("One or more seats are no longer available");
     }
 
     await tx.seatReservation.createMany({
@@ -146,7 +160,7 @@ export async function POST(req: NextRequest) {
   const response = NextResponse.json(
     {
       success: true,
-      message: "Seats held for 2 minutes",
+      message: "Seats held for 10 minutes",
       lockedUntil: result.lockedUntil,
       expiresAt: result.lockedUntil,
     },

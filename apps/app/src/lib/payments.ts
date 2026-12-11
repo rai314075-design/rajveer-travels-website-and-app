@@ -48,7 +48,10 @@ export async function payForBooking(input: {
   if (useHostedCheckout) {
     if (!returnUri || !order.checkoutUrl) throw new Error("Hosted checkout is unavailable. Please try again.");
     const response = await WebBrowser.openAuthSessionAsync(order.checkoutUrl, returnUri);
-    if (response.type !== "success") throw new Error("Payment was not completed. You can retry while the hold timer is active.");
+    if (response.type !== "success") {
+      await api("/api/payments/cancel", { method: "POST", body: { bookingId: input.bookingId } });
+      throw new Error("Payment was cancelled. Your seat hold has been released.");
+    }
     const callback = new URL(response.url);
     if (callback.searchParams.get("success") !== "1") {
       throw new Error("Payment status is pending. Check My Bookings before retrying.");
@@ -65,7 +68,7 @@ export async function payForBooking(input: {
       amount: String(order.amount),
       currency: order.currency,
       name: "Rajveer Travels",
-      description: `Bus booking ${input.bookingId}`,
+      description: "Rajveer Travels ticket booking",
       prefill: {
         ...(input.customer?.name ? { name: input.customer.name } : {}),
         ...(input.customer?.email ? { email: input.customer.email } : {}),
@@ -74,6 +77,9 @@ export async function payForBooking(input: {
       theme: { color: "#C84310" },
     });
   } catch (error) {
+    await api("/api/payments/cancel", { method: "POST", body: { bookingId: input.bookingId } }).catch((cancelError: unknown) => {
+      console.error("Could not release seat hold after payment failure", cancelError);
+    });
     throw checkoutError(error);
   }
 

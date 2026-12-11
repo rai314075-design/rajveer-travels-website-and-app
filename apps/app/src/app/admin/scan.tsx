@@ -34,7 +34,7 @@ export default function AdminScanScreen() {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState('');
   const scanLock = useRef(false);
-  const canScan = user?.role === 'ADMIN' || user?.role === 'CONDUCTOR';
+  const canScan = user?.role === 'ADMIN';
   const tripsQuery = useQuery({
     queryKey: ['admin-trips'],
     queryFn: () => api<Trip[]>('/api/admin/trips'),
@@ -82,7 +82,7 @@ export default function AdminScanScreen() {
 
   if (!ready || tripsQuery.isLoading) return <Screen><Spinner /></Screen>;
   if (!canScan) {
-    return <Screen><Heading>Boarding access required</Heading><Notice tone="error">Ticket scanning is available to administrators and conductors only.</Notice></Screen>;
+    return <Screen><Heading>Admin access required</Heading><Notice tone="error">Use the conductor dashboard to scan and board tickets.</Notice></Screen>;
   }
 
   return (

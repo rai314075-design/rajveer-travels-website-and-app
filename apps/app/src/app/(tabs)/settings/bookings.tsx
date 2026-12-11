@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Alert, Linking, Pressable, Text, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,7 +9,8 @@ import { useAuth } from '@/lib/auth';
 import { formatDateTime, formatINR, seatNumbers } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
-import { BookingListSchema, type Booking } from '@rajveer/shared';
+import { BookingListSchema, BookingPaymentStateSchema, type Booking } from '@rajveer/shared';
+import { payForBooking } from '@/lib/payments';
 
 export default function Bookings() {
   const t = useT();
@@ -27,6 +28,18 @@ export default function Bookings() {
   const [upiId, setUpiId] = useState('');
   const [cancelSeats, setCancelSeats] = useState<string[]>([]);
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const initialUpdate = setTimeout(() => setNow(Date.now()), 0);
+    if (!query.data?.some((booking) => booking.status === 'PENDING' && booking.paymentStatus === 'UNPAID' && booking.holdExpiresAt)) {
+      return () => clearTimeout(initialUpdate);
+    }
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      clearTimeout(initialUpdate);
+      clearInterval(timer);
+    };
+  }, [query.data]);
 
   const cancel = useMutation({
     mutationFn: (vars: { id: string; upiId: string; seatNumbers: string[] }) =>
@@ -47,6 +60,21 @@ export default function Bookings() {
       setMessage(null);
       void queryClient.invalidateQueries({ queryKey: ['bookings'] });
     },
+    onError: async (e: Error) => {
+      setMessage({ tone: 'error', text: e.message });
+      await queryClient.invalidateQueries({ queryKey: ['bookings'] });
+    },
+  });
+  const pay = useMutation({
+    mutationFn: async (bookingId: string) => {
+      await payForBooking({ bookingId, idempotencyKey: `history-pay-${bookingId}`, customer: user ?? undefined });
+      return api(`/api/bookings/${encodeURIComponent(bookingId)}`, { schema: BookingPaymentStateSchema });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      await queryClient.invalidateQueries({ queryKey: ['tickets'] });
+      setMessage({ tone: 'success', text: 'Payment confirmed. Your ticket is ready.' });
+    },
     onError: (e: Error) => setMessage({ tone: 'error', text: e.message }),
   });
 
@@ -60,7 +88,7 @@ export default function Bookings() {
 
   const bookings = query.data ?? [];
   const visibleBookings = bookings.filter((booking) => {
-    const upcoming = ['PENDING', 'CONFIRMED'].includes(booking.status) && new Date(booking.trip.departureTime).getTime() >= query.dataUpdatedAt;
+    const upcoming = ['PENDING', 'CONFIRMED'].includes(booking.status) && new Date(booking.trip.departureTime).getTime() >= now;
     return showingHistory ? !upcoming : upcoming;
   });
 
@@ -88,19 +116,24 @@ export default function Bookings() {
       ) : null}
 
       {visibleBookings.map((b) => {
-        const canCancel = b.status === 'CONFIRMED' && b.payment?.status === 'PAID';
-        const canDelete = ['CANCELLED', 'REFUNDED'].includes(b.status) || (b.status === 'PENDING' && b.payment?.status !== 'PAID');
-        const phone = b.trip.bus.ownerPhone;
+        const isPaid = b.paymentStatus === 'PAID' && b.payment?.status === 'PAID';
+        const canCancel = b.status === 'CONFIRMED' && isPaid;
+        const canDelete = ['CANCELLED', 'REFUNDED'].includes(b.status);
+        const holdSecondsRemaining = b.holdExpiresAt ? Math.max(0, Math.ceil((Date.parse(b.holdExpiresAt) - now) / 1000)) : 0;
+        const canPay = b.status === 'PENDING' && b.paymentStatus === 'UNPAID' && holdSecondsRemaining > 0;
+        const phone = isPaid ? b.trip.bus.ownerPhone : null;
         return (
           <Card key={b.id} style={{ gap: 6 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
               <Text style={{ flex: 1, fontWeight: '700', fontSize: 16, color: colors.gray950 }}>
                 {b.trip.route.source} <Text style={{ color: colors.gray400, fontWeight: '400' }}>â†’</Text> {b.trip.route.destination}
               </Text>
-              <Badge label={b.status} tone={b.status === 'CONFIRMED' ? 'green' : b.status === 'REFUNDED' ? 'blue' : 'gray'} />
+              <Badge label={b.status === 'PENDING' && b.paymentStatus === 'UNPAID' ? 'Payment pending' : b.status} tone={b.status === 'CONFIRMED' && isPaid ? 'green' : b.status === 'REFUNDED' ? 'blue' : 'gray'} />
             </View>
             <Text style={{ color: colors.gray500 }}>{b.trip.bus.busNumber} Â· {formatDateTime(b.trip.departureTime)}</Text>
             <Text style={{ color: colors.gray500 }}>{t('seatsLabel')}: {seatNumbers(b.passengerInfo)} Â· {formatINR(b.totalAmount)}</Text>
+            {b.status === 'PENDING' && b.paymentStatus === 'UNPAID' ? <Text style={{ color: colors.amber900, fontWeight: '600' }}>{holdSecondsRemaining > 0 ? `Complete payment to confirm your ticket. Hold expires in ${Math.floor(holdSecondsRemaining / 60)}:${String(holdSecondsRemaining % 60).padStart(2, '0')}.` : 'Seat hold expired. No ticket was issued.'}</Text> : null}
+            {isPaid && b.bookingCode ? <Text style={{ color: colors.green700, fontWeight: '700' }}>Booking ID: {b.bookingCode}</Text> : null}
             <Pressable disabled={!phone} onPress={() => phone && void Linking.openURL(`tel:${phone}`)}>
               <Text style={{ color: colors.gray600 }}>
                 {t('busOwner')}: <Text style={{ color: phone ? colors.brand700 : colors.gray500, fontWeight: '600' }}>{phone ?? t('phoneNA')}</Text>
@@ -109,6 +142,8 @@ export default function Bookings() {
 
             <View style={{ gap: 8, marginTop: 8 }}>
               {canCancel ? <Button small variant="amber" title={t('requestCancel')} onPress={() => { setCancelId(b.id); setCancelSeats((b.passengerInfo as { seatNumbers?: string[] }).seatNumbers ?? []); setMessage(null); }} /> : null}
+              {canPay ? <Button small title={pay.isPending ? 'Opening secure checkout…' : 'Pay now'} loading={pay.isPending} onPress={() => pay.mutate(b.id)} /> : null}
+              {['CONFIRMED', 'BOARDED', 'COMPLETED'].includes(b.status) && isPaid ? <Button small variant="outline" title="View ticket" onPress={() => router.push(`/ticket/${b.id}`)} /> : null}
               {canDelete ? <Button small variant="danger" title={b.status === 'PENDING' ? t('cancelDelete') : t('deleteHistory')} disabled={remove.isPending} onPress={() => confirmDelete(b)} /> : null}
               <Button small variant="outline" title={t('reportIssue')} onPress={() => router.push({ pathname: '/support', params: { bookingId: b.id } })} />
             </View>

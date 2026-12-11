@@ -16,6 +16,7 @@ import { colors, radius } from '@/lib/theme';
 import {
   CreateBookingResponseSchema,
   CreateBookingSchema,
+  BookingPaymentStateSchema,
   BookingJourneyDetailsResponseSchema,
   TripPublicInfoSchema,
   type CreateBookingResponse,
@@ -36,6 +37,7 @@ export default function TripScreen() {
   const { user, canBook } = useAuth();
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
+  const [now, setNow] = useState(0);
 
   const trip = useQuery({ queryKey: ['trip', id], queryFn: () => api<TripDetail>(`/api/trips/${id}`) });
   const publicInfo = useQuery({
@@ -46,11 +48,39 @@ export default function TripScreen() {
     retry: false,
   });
   const [result, setResult] = useState<CreateBookingResponse | null>(null);
+  useEffect(() => {
+    const initialUpdate = setTimeout(() => setNow(Date.now()), 0);
+    if (!result?.bookingId) return () => clearTimeout(initialUpdate);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => {
+      clearTimeout(initialUpdate);
+      clearInterval(timer);
+    };
+  }, [result?.bookingId]);
   const [paymentComplete, setPaymentComplete] = useState(false);
+  const [heldPricing, setHeldPricing] = useState<{ seatNumber: string; seatType: string; baseFare: number; addOn: number; total: number }[]>([]);
+  const bookingStatus = useQuery({
+    queryKey: ['booking-payment-state', result?.bookingId],
+    queryFn: () => api(`/api/bookings/${encodeURIComponent(result!.bookingId)}`, { schema: BookingPaymentStateSchema }),
+    enabled: Boolean(result?.bookingId),
+    refetchInterval: (query) => query.state.data && query.state.data.status !== 'PENDING' ? false : 1500,
+    retry: 3,
+  });
+  const isConfirmed = Boolean(
+    bookingStatus.data?.paymentStatus === 'PAID' &&
+    ['CONFIRMED', 'BOARDED', 'COMPLETED'].includes(bookingStatus.data.status)
+  );
+  const paymentFailed = ['FAILED', 'EXPIRED'].includes(bookingStatus.data?.status ?? '');
+  const canPay = Boolean(
+    bookingStatus.data?.status === 'PENDING' &&
+    bookingStatus.data.paymentStatus === 'UNPAID' &&
+    bookingStatus.data.holdExpiresAt &&
+    Date.parse(bookingStatus.data.holdExpiresAt) > now
+  );
   const journeyDetails = useQuery({
     queryKey: ['booking-journey-details', result?.bookingId],
     queryFn: () => api(`/api/bookings/journey-details?bookingId=${encodeURIComponent(result!.bookingId)}`, { schema: BookingJourneyDetailsResponseSchema }),
-    enabled: paymentComplete && Boolean(result?.bookingId),
+    enabled: isConfirmed && Boolean(result?.bookingId),
     retry: false,
   });
   const seatQuery = useQuery({
@@ -102,6 +132,7 @@ export default function TripScreen() {
     },
     onSuccess: (data) => {
       setResult(data);
+      setHeldPricing(selectedPricing);
       dispatch(clearSeatCart());
       void queryClient.invalidateQueries({ queryKey: ['bookings'] });
       void queryClient.invalidateQueries({ queryKey: ['seats', id] });
@@ -149,19 +180,37 @@ export default function TripScreen() {
   }
 
   const data = trip.data;
-  const fare = Number(data.fare);
+  const fare = Number(data.baseFare ?? data.fare);
   const names = selected.map((sid) => seats.find((x) => x.seatTemplateId === sid)?.seatNumber).filter(Boolean) as string[];
+  const selectedPricing = selected.flatMap((id) => {
+    const seat = seats.find((item) => item.seatTemplateId === id);
+    return seat ? [{
+      seatNumber: seat.seatNumber,
+      seatType: seat.type === 'SLEEPER' ? 'Sleeper' : 'Seater',
+      baseFare: seat.baseFare ?? fare,
+      addOn: seat.addOn ?? 0,
+      total: seat.amount ?? fare + (seat.addOn ?? 0),
+    }] : [];
+  });
+  const selectedTotal = selectedPricing.reduce((sum, item) => sum + item.total, 0);
 
   const footer =
     selected.length > 0 && !result ? (
       <View style={{ backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.gray200, padding: 16, paddingBottom: 16 + insets.bottom, gap: 10 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.gray500, fontSize: 13 }}>{names.join(', ')} · {formatINR(fare)} × {selected.length}</Text>
+            <Text style={{ color: colors.gray500, fontSize: 13 }}>{names.join(', ')}</Text>
             {seatLock.secondsRemaining > 0 ? <Text style={{ color: colors.brand700, fontSize: 13 }}>Seat hold: {seatLock.formatCountdown}</Text> : null}
             <Text style={{ color: colors.gray950, fontSize: 13 }}>{t('total')}</Text>
           </View>
-          <Text style={{ fontSize: 26, fontWeight: '800', color: colors.brand700 }}>{formatINR(fare * selected.length)}</Text>
+          <Text style={{ fontSize: 26, fontWeight: '800', color: colors.brand700 }}>{formatINR(selectedTotal)}</Text>
+        </View>
+        <View style={{ gap: 4 }}>
+          {selectedPricing.map((line) => (
+            <Text key={line.seatNumber} style={{ color: colors.gray600, fontSize: 12 }}>
+              {line.seatNumber} · {line.seatType}: {formatINR(line.baseFare)} base + {formatINR(line.addOn)} extra = {formatINR(line.total)}
+            </Text>
+          ))}
         </View>
         <Button title={book.isPending ? t('booking') : t('bookTicket')} loading={book.isPending} onPress={() => { setError(''); book.mutate(); }} />
       </View>
@@ -174,7 +223,7 @@ export default function TripScreen() {
         <Text style={{ color: colors.white, fontSize: 22, fontWeight: '700' }}>{data.bus.operator} · {data.bus.busNumber}</Text>
         <Text style={{ color: colors.gray300, fontSize: 17 }}>{data.route.source} <Text style={{ color: colors.orange300 }}>→</Text> {data.route.destination}</Text>
         <Text style={{ color: colors.gray300 }}>{formatDate(data.departureTime)} · {formatTime(data.departureTime)} – {formatTime(data.arrivalTime)}</Text>
-        <Text style={{ color: colors.gray300 }}>{formatINR(fare)} {t('perSeat')}{seats.length ? ` · ${remainingSeats} remaining` : ''}</Text>
+        <Text style={{ color: colors.gray300 }}>Starting from {formatINR(fare)} {t('perSeat')}{seats.length ? ` · ${remainingSeats} remaining` : ''}</Text>
         {data.bus.description ? (
           <Text style={{ color: colors.gray300, backgroundColor: colors.gray900, borderRadius: radius.sm, padding: 10, marginTop: 4 }}>{data.bus.description}</Text>
         ) : null}
@@ -202,20 +251,23 @@ export default function TripScreen() {
         </Card>
       ) : result ? (
         <Card style={{ backgroundColor: colors.green50, borderColor: colors.green200, gap: 12 }}>
-          <Text style={{ color: colors.green700, fontWeight: '700', letterSpacing: 1.5, fontSize: 12, textTransform: 'uppercase' }}>{paymentComplete ? t('bookingConfirmed') : 'SEATS HELD'}</Text>
-          <Text style={{ color: colors.green900, fontSize: 22, fontWeight: '700' }}>{paymentComplete ? t('ticketBooked') : 'Complete payment to confirm your ticket'}</Text>
+          <Text style={{ color: colors.green700, fontWeight: '700', letterSpacing: 1.5, fontSize: 12, textTransform: 'uppercase' }}>{isConfirmed ? t('bookingConfirmed') : paymentFailed ? `PAYMENT ${bookingStatus.data?.status}` : 'SEATS HELD'}</Text>
+          <Text style={{ color: colors.green900, fontSize: 22, fontWeight: '700' }}>{isConfirmed ? t('ticketBooked') : paymentFailed ? 'Payment failed or expired. No ticket was issued.' : 'Complete payment to confirm your ticket'}</Text>
           <Text style={{ color: colors.green900 }}>{paymentComplete ? t('ownerCallSoon') : seatLock.secondsRemaining > 0 ? `Hold expires in ${seatLock.formatCountdown}.` : 'The seat hold has expired.'}</Text>
           <Card style={{ gap: 10 }}>
-            <Row label={t('bookingId')} value={result.bookingId} />
-            <Row label={t('seatsLabel')} value={result.seats.seatNumbers?.join(', ') ?? '-'} />
+            {isConfirmed && bookingStatus.data?.bookingCode ? <Row label={t('bookingId')} value={bookingStatus.data.bookingCode} /> : null}
+            <Row label={t('seatsLabel')} value={heldPricing.map((seat) => seat.seatNumber).join(', ') || '-'} />
             <Row label={t('totalFare')} value={formatINR(result.total)} />
+            {heldPricing.map((seat) => <Row key={seat.seatNumber} label={`${seat.seatNumber} · ${seat.seatType}`} value={`${formatINR(seat.baseFare)} + ${formatINR(seat.addOn)} = ${formatINR(seat.total)}`} />)}
           </Card>
-          {!paymentComplete && seatLock.secondsRemaining > 0 ? <Button title={pay.isPending ? 'Opening secure checkout…' : 'Pay securely with Razorpay'} loading={pay.isPending} onPress={() => { setError(''); pay.mutate(); }} /> : null}
-          {paymentComplete && result.ownerPhone ? <Button title={t('callOwner')} onPress={() => void Linking.openURL(`tel:${result.ownerPhone}`)} /> : null}
-          {paymentComplete && journeyDetails.isLoading ? <Text style={{ color: colors.gray500 }}>Loading operator contacts and trip updates…</Text> : null}
-          {paymentComplete && journeyDetails.isError ? <Notice tone="warn">Operator details could not be loaded. You can try again from My Tickets.</Notice> : null}
-          {paymentComplete && journeyDetails.data?.items[0] ? <BookingJourneyInfo details={journeyDetails.data.items[0]} /> : null}
+          {paymentComplete && !isConfirmed ? <Notice tone="info">Payment received. Waiting for server confirmation…</Notice> : null}
+          {bookingStatus.isError ? <Notice tone="warn">Payment verification is still processing. We are checking the booking status.</Notice> : null}
+          {canPay ? <Button title={pay.isPending ? 'Opening secure checkout…' : 'Pay securely with Razorpay'} loading={pay.isPending} onPress={() => { setError(''); pay.mutate(); }} /> : null}
+          {isConfirmed && journeyDetails.isLoading ? <Text style={{ color: colors.gray500 }}>Loading operator contacts and trip updates…</Text> : null}
+          {isConfirmed && journeyDetails.isError ? <Notice tone="warn">Operator details could not be loaded. You can try again from My Tickets.</Notice> : null}
+          {isConfirmed && journeyDetails.data?.items[0] ? <BookingJourneyInfo details={journeyDetails.data.items[0]} /> : null}
           {error ? <Notice tone="error">{error}</Notice> : null}
+          {isConfirmed ? <Button title="View confirmed ticket and QR" onPress={() => router.replace(`/ticket/${encodeURIComponent(result.bookingId)}`)} /> : null}
           <Button title={t('viewBookings')} variant="outline" onPress={() => router.replace('/settings/bookings?view=tickets')} />
         </Card>
       ) : (

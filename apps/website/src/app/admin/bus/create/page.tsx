@@ -16,7 +16,7 @@ type Seat = {
   deck: Deck;
   type: SeatType;
   orientation: Orientation;
-  price: number;
+  addOn: number;
   genderRestriction: Gender;
   status: "AVAILABLE" | "LOCKED" | "BOOKED";
 };
@@ -29,7 +29,7 @@ const emptySeat = (row: number, col: number, deck: Deck): Seat => ({
   deck,
   type: "SEATER",
   orientation: "VERTICAL",
-  price: 0,
+  addOn: 0,
   genderRestriction: "ANY",
   status: "AVAILABLE",
 });
@@ -77,9 +77,9 @@ export default function CreateBusLayoutPage() {
     const exampleSeats: Seat[] = [];
     for (let row = 0; row < 6; row += 1) {
       exampleSeats.push(
-        { ...emptySeat(row, 0, "LOWER"), seatNo: `${row + 1}A`, type: "SLEEPER", price: 1400 },
-        { ...emptySeat(row, 1, "LOWER"), seatNo: `${row + 1}B`, type: "SLEEPER", price: 1400 },
-        { ...emptySeat(row, 3, "UPPER"), seatNo: `${row + 1}U`, type: "SLEEPER", price: 1400 }
+        { ...emptySeat(row, 0, "LOWER"), seatNo: `${row + 1}A`, type: "SLEEPER", addOn: 200 },
+        { ...emptySeat(row, 1, "LOWER"), seatNo: `${row + 1}B`, type: "SLEEPER", addOn: 200 },
+        { ...emptySeat(row, 3, "UPPER"), seatNo: `${row + 1}U`, type: "SLEEPER", addOn: 200 }
       );
     }
     setBus({ busNumber: "EXAMPLE-2P1", operator: "Rajveer Travels", description: "Example 2+1 AC sleeper layout" });
@@ -232,7 +232,7 @@ export default function CreateBusLayoutPage() {
             <label className="block text-sm font-medium">Seat number<input value={selectedSeat.seatNo} onChange={(e) => updateSelected("seatNo", e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
             <label className="block text-sm font-medium">Type<select value={selectedSeat.type} onChange={(e) => updateSelected("type", e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2"><option value="SEATER">Seater</option><option value="SLEEPER">Sleeper</option></select></label>
             <label className="block text-sm font-medium">Orientation<select value={selectedSeat.orientation} onChange={(e) => updateSelected("orientation", e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2"><option value="VERTICAL">Vertical</option><option value="HORIZONTAL">Horizontal</option></select></label>
-            <label className="block text-sm font-medium">Price<input type="number" min={0} value={selectedSeat.price} onChange={(e) => updateSelected("price", Number(e.target.value))} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
+            <label className="block text-sm font-medium">Extra charge for sleeper/seater (₹)<input type="number" min={0} value={selectedSeat.addOn} onChange={(e) => updateSelected("addOn", Number(e.target.value))} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
             <label className="block text-sm font-medium">Gender restriction<select value={selectedSeat.genderRestriction} onChange={(e) => updateSelected("genderRestriction", e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2"><option value="ANY">Anyone</option><option value="FEMALE">Women only</option><option value="MALE">Men only</option></select></label>
             <button type="button" onClick={removeSelected} className="w-full rounded-lg border border-red-200 px-4 py-2 font-semibold text-red-600 hover:bg-red-50">Mark as empty aisle</button>
           </div> : <p className="mt-4 text-sm text-gray-500">Click an empty grid cell to add a seat, or click an existing seat to edit it.</p>}

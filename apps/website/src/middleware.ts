@@ -74,6 +74,13 @@ export function applyCorsHeaders(request: NextRequest, headers: HeadersInit = {}
  * Applied automatically to all routes via Next.js middleware
  */
 export async function middleware(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/conductor/") && request.nextUrl.pathname !== "/conductor/login") {
+    if (!request.cookies.get("session_token")?.value) {
+      const loginUrl = new URL("/conductor/login", request.url);
+      loginUrl.searchParams.set("returnTo", request.nextUrl.pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+  }
   // Handle OPTIONS preflight requests
   if (request.method === "OPTIONS") {
     return new NextResponse(null, {
@@ -98,5 +105,6 @@ export const config = {
   matcher: [
     "/api/:path*",
     "/admin/:path*",
+    "/conductor/:path*",
   ],
 };

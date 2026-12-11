@@ -28,9 +28,9 @@ The website and app use the same APIs and PostgreSQL records. The website opens 
 ```mermaid
 stateDiagram-v2
   [*] --> AVAILABLE
-  AVAILABLE --> LOCKED: atomic seat hold (2 min)
+  AVAILABLE --> LOCKED: atomic seat hold (10 min)
   LOCKED --> PAYMENT_PENDING: booking/order started
-  PAYMENT_PENDING --> LOCKED: payment failed while hold is live (retry allowed)
+  PAYMENT_PENDING --> AVAILABLE: payment failed or customer cancelled
   LOCKED --> AVAILABLE: user releases or expiry worker runs
   PAYMENT_PENDING --> AVAILABLE: expiry worker runs
   PAYMENT_PENDING --> BOOKED: verified captured payment + ACID transaction
@@ -49,7 +49,7 @@ sequenceDiagram
   participant Hook as Razorpay webhook
   User->>Client: Select seats
   Client->>API: POST /api/seats/lock
-  API->>DB: Claim seat reservations with 2-minute expiry
+  API->>DB: Claim seat reservations with 10-minute expiry
   API-->>Client: Hold expiry timestamp
   Client->>API: POST /api/bookings + idempotency key
   API->>DB: Create pending booking, bind held seats
@@ -81,11 +81,11 @@ sequenceDiagram
 
 `RefundRequest` retains the requested seat subset for partial cancellation. Database constraints include unique trip/seat reservation, booking idempotency key, Razorpay order/payment/refund IDs, one payment and ticket per booking, PNR, and webhook event ID.
 
-Holds are PostgreSQL `SeatReservation` rows. Expiry is enforced on reads and by `/api/cron/expire-seat-holds`; the minute cron is the recovery sweep, while `lockedUntil` remains the correctness boundary. Redis locks reduce contention but are not the authoritative seat state. MongoDB TTL cannot safely own these holds because Mongo is not the booking database.
+Holds are PostgreSQL `SeatReservation` rows. Expiry is enforced when a user reads their booking and by `/api/cron/expire-seat-holds`; the minute cron is the recovery sweep, while `lockedUntil` remains the correctness boundary. Payment failure or checkout cancellation marks the attempt failed and releases its reservations. Redis locks reduce contention but are not the authoritative seat state. MongoDB TTL cannot safely own these holds because Mongo is not the booking database.
 
 ## Payment confirmation transaction
 
-`confirmRazorpayPayment` checks the recorded order, exact server-calculated amount, pending booking, every seat's owner/booking/expiry, then in one serializable Prisma transaction marks seats and reservations BOOKED, stores the payment reference/status, confirms the booking, writes the permanent ticket/PNR/QR payload, and appends an audit record. A unique booking/payment/ticket/webhook key plus the paid-state check makes duplicate callback and webhook delivery idempotent. Side effects (notifications, cache invalidation, sockets) happen after commit and are best-effort; the reconciliation cron repairs delayed/missed gateway events.
+`confirmRazorpayPayment` checks the recorded order, exact server-calculated amount, pending booking, every seat's owner/booking/expiry, then in one serializable Prisma transaction marks seats and reservations BOOKED, stores the payment reference/status, confirms the booking, generates its public booking code, writes the permanent ticket/PNR/QR payload, and appends an audit record. A unique booking/payment/ticket/webhook key plus the paid-state check makes duplicate callback and webhook delivery idempotent. Admin/conductor/ticket reads require both booking and gateway payment state to be PAID. Side effects (notifications, cache invalidation, sockets) happen after commit and are best-effort; the reconciliation cron repairs delayed/missed gateway events.
 
 Razorpay checkout signatures are verified server-side, then the payment is fetched from Razorpay and checked for order, captured status, amount, and currency. Webhooks use the raw request body and `RAZORPAY_WEBHOOK_SECRET`; event IDs are persisted before processing. `payment.captured`, `order.paid`, `payment.failed`, and `refund.processed` are handled. If the provider reports a captured payment after the seat hold has expired, reconciliation initiates an idempotent refund rather than selling an unavailable seat.
 
@@ -100,6 +100,7 @@ Razorpay checkout signatures are verified server-side, then the payment is fetch
 | `GET /payment/checkout?token=...` | Hosted checkout page used by web and app |
 | `POST /api/payment/checkout` | Verify checkout signature/provider state and settle |
 | `POST /api/payments/verify` (`/api/payment/verify` compatibility path) | Authenticated server verification fallback |
+| `POST /api/payments/cancel` | Authenticated cancellation of a pending checkout and release of its hold |
 | `POST /api/payments/webhook` (`/api/payment/webhook` compatibility path) | Signed Razorpay webhook receiver |
 | `POST /api/bookings/:id/cancel` | Request full or selected-seat cancellation |
 | `GET /api/cron/expire-seat-holds` | Expire stale reservations (Bearer `CRON_SECRET`) |
@@ -110,7 +111,8 @@ Critical APIs use distributed Upstash sliding-window limits, and return a `Retry
 
 ## Runtime and deployment
 
-- Apply the new Prisma migration during deployment after reviewing it against the target database; it has not been applied here.
+- Apply the ordered verified-payment schema and backfill migrations during deployment after reviewing them against the target database; they have not been applied here.
+- For local development run `pnpm --dir apps/website exec prisma migrate dev` and `pnpm --dir apps/website exec prisma generate`; use `prisma migrate deploy` in production.
 - Run the website and the separate `apps/realtime` Socket.IO service. The realtime service needs `REDIS_URL`; the website needs `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and `NEXT_PUBLIC_REALTIME_URL`; Expo needs `EXPO_PUBLIC_REALTIME_URL`.
 - Set `WEBSITE_ORIGIN` on realtime to the comma-separated trusted browser origins. Native clients may connect without a browser Origin header.
 - Configure Razorpay webhook URL `/api/payments/webhook`, the same webhook secret in `RAZORPAY_WEBHOOK_SECRET`, and subscribe to the event names above.

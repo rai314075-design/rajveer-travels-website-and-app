@@ -27,8 +27,15 @@ export async function GET(req: NextRequest) {
       data: { status: "AVAILABLE", bookingId: null, lockedAt: null, lockedUntil: null, lockedByUserId: null },
     });
     if (bookingIds.length) {
-      await tx.booking.updateMany({ where: { id: { in: bookingIds }, status: "PENDING" }, data: { status: "EXPIRED" } });
-      await tx.payment.updateMany({ where: { bookingId: { in: bookingIds }, status: "CREATED" }, data: { status: "FAILED", failureCode: "SEAT_HOLD_EXPIRED", failureDescription: "The two-minute seat hold expired." } });
+      await tx.booking.updateMany({
+        where: { id: { in: bookingIds }, status: "PENDING", paymentStatus: "UNPAID" },
+        data: { status: "EXPIRED", holdExpiresAt: null },
+      });
+      await tx.seat.updateMany({
+        where: { bookingId: { in: bookingIds }, status: "BOOKED" },
+        data: { status: "AVAILABLE", bookingId: null },
+      });
+      await tx.payment.updateMany({ where: { bookingId: { in: bookingIds }, status: "CREATED" }, data: { status: "FAILED", failureCode: "SEAT_HOLD_EXPIRED", failureDescription: "The ten-minute seat hold expired." } });
       await tx.bookingAuditLog.createMany({ data: bookingIds.map((bookingId) => ({ bookingId, action: "SEAT_HOLD_EXPIRED", metadata: { expiredAt: now.toISOString() } })) });
     }
     return result.count;

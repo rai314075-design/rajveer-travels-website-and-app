@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
 import { useEffect } from 'react';
 import { ActivityIndicator, AppState, View } from 'react-native';
 import * as Linking from 'expo-linking';
@@ -61,7 +61,7 @@ function AuthDeepLinkDiagnostics() {
 }
 
 function RootStack() {
-  const { ready } = useAuth();
+  const { ready, user } = useAuth();
   const t = useT();
   if (!ready) {
     return (
@@ -70,6 +70,7 @@ function RootStack() {
       </View>
     );
   }
+  if (user?.role === 'CONDUCTOR') return <Redirect href="/conductor" />;
 
   return (
     <Stack
@@ -95,6 +96,7 @@ function RootStack() {
       <Stack.Screen name="auth/callback" options={{ title: t('login') }} />
       <Stack.Screen name="auth/logout" options={{ headerShown: false }} />
       <Stack.Screen name="notifications" options={{ title: t('notifications') }} />
+      <Stack.Screen name="conductor" options={{ headerShown: false }} />
     </Stack>
   );
 }

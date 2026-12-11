@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@/lib/theme';
+import { formatINR } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { Deck, SeatState } from '@/lib/types';
 
@@ -120,6 +121,7 @@ export function SeatMap({
                 >
                   <Text style={{ fontSize: 12, fontWeight: '700', color: c.fg }}>{seat.seatNumber}</Text>
                   {seat.type === 'SLEEPER' && <Ionicons name="bed-outline" size={12} color={c.fg} />}
+                  {seat.amount !== undefined ? <Text style={{ fontSize: 9, fontWeight: '600', color: c.fg }}>{formatINR(seat.amount)}</Text> : null}
                   {v === 'locked' && <Ionicons name="lock-closed" size={11} color={c.fg} style={{ position: 'absolute', top: 2, right: 2 }} />}
                 </Pressable>
               );

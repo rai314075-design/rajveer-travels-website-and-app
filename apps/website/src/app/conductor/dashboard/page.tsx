@@ -1,0 +1,15 @@
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { getCustomSession } from "@/lib/session";
+import ConductorDashboard from "./ConductorDashboard";
+
+export default async function ConductorDashboardPage() {
+  const session = await getCustomSession();
+  if (!session) redirect("/conductor/login");
+  const user = await prisma.user.findUnique({
+    where: { id: session.id },
+    select: { role: true, isActive: true },
+  });
+  if (!user?.isActive || (user.role !== "CONDUCTOR" && user.role !== "ADMIN")) redirect("/conductor/login");
+  return <ConductorDashboard />;
+}

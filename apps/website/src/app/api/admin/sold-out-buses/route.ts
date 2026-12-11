@@ -25,7 +25,7 @@ export async function GET() {
           route: { select: { source: true, destination: true, pickupPoint: true, dropPoint: true } },
           seats: { where: { status: "BOOKED" }, select: { id: true } },
           bookings: {
-            where: { status: { in: ["CONFIRMED", "PENDING"] } },
+            where: { status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] }, paymentStatus: "PAID", payment: { is: { status: "PAID" } } },
             select: { totalAmount: true },
           },
         },

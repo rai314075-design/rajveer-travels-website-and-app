@@ -10,10 +10,10 @@ async function ensureAdmin() {
 
   const user = await prisma.user.findUnique({
     where: { id: sessionUser.id },
-    select: { role: true, isSuperAdmin: true },
+    select: { role: true, isSuperAdmin: true, isActive: true },
   });
 
-  if (user?.role !== "ADMIN" && user?.role !== "CONDUCTOR") redirect("/");
+  if (user?.role !== "ADMIN" || !user.isActive) redirect("/");
   return user;
 }
 
@@ -34,6 +34,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <a href="/admin/bus/create" className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700">Create Bus Layout</a>
           <a href="/admin/routes" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Routes</a>
           <a href="/admin/trips" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Trips & Dates</a>
+          <a href="/admin/conductors" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Conductors</a>
           <a href="/admin/bookings" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">All Bookings</a>
           <a href="/admin/scan" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Scan / Board</a>
           <a href="/admin/sold-out-buses" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Sold-Out Bus Listings</a>

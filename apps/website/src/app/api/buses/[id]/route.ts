@@ -84,8 +84,8 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       trips: {
         where: { isActive: true },
         include: {
-          _count: { select: { bookings: { where: { status: "CONFIRMED" } } } },
-          bookings: { where: { status: "CONFIRMED" }, select: { id: true } },
+          _count: { select: { bookings: { where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } } } } },
+          bookings: { where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } }, select: { id: true } },
         },
       },
     },

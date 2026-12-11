@@ -119,6 +119,9 @@ export const SeatInfoSchema = z.object({
   status: z.enum(["AVAILABLE", "LOCKED", "PAYMENT_PENDING", "BOOKED"]),
   deck: z.enum(["LOWER", "UPPER"]).optional(),
   type: z.enum(["SEAT", "SLEEPER"]).optional(),
+  baseFare: z.number().nonnegative().optional(),
+  addOn: z.number().nonnegative().optional(),
+  amount: z.number().nonnegative().optional(),
   rowSpan: z.number().int().positive().optional(),
   colSpan: z.number().int().positive().optional(),
   xPosition: z.number().int().optional(),
@@ -165,22 +168,34 @@ export const CreateBookingSchema = CreateBookingRequestSchema;
 
 export const CreateBookingResponseSchema = z.object({
   bookingId: z.string(),
-  ticketCode: z.string(),
-  qrToken: z.string().optional(),
-  status: z.enum(["PENDING", "CONFIRMED", "BOARDED", "COMPLETED", "CANCELLED", "REFUNDED", "EXPIRED"]),
+  status: z.literal("PENDING"),
+  holdExpiresAt: z.string().datetime(),
   total: z.number().nonnegative(),
-  seats: BookingPassengerInfoSchema,
-  ownerName: z.string(),
-  ownerPhone: z.string().nullable(),
-  message: z.string(),
+  paymentOrder: z.object({
+    orderId: z.string().min(1),
+    amount: z.number().int().positive(),
+    currency: z.string(),
+    keyId: z.string().min(1),
+  }),
 });
 
 export type CreateBookingResponse = z.infer<typeof CreateBookingResponseSchema>;
 
+export const BookingPaymentStateSchema = z.object({
+  status: z.enum(["PENDING", "CONFIRMED", "FAILED", "BOARDED", "COMPLETED", "CANCELLED", "REFUNDED", "EXPIRED"]),
+  paymentStatus: z.enum(["UNPAID", "PAID", "FAILED", "REFUNDED"]),
+  bookingCode: z.string().optional(),
+  holdExpiresAt: z.string().nullable(),
+});
+export type BookingPaymentState = z.infer<typeof BookingPaymentStateSchema>;
+
 export const BookingDetailSchema = z.object({
   id: z.string(),
   ticketCode: z.string().optional(),
-  status: z.enum(["PENDING", "CONFIRMED", "BOARDED", "COMPLETED", "CANCELLED", "REFUNDED", "EXPIRED"]),
+  bookingCode: z.string().optional(),
+  status: z.enum(["PENDING", "CONFIRMED", "FAILED", "BOARDED", "COMPLETED", "CANCELLED", "REFUNDED", "EXPIRED"]),
+  paymentStatus: z.enum(["UNPAID", "PAID", "FAILED", "REFUNDED"]).optional(),
+  holdExpiresAt: z.string().nullable().optional(),
   totalAmount: z.union([z.string(), z.number()]),
   createdAt: z.string(),
   passengerInfo: BookingPassengerInfoSchema,
@@ -393,6 +408,7 @@ export const TripSearchResultSchema = z.object({
   arrivalTime: z.string(),
   travelDate: z.string(),
   fare: z.number().nonnegative(),
+  baseFare: z.number().nonnegative().optional(),
   totalSeats: z.number().int().positive(),
   availableSeats: z.number().int().nonnegative(),
   remainingSeats: z.number().int().nonnegative(),

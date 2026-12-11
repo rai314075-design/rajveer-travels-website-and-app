@@ -10,6 +10,7 @@ export async function getBookingJourneyDetails(userId: string, bookingId?: strin
     select: {
       id: true,
       status: true,
+      paymentStatus: true,
       passengerInfo: true,
       payment: { select: { status: true } },
       seats: { select: { seatNumber: true } },
@@ -73,7 +74,7 @@ export async function getBookingJourneyDetails(userId: string, bookingId?: strin
             : [];
         })();
     const contactsVisible =
-      booking.payment?.status === "PAID" && activeBookingStatuses.has(booking.status);
+      booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && activeBookingStatuses.has(booking.status);
     const passengerStatus =
       ["CANCELLED", "REFUNDED", "EXPIRED"].includes(booking.status)
         ? "CANCELLED"
@@ -81,7 +82,7 @@ export async function getBookingJourneyDetails(userId: string, bookingId?: strin
           ? "COMPLETED"
           : booking.status === "BOARDED"
             ? inJourneyStatuses.has(journeyStatus) ? "IN_JOURNEY" : "BOARDED"
-            : booking.status === "CONFIRMED" && booking.payment?.status === "PAID"
+            : booking.status === "CONFIRMED" && booking.paymentStatus === "PAID" && booking.payment?.status === "PAID"
               ? "BOOKED"
               : "PENDING";
 

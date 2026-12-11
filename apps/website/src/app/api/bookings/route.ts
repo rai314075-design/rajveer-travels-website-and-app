@@ -1,11 +1,14 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getCustomSession } from "@/lib/session";
 import { BookingListSchema, CreateBookingResponseSchema, CreateBookingSchema, toJsonRow } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
 import { getRedis, getSeatLocks, invalidateSeatCache } from "@/lib/redis";
-import { bookingCreateLimiter, RateLimiter } from "@/lib/rate-limiter";
-import { nanoid } from "nanoid";
+import { bookingCreateLimiter, paymentLimiter, paymentUserHourlyLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { BookingStatus } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { createBookingPaymentOrder, BookingPaymentOrderError } from "@/lib/createBookingPaymentOrder";
+import { getRequestOrigin } from "@/lib/requestOrigin";
+import { expireBookingHold } from "@/lib/bookingPayment";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +36,12 @@ export async function GET(req: Request) {
       : null;
 
     const client = prisma;
-
+    const expiredBookings = await client.booking.findMany({
+      where: { userId: sessionUser.id, status: "PENDING", paymentStatus: "UNPAID", holdExpiresAt: { lte: new Date() } },
+      select: { id: true },
+      take: 100,
+    });
+    await Promise.all(expiredBookings.map((booking) => expireBookingHold(booking.id)));
     const rows = await client.booking.findMany({
       where: {
         userId: sessionUser.id,
@@ -43,6 +51,9 @@ export async function GET(req: Request) {
       select: {
         id: true,
         status: true,
+        paymentStatus: true,
+        bookingCode: true,
+        holdExpiresAt: true,
         payment: { select: { status: true } },
         totalAmount: true,
         createdAt: true,
@@ -57,7 +68,12 @@ export async function GET(req: Request) {
         },
       },
     });
-    const jsonRows = toJsonRow(rows);
+    const jsonRows = toJsonRow(rows).map((booking) => {
+      const { bookingCode, ...safeBooking } = booking;
+      return booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "BOARDED", "COMPLETED"].includes(booking.status) && bookingCode
+        ? { ...safeBooking, bookingCode }
+        : safeBooking;
+    });
     if (status === "ALL") {
       // Keep the generic wrapper so other consumers aren't surprised by shape changes;
       // the frontend layer unwraps the array itself.
@@ -75,7 +91,7 @@ export async function GET(req: Request) {
  * Rate-limited: 20 bookings per minute per IP/user
  * Uses global Prisma transaction pool
  */
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   // Apply rate limiting
   const rateResult = await bookingCreateLimiter.limit();
   if (!rateResult.success) {
@@ -97,22 +113,34 @@ export async function POST(req: Request) {
   }
 
   try {
+    const startPaymentOrder = async (bookingId: string) => {
+      const paymentLimit = await paymentLimiter.limit(bookingId);
+      if (!paymentLimit.success) throw new BookingRequestError("Too many payment attempts. Try again shortly.", 429);
+      const userLimit = await paymentUserHourlyLimiter.limit(sessionUser.id);
+      if (!userLimit.success) throw new BookingRequestError("Too many payment attempts. Try again later.", 429);
+      return createBookingPaymentOrder({
+        bookingId,
+        userId: sessionUser.id,
+        idempotencyKey,
+        origin: getRequestOrigin(req),
+      });
+    };
+
     const client = prisma;
     const prior = await client.booking.findFirst({
       where: { userId: sessionUser.id, idempotencyKey },
-      include: { trip: { include: { bus: true } } },
+      select: { id: true, status: true, holdExpiresAt: true, totalAmount: true },
     });
     if (prior) {
-      return NextResponse.json({
+      const paymentOrder = await startPaymentOrder(prior.id);
+      const response = CreateBookingResponseSchema.parse({
         bookingId: prior.id,
-        ticketCode: prior.ticketCode,
-        status: prior.status,
+        status: "PENDING",
+        holdExpiresAt: prior.holdExpiresAt?.toISOString(),
         total: Number(prior.totalAmount),
-        seats: prior.passengerInfo,
-        ownerName: prior.trip.bus.operator,
-        ownerPhone: prior.trip.bus.ownerPhone,
-        message: "Booking already created. Continue to payment.",
-      }, { status: 200, headers: { "Cache-Control": "no-store" } });
+        paymentOrder,
+      });
+      return NextResponse.json(response, { status: 200, headers: { "Cache-Control": "no-store" } });
     }
     const redisLocks = await getSeatLocks(parsed.data.tripId, parsed.data.seatTemplateIds);
     if (getRedis() && parsed.data.seatTemplateIds.some((seatTemplateId) => redisLocks.get(seatTemplateId)?.owner !== sessionUser.id)) {
@@ -126,8 +154,12 @@ export async function POST(req: Request) {
       });
       if (!trip) throw new BookingRequestError("Trip not found", 404);
 
-      const templateSeatNumbers = new Map((trip.vehicle?.seatTemplates || []).map((seat) => [seat.id, seat.seatNumber]));
-      const seatNumbers = parsed.data.seatTemplateIds.map((id) => templateSeatNumbers.get(id)).filter((seat): seat is string => Boolean(seat));
+      if (new Set(parsed.data.seatTemplateIds).size !== parsed.data.seatTemplateIds.length) {
+        throw new BookingRequestError("Seat selections must be unique", 400);
+      }
+      const selectedTemplates = new Map((trip.vehicle?.seatTemplates || []).map((seat) => [seat.id, seat]));
+      const selectedSeats = parsed.data.seatTemplateIds.map((id) => selectedTemplates.get(id));
+      const seatNumbers = selectedSeats.map((seat) => seat?.seatNumber).filter((seat): seat is string => Boolean(seat));
       if (seatNumbers.length !== parsed.data.seatTemplateIds.length) throw new BookingRequestError("One or more selected seats are invalid", 400);
 
       const reservations = await tx.seatReservation.findMany({
@@ -151,16 +183,61 @@ export async function POST(req: Request) {
       if (seats.length !== seatNumbers.length) {
         throw new BookingRequestError("One or more selected seats are not configured for this trip", 409);
       }
+      if (seats.some((seat) => seat.status !== "AVAILABLE")) {
+        throw new BookingRequestError("One or more selected seats are no longer available", 409);
+      }
+
+      const baseFarePerSeat = new Prisma.Decimal(trip.fare);
+      const priceLines = selectedSeats.map((seat) => {
+        if (!seat) throw new BookingRequestError("One or more selected seats are invalid", 400);
+        const addOn = new Prisma.Decimal(seat.addOn);
+        return {
+          seatTemplateId: seat.id,
+          seatNumber: seat.seatNumber,
+          seatType: seat.type,
+          baseFare: baseFarePerSeat,
+          addOn,
+          total: baseFarePerSeat.add(addOn),
+        };
+      });
+      const totalBaseFare = baseFarePerSeat.mul(priceLines.length);
+      const totalAddOn = priceLines.reduce((sum, line) => sum.add(line.addOn), new Prisma.Decimal(0));
+      const totalAmount = priceLines.reduce((sum, line) => sum.add(line.total), new Prisma.Decimal(0));
+      const holdExpiresAt = new Date(now.getTime() + 10 * 60 * 1000);
 
       const booking = await tx.booking.create({
         data: {
           userId: sessionUser.id,
           tripId: trip.id,
           idempotencyKey,
-          passengerInfo: { seatNumbers },
-          totalAmount: Number(trip.fare) * seats.length,
-          ticketCode: nanoid(12),
+          passengerInfo: {
+            seatNumbers,
+            pricing: priceLines.map((line) => ({
+              seatNumber: line.seatNumber,
+              seatType: line.seatType,
+              baseFare: Number(line.baseFare),
+              addOn: Number(line.addOn),
+              total: Number(line.total),
+            })),
+          },
+          baseFare: totalBaseFare,
+          addOn: totalAddOn,
+          totalAmount,
+          status: "PENDING",
+          paymentStatus: "UNPAID",
+          holdExpiresAt,
         },
+      });
+      await tx.bookingSeat.createMany({
+        data: priceLines.map((line) => ({
+          bookingId: booking.id,
+          seatTemplateId: line.seatTemplateId,
+          seatNumber: line.seatNumber,
+          seatType: line.seatType,
+          baseFare: line.baseFare,
+          addOn: line.addOn,
+          total: line.total,
+        })),
       });
       const claimed = await tx.seatReservation.updateMany({
         where: {
@@ -170,26 +247,26 @@ export async function POST(req: Request) {
           lockedByUserId: sessionUser.id,
           lockedUntil: { gt: now },
         },
-        data: { status: "PAYMENT_PENDING", bookingId: booking.id },
+        data: { status: "PAYMENT_PENDING", bookingId: booking.id, lockedUntil: holdExpiresAt },
       });
       if (claimed.count !== seats.length) {
         throw new BookingRequestError("One or more selected seats are no longer available", 409);
       }
       await tx.bookingAuditLog.create({ data: { bookingId: booking.id, userId: sessionUser.id, action: "BOOKING_CREATED", metadata: { tripId: trip.id, seatNumbers } } });
 
-      return { booking, bus: trip.bus, route: trip.route, departureTime: trip.departureTime, seatNumbers };
+      return {
+        booking,
+      };
     }, { isolationLevel: "Serializable" });
     await invalidateSeatCache(parsed.data.tripId);
 
+    const paymentOrder = await startPaymentOrder(result.booking.id);
     const response = CreateBookingResponseSchema.parse({
       bookingId: result.booking.id,
-      ticketCode: result.booking.ticketCode,
-      status: result.booking.status,
+      status: "PENDING",
+      holdExpiresAt: result.booking.holdExpiresAt?.toISOString(),
       total: Number(result.booking.totalAmount),
-      seats: result.booking.passengerInfo,
-      ownerName: result.bus.operator,
-      ownerPhone: result.bus.ownerPhone,
-      message: "Your seats are held. Continue to payment before the timer expires.",
+      paymentOrder,
     });
 
     const nextResponse = NextResponse.json(response, { status: 201 });
@@ -201,9 +278,41 @@ export async function POST(req: Request) {
     if (error instanceof BookingRequestError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
+    if (error instanceof BookingPaymentOrderError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     if ((error as { code?: string })?.code === "P2002") {
-      const existing = await prisma.booking.findFirst({ where: { userId: sessionUser.id, idempotencyKey } });
-      if (existing) return NextResponse.json({ bookingId: existing.id, ticketCode: existing.ticketCode, status: existing.status, total: Number(existing.totalAmount), seats: existing.passengerInfo, ownerName: "", ownerPhone: null, message: "Booking already created. Continue to payment." }, { status: 200, headers: { "Cache-Control": "no-store" } });
+      const existing = await prisma.booking.findFirst({
+        where: { userId: sessionUser.id, idempotencyKey },
+        select: { id: true, holdExpiresAt: true, totalAmount: true },
+      });
+      if (existing) {
+        try {
+          const paymentLimit = await paymentLimiter.limit(existing.id);
+          if (!paymentLimit.success) return RateLimiter.createRateLimitResponse(paymentLimit);
+          const userLimit = await paymentUserHourlyLimiter.limit(sessionUser.id);
+          if (!userLimit.success) return RateLimiter.createRateLimitResponse(userLimit);
+          const paymentOrder = await createBookingPaymentOrder({
+            bookingId: existing.id,
+            userId: sessionUser.id,
+            idempotencyKey,
+            origin: getRequestOrigin(req),
+          });
+          return NextResponse.json(CreateBookingResponseSchema.parse({
+          bookingId: existing.id,
+          status: "PENDING",
+          holdExpiresAt: existing.holdExpiresAt?.toISOString(),
+          total: Number(existing.totalAmount),
+          paymentOrder,
+          }), { status: 200, headers: { "Cache-Control": "no-store" } });
+        } catch (retryError) {
+          if (retryError instanceof BookingPaymentOrderError) {
+            return NextResponse.json({ error: retryError.message }, { status: retryError.status });
+          }
+          console.error("Unable to resume payment order after booking conflict", retryError);
+          return NextResponse.json({ error: "Unable to start payment" }, { status: 502 });
+        }
+      }
       return NextResponse.json({ error: "Those seats were claimed by another booking. Refresh seat availability." }, { status: 409 });
     }
     console.error("Unable to create booking", error);

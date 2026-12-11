@@ -52,6 +52,9 @@ export function Seat({ seat, state, onClick }: SeatProps) {
       <span className="text-xs font-medium">
         {seat.seatNumber}
         {seat.type === "SLEEPER" && " " + getSeatIcon()}
+        {seat.amount !== undefined && (
+          <span className="block text-[10px] font-semibold">₹{seat.amount}</span>
+        )}
       </span>
 
       {/* Lock indicator */}

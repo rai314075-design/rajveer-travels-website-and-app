@@ -29,11 +29,14 @@ interface TripData {
   departureTime: string; // HH:mm
   arrivalTime: string; // HH:mm
   fare: number;
+  baseFare: number;
   seats: Array<{
     id: string;
     seatNumber: string;
     status: string;
     seatTemplateId: string;
+    type?: "SEAT" | "SLEEPER";
+    addOn: number;
   }>;
 }
 
@@ -129,18 +132,23 @@ export default async function TripPage({ params }: { params: { id: string } }) {
     departureTime: formatTime(trip.departureTime),
     arrivalTime: formatTime(trip.arrivalTime),
     fare: Number(trip.fare),
+    baseFare: Number(trip.fare),
     seats: trip.vehicle?.seatTemplates.length
       ? trip.vehicle.seatTemplates.map((template) => ({
           id: template.id,
           seatNumber: template.seatNumber,
           status: trip.seats.find((seat) => seat.seatNumber === template.seatNumber)?.status || "AVAILABLE",
           seatTemplateId: template.id,
+          type: template.type,
+          addOn: Number(template.addOn),
         }))
       : trip.seats.map((s) => ({
           id: s.id,
           seatNumber: s.seatNumber,
           status: s.status,
           seatTemplateId: s.id,
+          type: "SEAT",
+          addOn: 0,
         })),
   };
 

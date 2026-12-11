@@ -94,7 +94,7 @@ export default function AdminTripsPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ...form,
-        fare: Number(form.fare),
+        baseFare: Number(form.fare),
         departureTime: `${form.travelDate}T${form.departureTime}:00`,
         arrivalTime: `${form.travelDate}T${form.arrivalTime}:00`,
       }),
@@ -192,7 +192,7 @@ export default function AdminTripsPage() {
         <input type="date" value={form.travelDate} onChange={(e) => setForm({ ...form, travelDate: e.target.value })} required className="border rounded-lg px-3 py-2" />
         <input type="time" placeholder="Departure" value={form.departureTime} onChange={(e) => setForm({ ...form, departureTime: e.target.value })} required className="border rounded-lg px-3 py-2" />
         <input type="time" placeholder="Arrival" value={form.arrivalTime} onChange={(e) => setForm({ ...form, arrivalTime: e.target.value })} required className="border rounded-lg px-3 py-2" />
-        <input type="number" placeholder="Fare (₹)" value={form.fare} onChange={(e) => setForm({ ...form, fare: e.target.value })} required className="border rounded-lg px-3 py-2" />
+        <input type="number" placeholder="Base fare per seat (₹)" value={form.fare} onChange={(e) => setForm({ ...form, fare: e.target.value })} required className="border rounded-lg px-3 py-2" />
         <button disabled={loading} className="bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 sm:col-span-3">
           {loading ? "Scheduling..." : "Schedule Trip"}
         </button>
@@ -211,7 +211,7 @@ export default function AdminTripsPage() {
             <span className="text-gray-500">{formatDate(t.travelDate)}</span>
             {new Date(t.departureTime).getTime() < Date.now() && <span className="rounded-full bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600">Past trip</span>}
             <span className="text-gray-500">{formatDateTime(t.departureTime)}</span>
-            <span className="font-semibold text-brand-700">₹{t.fare}</span>
+            <span className="font-semibold text-brand-700">Base fare ₹{t.fare}</span>
             <label className="flex items-center gap-2">
               <span className="text-gray-500">Journey</span>
               <select

@@ -20,7 +20,7 @@ export default async function AdminSoldOutBusesPage() {
           route: { select: { source: true, destination: true } },
           seats: { where: { status: "BOOKED" }, select: { id: true } },
           bookings: {
-            where: { status: { in: ["CONFIRMED", "PENDING"] } },
+            where: { status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] }, paymentStatus: "PAID", payment: { is: { status: "PAID" } } },
             select: { totalAmount: true },
           },
         },

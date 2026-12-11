@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useDispatch, useSelector } from "react-redux";
-import { BookingJourneyDetailsResponseSchema, clearSeatCart, toggleSeat } from "@rajveer/shared";
+import { BookingJourneyDetailsResponseSchema, BookingPaymentStateSchema, CreateBookingResponseSchema, clearSeatCart, toggleSeat } from "@rajveer/shared";
 import type { RootState } from "@rajveer/shared";
 import { SeatMap } from "@/components/seats/SeatMap";
 import { RazorpayCheckoutButton } from "@/components/RazorpayCheckoutButton";
@@ -36,11 +36,13 @@ interface TripData {
   departureTime: string; // HH:mm
   arrivalTime: string; // HH:mm
   fare: number;
+  baseFare: number;
   seats: Array<{
     id: string;
     seatNumber: string;
     status: string;
     seatTemplateId: string;
+    addOn: number;
     deck?: "LOWER" | "UPPER";
     type?: "SEAT" | "SLEEPER";
     rowSpan?: number;
@@ -59,10 +61,47 @@ interface TripClientProps {
 export function TripClient({ trip, userId, tripId }: TripClientProps) {
   const dispatch = useDispatch();
   const selectedSeats = useSelector((state: RootState) => state.seatCart.tripId === tripId ? state.seatCart.seatTemplateIds : []);
-  const [booking, setBooking] = useState<{ bookingId: string; total: number } | null>(null);
+  const [booking, setBooking] = useState<{
+    bookingId: string;
+    total: number;
+    holdExpiresAt: string;
+    seats: Array<{ seatNumber: string; seatType: string; baseFare: number; addOn: number; total: number }>;
+  } | null>(null);
   const [bookingError, setBookingError] = useState("");
   const [bookingLoading, setBookingLoading] = useState(false);
   const [paymentComplete, setPaymentComplete] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!booking?.holdExpiresAt) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [booking?.holdExpiresAt]);
+  const bookingStatus = useQuery({
+    queryKey: ["booking-payment-state", booking?.bookingId],
+    queryFn: async () => {
+      const response = await fetch(`/api/bookings/${encodeURIComponent(booking!.bookingId)}`, { cache: "no-store" });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error("Could not check the payment status.");
+      return BookingPaymentStateSchema.parse(body);
+    },
+    enabled: Boolean(booking?.bookingId),
+    refetchInterval: (query) => query.state.data && query.state.data.status !== "PENDING" ? false : 1500,
+    retry: 3,
+  });
+  const isConfirmed = Boolean(
+    bookingStatus.data?.paymentStatus === "PAID" &&
+    ["CONFIRMED", "BOARDED", "COMPLETED"].includes(bookingStatus.data.status)
+  );
+  const canPay = Boolean(
+    bookingStatus.data?.status === "PENDING" &&
+    bookingStatus.data.paymentStatus === "UNPAID" &&
+    bookingStatus.data.holdExpiresAt &&
+    Date.parse(bookingStatus.data.holdExpiresAt) > Date.now()
+  );
+  const holdExpiresAt = bookingStatus.data?.holdExpiresAt ?? booking?.holdExpiresAt;
+  const holdSecondsRemaining = holdExpiresAt ? Math.max(0, Math.ceil((Date.parse(holdExpiresAt) - now) / 1000)) : 0;
+  const holdCountdown = `${Math.floor(holdSecondsRemaining / 60)}:${String(holdSecondsRemaining % 60).padStart(2, "0")}`;
+  const paymentFailed = ["FAILED", "EXPIRED"].includes(bookingStatus.data?.status ?? "");
   const journeyDetails = useQuery({
     queryKey: ["booking-journey-details", booking?.bookingId],
     queryFn: async () => {
@@ -71,7 +110,7 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
       if (!response.ok) throw new Error("Could not load operator details. View My Bookings to try again.");
       return BookingJourneyDetailsResponseSchema.parse(body).items[0] ?? null;
     },
-    enabled: paymentComplete && Boolean(booking?.bookingId),
+    enabled: isConfirmed && Boolean(booking?.bookingId),
     retry: false,
   });
   const idempotencyKey = useRef<string | null>(null);
@@ -94,8 +133,22 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
 
   const calculateTotal = () => {
     if (selectedSeats.length === 0) return 0;
-    return Number(trip.fare ?? 0) * selectedSeats.length;
+    return selectedSeats.reduce((total, seatId) => {
+      const seat = trip.seats.find((item) => item.seatTemplateId === seatId);
+      return total + Number(trip.baseFare) + Number(seat?.addOn ?? 0);
+    }, 0);
   };
+
+  const selectedPricing = selectedSeats.flatMap((seatId) => {
+    const seat = trip.seats.find((item) => item.seatTemplateId === seatId);
+    return seat ? [{
+      seatNumber: seat.seatNumber,
+      seatType: seat.type === "SLEEPER" ? "Sleeper" : "Seater",
+      baseFare: Number(trip.baseFare),
+      addOn: Number(seat.addOn || 0),
+      total: Number(trip.baseFare) + Number(seat.addOn || 0),
+    }] : [];
+  });
 
   async function bookTicket() {
     setBookingLoading(true);
@@ -107,12 +160,19 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
         headers: { "Content-Type": "application/json", "Idempotency-Key": getIdempotencyKey() },
         body: JSON.stringify({ tripId, seatTemplateIds: selectedSeats }),
       });
-      const data = await response.json().catch(() => null);
+      const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
-        setBookingError(data?.error || "Could not book these seats. Please try again.");
+        const message = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "Could not book these seats. Please try again.";
+        setBookingError(message);
         return;
       }
-      setBooking(data);
+      const data = CreateBookingResponseSchema.parse(body);
+      setBooking({
+        bookingId: data.bookingId,
+        total: data.total,
+        holdExpiresAt: data.holdExpiresAt,
+        seats: selectedPricing,
+      });
       dispatch(clearSeatCart());
     } catch (error) {
       setBookingError(error instanceof Error ? error.message : "Could not lock these seats.");
@@ -137,7 +197,7 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
             <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm text-gray-300">
               <span>{trip.travelDate}</span>
               <span>{trip.departureTime} - {trip.arrivalTime}</span>
-              <span>₹{trip.fare} per seat</span>
+              <span>Starting fare ₹{trip.baseFare} per seat</span>
               <span>{trip.seats.length} seats</span>
             </div>
           </div>
@@ -188,20 +248,25 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
         ) : booking ? (
           <div className="rounded-2xl border border-green-200 bg-green-50 p-6 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-green-700">Seats held</p>
-            <h2 className="mt-2 text-2xl font-bold text-green-950">Complete payment to confirm</h2>
+            <h2 className="mt-2 text-2xl font-bold text-green-950">{isConfirmed ? "Booking confirmed" : paymentFailed ? `Payment ${bookingStatus.data?.status.toLowerCase()}` : "Complete payment to confirm"}</h2>
             <p className="mt-2 text-sm text-green-900">Your seats are reserved temporarily. The ticket is issued only after Razorpay confirms payment.</p>
+            {!isConfirmed && <p className="mt-1 text-sm font-semibold text-amber-800">{holdSecondsRemaining > 0 ? `Seat hold expires in ${holdCountdown}.` : "Seat hold expired. No ticket was issued."}</p>}
             <div className="mt-5 grid gap-3 rounded-xl border border-green-200 bg-white p-4 text-sm sm:grid-cols-2">
-              <div><span className="text-gray-500">Booking ID</span><p className="font-semibold text-gray-950">{booking.bookingId}</p></div>
+              {isConfirmed && bookingStatus.data?.bookingCode && <div><span className="text-gray-500">Booking ID</span><p className="font-semibold text-gray-950">{bookingStatus.data.bookingCode}</p></div>}
+              <div><span className="text-gray-500">Seats</span><p className="font-semibold text-gray-950">{booking.seats.map((seat) => seat.seatNumber).join(", ")}</p></div>
               <div><span className="text-gray-500">Total fare</span><p className="font-semibold text-gray-950">₹{booking.total}</p></div>
+              <div className="sm:col-span-2">{booking.seats.map((seat) => <p key={seat.seatNumber} className="text-gray-700">{seat.seatNumber} · {seat.seatType}: ₹{seat.baseFare} base + ₹{seat.addOn} extra = ₹{seat.total}</p>)}</div>
             </div>
-            {paymentComplete ? (
+            {bookingStatus.isError && <p className="mt-3 text-sm text-amber-800">Payment verification is still processing. We are checking the booking status.</p>}
+            {paymentComplete && !isConfirmed && <p className="mt-3 text-sm text-amber-800">Payment received. Waiting for server confirmation…</p>}
+            {isConfirmed ? (
               <>
-                <a href="/settings" className="mt-5 inline-flex w-full justify-center rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700">Payment confirmed · View bookings</a>
+                <a href={`/ticket/${encodeURIComponent(booking.bookingId)}`} className="mt-5 inline-flex w-full justify-center rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700">Payment confirmed · View ticket</a>
                 {journeyDetails.isLoading && <p className="mt-3 text-sm text-gray-600">Loading operator contacts and trip updates…</p>}
                 {journeyDetails.isError && <p className="mt-3 text-sm text-red-700">{journeyDetails.error.message}</p>}
                 {journeyDetails.data && <BookingJourneyInfo details={journeyDetails.data} />}
               </>
-            ) : seatLock.secondsRemaining > 0 ? (
+            ) : !isConfirmed && canPay && !paymentFailed ? (
               <RazorpayCheckoutButton
                 bookingId={booking.bookingId}
                 idempotencyKey={getIdempotencyKey()}
@@ -235,13 +300,20 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
                             key={seatId}
                             className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800"
                           >
-                            {seat.seatNumber}
+                            {seat.seatNumber} · ₹{Number(trip.baseFare) + Number(seat.addOn || 0)}
                           </span>
                         );
                       })}
                 </div>
                 <div className="mt-5 border-t pt-4">
-                  <div className="flex items-center justify-between text-sm text-gray-500"><span>Fare</span><span>₹{trip.fare} × {selectedSeats.length}</span></div>
+                  <div className="space-y-2 text-sm text-gray-600">
+                    {selectedPricing.map((line) => (
+                      <div key={line.seatNumber} className="flex items-center justify-between gap-2">
+                        <span>{line.seatNumber} · {line.seatType} · ₹{line.baseFare} + ₹{line.addOn}</span>
+                        <span className="font-medium">₹{line.total}</span>
+                      </div>
+                    ))}
+                  </div>
                   <div className="mt-2 flex items-center justify-between"><span className="font-semibold text-gray-900">Total</span><span className="text-2xl font-bold text-brand-700">₹{calculateTotal()}</span></div>
                   <button onClick={bookTicket} disabled={bookingLoading} className="mt-5 w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700 disabled:opacity-50">{bookingLoading ? "Holding seats..." : "Continue to payment"}</button>
                   {bookingError && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{bookingError}</p>}

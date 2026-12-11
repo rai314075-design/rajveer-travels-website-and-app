@@ -142,6 +142,7 @@ export function SeatMap({
         <h2 className="text-xl font-bold">Select Your Seats</h2>
         <span className="text-sm text-gray-500">{remainingSeats === null ? "Loading availability..." : `${remainingSeats} remaining · ${selectedSeats.length} selected`}</span>
       </div>
+      <p className="text-xs text-gray-500">Seat price includes the base fare and any sleeper/seater extra charge.</p>
 
       <SeatLegend />
 

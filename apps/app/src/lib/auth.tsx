@@ -41,6 +41,7 @@ interface AuthValue {
   ready: boolean;
   canBook: boolean;
   signInWithEmail: (email: string, password: string) => Promise<void>;
+  signInAsConductor: (email: string, password: string) => Promise<void>;
   registerWithEmail: (input: { name: string; email: string; password: string; phone?: string }) => Promise<void>;
   signInWithGoogle: () => Promise<boolean | void>;
   completeGoogleSignIn: (code: string) => Promise<void>;
@@ -146,6 +147,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       SecureStore.deleteItemAsync(LEGACY_PENDING_AUTH_KEY),
       SecureStore.deleteItemAsync(PENDING_AUTH_KEY),
     ]);
+    await setToken(response.token);
+    await refresh({ throwOnUnauthorized: true });
+  }, [refresh]);
+
+  const signInAsConductor = useCallback(async (email: string, password: string) => {
+    const response = await api<{ token: string }>("/api/conductor/login", {
+      method: "POST",
+      body: { email: email.trim().toLowerCase(), password },
+    });
+    if (!response.token) throw new Error("The server did not return a conductor session.");
     await setToken(response.token);
     await refresh({ throwOnUnauthorized: true });
   }, [refresh]);
@@ -296,13 +307,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ready,
     canBook: Boolean(user?.phoneVerified && user?.emailVerified),
     signInWithEmail,
+    signInAsConductor,
     registerWithEmail,
     signInWithGoogle: () => startAuth(),
     completeGoogleSignIn,
     completeAuthCallback,
     signOut,
     refresh: () => refresh(),
-  }), [user, ready, startAuth, completeGoogleSignIn, completeAuthCallback, signInWithEmail, registerWithEmail, signOut, refresh]);
+  }), [user, ready, startAuth, completeGoogleSignIn, completeAuthCallback, signInWithEmail, signInAsConductor, registerWithEmail, signOut, refresh]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

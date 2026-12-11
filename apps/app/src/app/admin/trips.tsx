@@ -109,7 +109,7 @@ export default function AdminTripsScreen() {
           travelDate,
           departureTime: departure,
           arrivalTime: arrival,
-          fare: fareAmount,
+          baseFare: fareAmount,
         },
       });
       queryClient.setQueryData<Trip[]>(['admin-trips'], (current = []) => [...current, created].sort((a, b) => a.departureTime.localeCompare(b.departureTime)));
@@ -202,7 +202,7 @@ export default function AdminTripsScreen() {
           <Field label="Departure (HH:MM)" value={departureTime} onChangeText={setDepartureTime} placeholder="09:00" autoCapitalize="none" style={{ flex: 1 }} />
           <Field label="Arrival (HH:MM)" value={arrivalTime} onChangeText={setArrivalTime} placeholder="15:00" autoCapitalize="none" style={{ flex: 1 }} />
         </View>
-        <Field label="Fare (₹)" value={fare} onChangeText={setFare} keyboardType="decimal-pad" />
+        <Field label="Base fare per seat (₹)" value={fare} onChangeText={setFare} keyboardType="decimal-pad" />
         {error || optionsQuery.error || tripsQuery.error ? <Notice tone="error">{error || (optionsQuery.error instanceof Error ? optionsQuery.error.message : tripsQuery.error instanceof Error ? tripsQuery.error.message : 'Could not load trip setup.')}</Notice> : null}
         {success ? <Notice tone="success">{success}</Notice> : null}
         <Button title="Schedule trip" onPress={() => void scheduleTrip()} loading={saving} disabled={buses.length === 0 || routes.length === 0} />
@@ -214,7 +214,7 @@ export default function AdminTripsScreen() {
           <Text style={{ color: colors.gray950, fontSize: 16, fontWeight: '700' }}>{trip.bus.busNumber} · {trip.route.source} → {trip.route.destination}</Text>
           <Text style={{ color: colors.gray600 }}>{formatDateTime(trip.departureTime)} – {formatDateTime(trip.arrivalTime)}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <Badge label={formatINR(Number(trip.fare))} tone="brand" />
+            <Badge label={`Base ${formatINR(Number(trip.fare))}`} tone="brand" />
             <Pressable disabled={deletingId === trip.id} onPress={() => removeTrip(trip)} style={{ padding: 8, opacity: deletingId === trip.id ? 0.5 : 1 }}>
               <Text style={{ color: colors.red700, fontWeight: '700' }}>{deletingId === trip.id ? 'Deleting…' : 'Delete'}</Text>
             </Pressable>

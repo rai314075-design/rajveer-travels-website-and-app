@@ -34,6 +34,7 @@ enum SeatStatus {
 enum BookingStatus {
   PENDING
   CONFIRMED
+  FAILED
   BOARDED
   COMPLETED
   CANCELLED
@@ -46,6 +47,13 @@ enum PaymentStatus {
   PAID
   FAILED
   REFUND_PENDING
+  REFUNDED
+}
+
+enum BookingPaymentStatus {
+  UNPAID
+  PAID
+  FAILED
   REFUNDED
 }
 
@@ -116,8 +124,13 @@ model User {
   pendingPhone String?
   language   Language   @default(ENGLISH)
   role       Role      @default(USER)
+  isActive   Boolean   @default(true)
   isSuperAdmin Boolean  @default(false)
   bannedUntil DateTime?
+  assignedBusId String?
+  assignedBus Bus? @relation("ConductorBusAssignment", fields: [assignedBusId], references: [id], onDelete: SetNull)
+  assignedTripId String?
+  assignedTrip Trip? @relation("ConductorTripAssignment", fields: [assignedTripId], references: [id], onDelete: SetNull)
   notificationChannel NotificationChannel?
   createdAt  DateTime  @default(now())
   bookings   Booking[]
@@ -126,6 +139,11 @@ model User {
   mobileAuthCodes MobileAuthCode[]
   auth0Identities Auth0Identity[]
   tripStatusEvents TripStatusHistory[] @relation("TripStatusActor")
+  scannedBookings Booking[] @relation("BookingScannedBy")
+
+  @@index([role, isActive])
+  @@index([assignedBusId])
+  @@index([assignedTripId])
 }
 
 // A user may have separate Auth0 database and social identities. Each verified
@@ -173,6 +191,7 @@ model Bus {
   soldOutAt         DateTime?
   createdAt         DateTime @default(now())
   trips             Trip[]
+  assignedConductors User[] @relation("ConductorBusAssignment")
   operatorInformation OperatorInformation?
 
   @@index([routeId])
@@ -216,6 +235,7 @@ model Trip {
   vehicle        Vehicle?  @relation(fields: [vehicleId], references: [id])
   journeyState   TripJourneyState?
   journeyEvents  TripStatusHistory[]
+  assignedConductors User[] @relation("ConductorTripAssignment")
 
   @@index([travelDate])
   @@index([routeId, travelDate])
@@ -244,13 +264,22 @@ model Booking {
   seatReservations SeatReservation[]
   passengerInfo  Json
   totalAmount    Decimal          @db.Decimal(10, 2)
+  baseFare       Decimal          @default(0) @db.Decimal(10, 2)
+  addOn          Decimal          @default(0) @db.Decimal(10, 2)
+  paymentStatus  BookingPaymentStatus @default(UNPAID)
+  holdExpiresAt  DateTime?
+  bookingCode    String?          @unique
+  paymentId      String?          @unique
+  gatewayOrderId String?          @unique
   status         BookingStatus    @default(PENDING)
   idempotencyKey String?          @unique
   cancelledAt    DateTime?
   cancelledByAdmin Boolean         @default(false)
-  ticketCode     String           @unique @default(cuid())
+  ticketCode     String?          @unique
   boardedAt      DateTime?
   boardedBy      String?
+  scannedById    String?
+  scannedBy      User?            @relation("BookingScannedBy", fields: [scannedById], references: [id], onDelete: SetNull)
   completedAt    DateTime?
   createdAt      DateTime         @default(now())
   payment        Payment?
@@ -259,9 +288,29 @@ model Booking {
   refundRequest  RefundRequest?
   boardingRecords BoardingRecord[]
   scanLogs       ScanLog[]
+  priceBreakdown BookingSeat[]
 
   @@index([status, cancelledAt])
   @@index([status, createdAt])
+  @@index([status, paymentStatus])
+  @@index([holdExpiresAt])
+}
+
+model BookingSeat {
+  id             String      @id @default(cuid())
+  bookingId      String
+  booking        Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  seatTemplateId String?
+  seatTemplate   SeatTemplate? @relation(fields: [seatTemplateId], references: [id], onDelete: SetNull)
+  seatNumber     String
+  seatType       SeatType
+  baseFare       Decimal     @db.Decimal(10, 2)
+  addOn          Decimal     @default(0) @db.Decimal(10, 2)
+  total          Decimal     @db.Decimal(10, 2)
+  createdAt      DateTime    @default(now())
+
+  @@unique([bookingId, seatNumber])
+  @@index([bookingId])
 }
 
 model BoardingRecord {
@@ -429,11 +478,13 @@ model SeatTemplate {
   seatNumber  String
   deck        Deck
   type        SeatType
+  addOn       Decimal  @default(0) @db.Decimal(10, 2)
   rowSpan     Int      @default(1)
   colSpan     Int      @default(1)
   xPosition   Int
   yPosition   Int
   reservations SeatReservation[]
+  bookingPrices BookingSeat[]
 }
 
 model SeatReservation {

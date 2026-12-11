@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
       route: { select: { id: true, source: true, destination: true } },
       seats: { select: { status: true } },
       bookings: {
-        where: { status: { in: ["CONFIRMED", "PENDING"] } },
+        where: { status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] }, paymentStatus: "PAID", payment: { is: { status: "PAID" } } },
         select: { totalAmount: true },
       },
     },

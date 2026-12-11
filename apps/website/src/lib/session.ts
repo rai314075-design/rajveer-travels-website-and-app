@@ -14,6 +14,7 @@ export interface SessionUser {
   emailVerified?: boolean;
   language?: string;
   role?: string;
+  isActive?: boolean;
   bannedUntil?: Date | null;
 }
 
@@ -28,7 +29,7 @@ export async function getCustomSession(): Promise<SessionUser | null> {
     let user = userId
       ? await prisma.user.findUnique({
           where: { id: userId },
-          select: { id: true, name: true, email: true, phone: true, phoneVerified: true, emailVerified: true, language: true, role: true, bannedUntil: true },
+          select: { id: true, name: true, email: true, phone: true, phoneVerified: true, emailVerified: true, language: true, role: true, isActive: true, bannedUntil: true },
         })
       : await findAuth0UserBySub(auth0Id!);
     if (user && auth0Payload && auth0Id && !user.emailVerified) {
@@ -47,7 +48,7 @@ export async function getCustomSession(): Promise<SessionUser | null> {
         user = await resolveAuth0User(auth0Payload);
       }
     }
-    return user && (!user.bannedUntil || user.bannedUntil <= new Date()) ? user : null;
+    return user && user.isActive !== false && (!user.bannedUntil || user.bannedUntil <= new Date()) ? user : null;
   }
   // 1Ã¯Â¸ÂÃ¢Æ’Â£ Try our custom session cookie
   const cookieStore = await cookies();
@@ -59,9 +60,9 @@ export async function getCustomSession(): Promise<SessionUser | null> {
       if (userId) {
         const user = await prisma.user.findUnique({
           where: { id: userId },
-          select: { id: true, name: true, email: true, phone: true, phoneVerified: true, emailVerified: true, language: true, role: true, bannedUntil: true },
+          select: { id: true, name: true, email: true, phone: true, phoneVerified: true, emailVerified: true, language: true, role: true, isActive: true, bannedUntil: true },
         });
-        if (user && (!user.bannedUntil || user.bannedUntil <= new Date())) return user;
+        if (user && user.isActive !== false && (!user.bannedUntil || user.bannedUntil <= new Date())) return user;
       }
     } catch {
       // ignore malformed token
@@ -73,7 +74,7 @@ export async function getCustomSession(): Promise<SessionUser | null> {
     const auth0Session = await getSession();
     if (auth0Session?.user?.sub) {
       const user = await findAuth0UserBySub(auth0Session.user.sub);
-      if (user && (!user.bannedUntil || user.bannedUntil <= new Date())) return user;
+      if (user && user.isActive !== false && (!user.bannedUntil || user.bannedUntil <= new Date())) return user;
     }
   } catch {
     // Auth0 not configured or error

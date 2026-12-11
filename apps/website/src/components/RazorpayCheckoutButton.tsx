@@ -15,6 +15,22 @@ type CheckoutResult = {
 
 let checkoutScript: Promise<void> | null = null;
 
+async function cancelPendingPayment(bookingId: string) {
+  const response = await fetch("/api/payments/cancel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bookingId }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const message = body && typeof body === "object" && "error" in body && typeof body.error === "string"
+      ? body.error
+      : "Could not release the seat hold.";
+    throw new Error(message);
+  }
+}
+
 function paymentFailureDescription(value: unknown): string | undefined {
   if (!value || typeof value !== "object" || !("error" in value)) return undefined;
   const error = value.error;
@@ -90,7 +106,7 @@ export function RazorpayCheckoutButton({
         amount: order.amount,
         currency: order.currency,
         name: "Rajveer Travels",
-        description: `Bus booking ${bookingId}`,
+        description: "Rajveer Travels ticket booking",
         handler: (result: CheckoutResult) => {
           completed = true;
           void (async () => {
@@ -124,8 +140,10 @@ export function RazorpayCheckoutButton({
         modal: {
           ondismiss: () => {
             if (!completed) {
+              void cancelPendingPayment(bookingId)
+                .then(() => onError("Payment was cancelled. Your seat hold has been released."))
+                .catch((error: unknown) => onError(error instanceof Error ? error.message : "Could not release the seat hold."));
               setBusy(false);
-              onError("Payment was not completed. Your seat hold remains active until its timer expires.");
             }
           },
         },
@@ -133,7 +151,9 @@ export function RazorpayCheckoutButton({
       checkout.on("payment.failed", (failure: unknown) => {
         completed = true;
         setBusy(false);
-        onError(paymentFailureDescription(failure) ?? "Payment failed. Retry while your seat hold is active.");
+        void cancelPendingPayment(bookingId)
+          .then(() => onError(paymentFailureDescription(failure) ?? "Payment failed. Your seat hold has been released."))
+          .catch((error: unknown) => onError(error instanceof Error ? error.message : "Could not release the seat hold."));
       });
       checkout.open();
     } catch (error) {

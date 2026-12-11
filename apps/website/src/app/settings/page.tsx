@@ -2,10 +2,18 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import BookingHistoryClient from "@/components/BookingHistoryClient";
+import { expireBookingHold } from "@/lib/bookingPayment";
 
 export default async function SettingsPage() {
   const sessionUser = await getCustomSession();
   if (!sessionUser) redirect("/login");
+
+  const expiredBookings = await prisma.booking.findMany({
+    where: { userId: sessionUser.id, status: "PENDING", paymentStatus: "UNPAID", holdExpiresAt: { lte: new Date() } },
+    select: { id: true },
+    take: 100,
+  });
+  await Promise.all(expiredBookings.map((booking) => expireBookingHold(booking.id)));
 
   const bookings = await prisma.booking.findMany({
     where: { userId: sessionUser.id },
@@ -14,6 +22,9 @@ export default async function SettingsPage() {
       id: true,
       totalAmount: true,
       status: true,
+      paymentStatus: true,
+      bookingCode: true,
+      holdExpiresAt: true,
       createdAt: true,
       passengerInfo: true,
       trip: {

@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
     prisma.bus.count({ where: { isActive: true } }),
     prisma.route.count({ where: { isActive: true } }),
     prisma.trip.count({ where: { isActive: true, departureTime: { gte: from, lte: to } } }),
-    prisma.booking.count({ where: { status: "CONFIRMED", createdAt: { gte: from, lte: to } } }),
+    prisma.booking.count({ where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } }, createdAt: { gte: from, lte: to } } }),
     prisma.booking.count({ where: { status: "CANCELLED", cancelledAt: { gte: from, lte: to } } }),
     prisma.booking.count({ where: { status: "CANCELLED", cancelledAt: { gte: from, lte: to }, cancelledByAdmin: false } }),
     prisma.booking.count({ where: { status: "CANCELLED", cancelledAt: { gte: from, lte: to }, cancelledByAdmin: true } }),

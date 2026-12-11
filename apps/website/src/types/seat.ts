@@ -15,6 +15,7 @@ export interface SeatTemplate {
   seatNumber: string;
   deck: Deck;
   type: SeatType;
+  addOn?: number;
   rowSpan: number;
   colSpan: number;
   xPosition: number;
@@ -29,6 +30,9 @@ export interface SeatState {
   seatTemplateId: string;
   seatNumber: string;
   type: SeatType;
+  baseFare?: number;
+  addOn?: number;
+  amount?: number;
   deck: Deck;
   status: ReservationStatus;
   lockedAt?: string | null;

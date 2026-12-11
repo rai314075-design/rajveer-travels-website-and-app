@@ -120,8 +120,8 @@ export async function DELETE(req: NextRequest) {
 
   // Block deletion if the bus has trips with confirmed bookings
   const tripsWithConfirmedBookings = await prisma.trip.findMany({
-    where: { busId: bus.id, isActive: true, bookings: { some: { status: "CONFIRMED" } } },
-    include: { _count: { select: { bookings: { where: { status: "CONFIRMED" } } } } },
+    where: { busId: bus.id, isActive: true, bookings: { some: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } } } },
+    include: { _count: { select: { bookings: { where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } } } } } },
   });
 
   if (tripsWithConfirmedBookings.length > 0) {

@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "Booking and UPI ID are required" }, { status: 400 });
 
   const booking = await prisma.booking.findFirst({
-    where: { id: parsed.data.bookingId, userId: user.id, status: { in: ["CONFIRMED", "PENDING"] } },
+    where: { id: parsed.data.bookingId, userId: user.id, status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } },
     include: { payment: true, trip: { include: { bus: true, route: true } } },
   });
   if (!booking || !booking.payment || booking.payment.status !== "PAID") return NextResponse.json({ error: "A paid booking is required for a refund" }, { status: 400 });

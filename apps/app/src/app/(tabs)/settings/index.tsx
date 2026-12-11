@@ -81,7 +81,7 @@ export default function SettingsHome() {
         </> : null}
         {user.role === 'CONDUCTOR' ? <>
           <View style={{ height: 1, backgroundColor: colors.gray100 }} />
-          <SettingsRow icon="scan-outline" title="Scan / board tickets" subtitle="Check passengers in for their trip" onPress={() => router.push('/admin/scan')} />
+          <SettingsRow icon="scan-outline" title="Conductor dashboard" subtitle="Review trips and check passengers in" onPress={() => router.push('/conductor')} />
         </> : null}
         <View style={{ height: 1, backgroundColor: colors.gray100 }} />
         <SettingsRow icon="log-out-outline" title={t('logout')} subtitle={t('logoutSub')} onPress={() => void logout()} danger />

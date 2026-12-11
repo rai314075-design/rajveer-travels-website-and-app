@@ -62,9 +62,10 @@ export async function POST(req: NextRequest) {
   }
 
   const booking = await prisma.booking.findFirst({
-    where: qrPayload ? { id: qrPayload.bookingId } : { ticketCode: submittedValue },
+    where: qrPayload ? { id: qrPayload.bookingId } : { OR: [{ bookingCode: submittedValue }, { ticketCode: submittedValue }] },
     include: {
       user: { select: { name: true, phone: true } },
+      payment: { select: { status: true } },
       trip: { include: { bus: true, route: true, journeyState: true } },
       seats: { select: { seatNumber: true } },
     },
@@ -84,7 +85,7 @@ export async function POST(req: NextRequest) {
   const seatNumbers = booking.seats.map((seat) => seat.seatNumber);
   const reject = async (reason: string, result = "REJECTED") => {
     await writeScanLog({
-      ticketCode: booking.ticketCode,
+      ticketCode: booking.bookingCode ?? booking.ticketCode ?? booking.id,
       bookingId: booking.id,
       result,
       reason,
@@ -99,7 +100,7 @@ export async function POST(req: NextRequest) {
     const currentSeats = [...seatNumbers].sort();
     if (
       qrPayload.tripId !== booking.tripId ||
-      qrPayload.ticketCode !== booking.ticketCode ||
+      qrPayload.ticketCode !== booking.bookingCode ||
       qrSeats.length !== currentSeats.length ||
       qrSeats.some((seat, index) => seat !== currentSeats[index])
     ) {
@@ -114,6 +115,9 @@ export async function POST(req: NextRequest) {
   }
   if (booking.status !== "CONFIRMED") {
     return reject(`Ticket is ${booking.status.toLowerCase()}`);
+  }
+  if (booking.paymentStatus !== "PAID" || booking.payment?.status !== "PAID") {
+    return reject("Ticket is unpaid");
   }
   if (booking.trip.journeyState?.status === "COMPLETED") {
     return reject("Trip has already completed");
@@ -134,8 +138,8 @@ export async function POST(req: NextRequest) {
     if (!journeyState) return "STATE_MISSING" as const;
 
     const update = await tx.booking.updateMany({
-      where: { id: booking.id, status: "CONFIRMED", boardedAt: null },
-      data: { status: "BOARDED", boardedAt: now, boardedBy: auth.user.id },
+      where: { id: booking.id, status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } }, boardedAt: null },
+      data: { status: "BOARDED", boardedAt: now, boardedBy: auth.user.id, scannedById: auth.user.id },
     });
     if (update.count !== 1) return "DUPLICATE" as const;
 
@@ -150,7 +154,7 @@ export async function POST(req: NextRequest) {
     });
     await tx.scanLog.create({
       data: {
-        ticketCode: booking.ticketCode,
+        ticketCode: booking.bookingCode ?? booking.ticketCode ?? booking.id,
         bookingId: booking.id,
         result: "BOARDED",
         reason: manualReason ?? "Signed QR ticket",

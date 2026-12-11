@@ -4,6 +4,7 @@ import { notifyCancellationRequest } from "@/lib/adminNotifications";
 import { getCustomSession } from "@/lib/session";
 import { z } from "zod";
 import { randomInt } from "crypto";
+import { Prisma } from "@prisma/client";
 export const dynamic = "force-dynamic";
 
 
@@ -19,8 +20,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
 
   const booking = await prisma.booking.findFirst({
-    where: { id: params.id, userId: user.id, status: { in: ["CONFIRMED", "PENDING"] } },
-    include: { payment: true, seats: { select: { seatNumber: true } }, trip: { include: { bus: true, route: true } } },
+    where: { id: params.id, userId: user.id, status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } },
+    include: {
+      payment: true,
+      seats: { select: { seatNumber: true } },
+      priceBreakdown: { select: { seatNumber: true, total: true } },
+      trip: { include: { bus: true, route: true } },
+    },
   });
   if (!booking || !booking.payment || booking.payment.status !== "PAID") return NextResponse.json({ error: "A paid booking is required" }, { status: 400 });
   const currentSeatNumbers = booking.seats.map((seat) => seat.seatNumber);
@@ -35,7 +41,12 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (await prisma.refundRequest.findUnique({ where: { bookingId: booking.id } })) return NextResponse.json({ error: "A cancellation request already exists" }, { status: 409 });
 
   const lastMinute = hoursUntilDeparture <= 24;
-  const amount = booking.totalAmount.div(currentSeatNumbers.length).mul(selectedSeats.length).mul(lastMinute ? 0.5 : 1);
+  const snapshots = new Map(booking.priceBreakdown.map((seat) => [seat.seatNumber, seat.total]));
+  const selectedBaseAmount = selectedSeats.reduce((total, seatNumber) => {
+    const snapshot = snapshots.get(seatNumber);
+    return total.add(snapshot ?? booking.totalAmount.div(currentSeatNumbers.length));
+  }, new Prisma.Decimal(0));
+  const amount = selectedBaseAmount.mul(lastMinute ? 0.5 : 1);
   const cancellationOtp = String(randomInt(100000, 1000000));
   const isFullCancellation = selectedSeats.length === currentSeatNumbers.length;
   if (isFullCancellation) await prisma.booking.update({ where: { id: booking.id }, data: { status: "CANCELLED", cancelledAt: new Date(), cancelledByAdmin: false } });

@@ -83,6 +83,9 @@ export default function Login() {
             {t('noAccount')} <Text style={{ color: colors.brand600, fontWeight: '600' }}>{t('register')}</Text>
           </Text>
         </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/conductor/login')} style={{ paddingVertical: 4 }}>
+          <Text style={{ textAlign: 'center', color: colors.gray600 }}>Conductor? <Text style={{ color: colors.brand600, fontWeight: '600' }}>Sign in here</Text></Text>
+        </Pressable>
       </Card>
       <View style={{ alignItems: 'center', paddingHorizontal: 16 }}>
         <Text style={{ color: colors.gray500, fontSize: 12, textAlign: 'center', lineHeight: 18 }}>{t('authBookingHint')}</Text>

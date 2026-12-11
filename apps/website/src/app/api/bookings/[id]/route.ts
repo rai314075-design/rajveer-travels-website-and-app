@@ -4,8 +4,30 @@ import { notifyUnpaidBookingCancellation } from "@/lib/adminNotifications";
 import { connectMongo } from "@/lib/mongodb";
 import Notification from "@/models/Notification";
 import { prisma } from "@/lib/prisma";
+import { BookingPaymentStateSchema } from "@rajveer/shared";
+import { expireBookingHold } from "@/lib/bookingPayment";
 
 export const dynamic = "force-dynamic";
+
+export async function GET(_request: Request, { params }: { params: { id: string } }) {
+  const user = await getCustomSession();
+  if (!user) return NextResponse.json({ error: "Log in to check booking status" }, { status: 401 });
+
+  await expireBookingHold(params.id);
+  const booking = await prisma.booking.findFirst({
+    where: { id: params.id, userId: user.id },
+    select: { status: true, paymentStatus: true, bookingCode: true, holdExpiresAt: true, payment: { select: { status: true } } },
+  });
+  if (!booking) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+
+  const paidAndConfirmed = booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "BOARDED", "COMPLETED"].includes(booking.status);
+  return NextResponse.json(BookingPaymentStateSchema.parse({
+    status: booking.status,
+    paymentStatus: booking.paymentStatus,
+    ...(paidAndConfirmed && booking.bookingCode ? { bookingCode: booking.bookingCode } : {}),
+    holdExpiresAt: booking.holdExpiresAt?.toISOString() ?? null,
+  }), { headers: { "Cache-Control": "no-store" } });
+}
 
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   const user = await getCustomSession();
@@ -20,6 +42,9 @@ export async function DELETE(_request: Request, { params }: { params: { id: stri
   if (!booking) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
   const unpaidActive = ["PENDING", "CONFIRMED"].includes(booking.status) && booking.payment?.status !== "PAID";
   if (!unpaidActive && !["CANCELLED", "REFUNDED"].includes(booking.status)) return NextResponse.json({ error: "This booking cannot be deleted" }, { status: 400 });
+  if (booking.payment && ["CREATED", "PAID", "REFUND_PENDING"].includes(booking.payment.status)) {
+    return NextResponse.json({ error: "This payment is still being processed or has been paid. Keep the booking so it can be reconciled safely." }, { status: 409 });
+  }
   const banUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
   await client.$transaction(async (tx) => {

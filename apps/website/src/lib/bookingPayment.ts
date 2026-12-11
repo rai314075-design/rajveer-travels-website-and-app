@@ -4,9 +4,66 @@ import { sendBookingCreatedAlerts } from "@/lib/adminNotifications";
 import { connectMongo } from "@/lib/mongodb";
 import Notification from "@/models/Notification";
 import { publishBookingEvent } from "@/lib/bookingEvents";
-import { releaseSeatLocks, seatLockKey } from "@/lib/redis";
+import { invalidateSeatCache, releaseSeatLocks, seatLockKey } from "@/lib/redis";
+import { nanoid } from "nanoid";
 
 export class PaymentConfirmationError extends Error {}
+
+export async function expireBookingHold(bookingId: string) {
+  const now = new Date();
+  const expired = await prisma.$transaction(async (tx) => {
+    const updated = await tx.booking.updateMany({
+      where: {
+        id: bookingId,
+        status: "PENDING",
+        paymentStatus: "UNPAID",
+        holdExpiresAt: { lte: now },
+      },
+      data: { status: "EXPIRED", holdExpiresAt: null },
+    });
+    if (updated.count !== 1) return null;
+
+    const booking = await tx.booking.findUnique({
+      where: { id: bookingId },
+      select: { id: true, tripId: true, userId: true },
+    });
+    if (!booking) return null;
+    const holds = await tx.seatReservation.findMany({
+      where: { bookingId, status: { in: ["LOCKED", "PAYMENT_PENDING"] } },
+      select: { scheduleId: true, seatTemplateId: true },
+    });
+    await tx.seatReservation.updateMany({
+      where: { bookingId, status: { in: ["LOCKED", "PAYMENT_PENDING"] } },
+      data: { status: "AVAILABLE", bookingId: null, lockedAt: null, lockedUntil: null, lockedByUserId: null },
+    });
+    await tx.seat.updateMany({
+      where: { bookingId, status: "BOOKED" },
+      data: { status: "AVAILABLE", bookingId: null },
+    });
+    await tx.payment.updateMany({
+      where: { bookingId, status: "CREATED" },
+      data: {
+        status: "FAILED",
+        failureCode: "SEAT_HOLD_EXPIRED",
+        failureDescription: "The ten-minute seat hold expired.",
+      },
+    });
+    await tx.bookingAuditLog.create({
+      data: { bookingId, action: "SEAT_HOLD_EXPIRED", metadata: { expiredAt: now.toISOString() } },
+    });
+    return { ...booking, holds };
+  }, { isolationLevel: "Serializable" });
+
+  if (!expired) return false;
+  const keys = expired.holds.map((hold) => seatLockKey(hold.scheduleId, hold.seatTemplateId));
+  if (keys.length) await releaseSeatLocks(keys, expired.userId);
+  await invalidateSeatCache(expired.tripId);
+  await publishBookingEvent(expired.tripId, "seat_released", {
+    tripId: expired.tripId,
+    seatTemplateIds: expired.holds.map((hold) => hold.seatTemplateId),
+  });
+  return true;
+}
 
 /** The single ACID transition used by both the verified callback and Razorpay webhooks. */
 export async function confirmRazorpayPayment(input: {
@@ -31,16 +88,20 @@ export async function confirmRazorpayPayment(input: {
     if (!payment) throw new PaymentConfirmationError("Payment order not found");
     if (payment.status === "PAID") {
       if (payment.razorpayPaymentId !== input.paymentId) throw new PaymentConfirmationError("Order was paid with a different payment");
-      return { bookingId: payment.bookingId, alreadyProcessed: true };
+      if (!payment.booking.bookingCode || payment.booking.paymentStatus !== "PAID") {
+        throw new PaymentConfirmationError("Paid booking is missing its confirmed ticket data");
+      }
+      return { bookingId: payment.bookingId, bookingCode: payment.booking.bookingCode, alreadyProcessed: true };
     }
-    if (payment.status === "REFUNDED") throw new PaymentConfirmationError("Payment has already been refunded");
+    if (payment.status !== "CREATED") throw new PaymentConfirmationError("Payment is no longer payable");
     if (Math.round(Number(payment.amount) * 100) !== input.amountPaise) {
       throw new PaymentConfirmationError("Payment amount does not match the booking total");
     }
 
     const booking = payment.booking;
     const now = new Date();
-    if (booking.status !== "PENDING") throw new PaymentConfirmationError("Booking is not awaiting payment");
+    if (booking.status !== "PENDING" || booking.paymentStatus !== "UNPAID") throw new PaymentConfirmationError("Booking is not awaiting payment");
+    if (!booking.holdExpiresAt || booking.holdExpiresAt <= now) throw new PaymentConfirmationError("Seat hold expired; payment must be refunded");
     const hold = await tx.seatReservation.findMany({
       where: { scheduleId: booking.tripId, bookingId: booking.id, status: "PAYMENT_PENDING", lockedByUserId: booking.userId, lockedUntil: { gt: now } },
       select: { seatTemplateId: true },
@@ -66,7 +127,19 @@ export async function confirmRazorpayPayment(input: {
     });
     if (booked.count !== seats.length) throw new PaymentConfirmationError("Seat booking conflict; payment must be refunded");
 
-    await tx.booking.update({ where: { id: booking.id }, data: { status: "CONFIRMED" } });
+    const bookingCode = nanoid(12);
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: "CONFIRMED",
+        paymentStatus: "PAID",
+        bookingCode,
+        ticketCode: bookingCode,
+        paymentId: input.paymentId,
+        gatewayOrderId: input.orderId,
+        holdExpiresAt: null,
+      },
+    });
     await tx.payment.update({
       where: { id: payment.id },
       data: { status: "PAID", razorpayPaymentId: input.paymentId, razorpaySignature: input.signature ?? null, failureCode: null, failureDescription: null },
@@ -74,16 +147,16 @@ export async function confirmRazorpayPayment(input: {
     const qrToken = await signTicketQr({
       bookingId: booking.id,
       tripId: booking.tripId,
-      ticketCode: booking.ticketCode,
+      ticketCode: bookingCode,
       seatNumbers: seatNumberList,
       expiresAt: new Date(booking.trip.departureTime.getTime() + 24 * 60 * 60 * 1000),
     });
     await tx.ticket.upsert({
       where: { bookingId: booking.id },
-      update: { qrToken, payload: { pnr: booking.ticketCode, seatNumbers: seatNumberList } },
+      update: { pnr: bookingCode, qrToken, payload: { pnr: bookingCode, seatNumbers: seatNumberList } },
       create: {
         bookingId: booking.id,
-        pnr: booking.ticketCode,
+        pnr: bookingCode,
         qrToken,
         payload: {
           userId: booking.userId,
@@ -109,7 +182,7 @@ export async function confirmRazorpayPayment(input: {
         await tx.bus.update({ where: { id: booking.trip.busId }, data: { isSoldOut: true, soldOutAt: now } });
       }
     }
-    return { bookingId: booking.id, alreadyProcessed: false };
+    return { bookingId: booking.id, bookingCode, alreadyProcessed: false };
   }, { isolationLevel: "Serializable" });
   if (!result.alreadyProcessed) {
     try {
@@ -132,7 +205,7 @@ export async function confirmRazorpayPayment(input: {
           destination: booking.trip.route.destination,
         });
         await connectMongo();
-        await Notification.create({ userId: booking.userId, type: "BOOKING_CONFIRMED", message: `Your Rajveer Travels ticket ${booking.ticketCode} is confirmed.` });
+        await Notification.create({ userId: booking.userId, type: "BOOKING_CONFIRMED", message: `Your Rajveer Travels ticket ${result.bookingCode} is confirmed.` });
       }
     } catch (error) {
       // Delivery is best effort; the committed booking and ticket are durable.
@@ -143,30 +216,36 @@ export async function confirmRazorpayPayment(input: {
 }
 
 export async function recordRazorpayFailure(input: { orderId: string; code?: string; description?: string }) {
-  const changed = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findUnique({ where: { razorpayOrderId: input.orderId } });
-    if (!payment || payment.status === "PAID" || payment.status === "REFUNDED") return false;
-    const now = new Date();
+    if (!payment || ["PAID", "REFUNDED", "FAILED"].includes(payment.status)) return null;
     await tx.payment.update({ where: { id: payment.id }, data: { status: "FAILED", failureCode: input.code ?? null, failureDescription: input.description ?? null } });
-    const expired = await tx.seatReservation.updateMany({
-      where: { bookingId: payment.bookingId, status: "PAYMENT_PENDING", lockedUntil: { lte: now } },
+    await tx.booking.updateMany({
+      where: { id: payment.bookingId, status: "PENDING", paymentStatus: "UNPAID" },
+      data: { status: "FAILED", paymentStatus: "FAILED", holdExpiresAt: null },
+    });
+    const holds = await tx.seatReservation.findMany({
+      where: { bookingId: payment.bookingId, status: { in: ["LOCKED", "PAYMENT_PENDING"] } },
+      select: { scheduleId: true, seatTemplateId: true, lockedByUserId: true },
+    });
+    await tx.seatReservation.updateMany({
+      where: { bookingId: payment.bookingId, status: { in: ["LOCKED", "PAYMENT_PENDING"] } },
       data: { status: "AVAILABLE", bookingId: null, lockedAt: null, lockedUntil: null, lockedByUserId: null },
     });
-    if (expired.count > 0) {
-      await tx.booking.updateMany({ where: { id: payment.bookingId, status: "PENDING" }, data: { status: "EXPIRED" } });
-      await tx.bookingAuditLog.create({ data: { bookingId: payment.bookingId, action: "PAYMENT_FAILED_HOLD_EXPIRED", metadata: { code: input.code ?? null } } });
-    } else {
-      // Retry is allowed against the same order while the original two-minute hold remains valid.
-      await tx.seatReservation.updateMany({ where: { bookingId: payment.bookingId, status: "PAYMENT_PENDING", lockedUntil: { gt: now } }, data: { status: "LOCKED" } });
-      await tx.bookingAuditLog.create({ data: { bookingId: payment.bookingId, action: "PAYMENT_FAILED_RETRY_ALLOWED", metadata: { code: input.code ?? null } } });
-    }
-    return true;
+    await tx.seat.updateMany({
+      where: { bookingId: payment.bookingId, status: "BOOKED" },
+      data: { status: "AVAILABLE", bookingId: null },
+    });
+    await tx.bookingAuditLog.create({ data: { bookingId: payment.bookingId, action: "PAYMENT_FAILED", metadata: { code: input.code ?? null } } });
+    const booking = await tx.booking.findUnique({ where: { id: payment.bookingId }, select: { id: true, tripId: true, userId: true } });
+    return booking ? { ...booking, holds } : null;
   }, { isolationLevel: "Serializable" });
-  if (!changed) return;
-  const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: input.orderId }, include: { booking: { include: { seatReservations: { select: { seatTemplateId: true } } } } } });
-  if (payment) {
-    const expired = payment.booking.status === "EXPIRED";
-    await publishBookingEvent(payment.booking.tripId, "payment_failed", { bookingId: payment.bookingId, code: input.code ?? null });
-    if (expired) await publishBookingEvent(payment.booking.tripId, "seat_released", { tripId: payment.booking.tripId, seatTemplateIds: payment.booking.seatReservations.map((hold) => hold.seatTemplateId) });
+  if (!result) return;
+  const keys = result.holds.map((hold) => seatLockKey(hold.scheduleId, hold.seatTemplateId));
+  if (keys.length) {
+    await releaseSeatLocks(keys, result.userId);
+    await publishBookingEvent(result.tripId, "seat_released", { tripId: result.tripId, seatTemplateIds: result.holds.map((hold) => hold.seatTemplateId) });
   }
+  await invalidateSeatCache(result.tripId);
+  await publishBookingEvent(result.tripId, "payment_failed", { bookingId: result.id, code: input.code ?? null });
 }

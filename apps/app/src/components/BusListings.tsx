@@ -83,7 +83,7 @@ export function BusListings() {
             </View>
             <View style={{ alignItems: 'flex-end' }}>
               <Text style={{ fontSize: 12, color: colors.gray500 }}>{t('startingFrom')}</Text>
-              <Text style={{ fontSize: 24, fontWeight: '800', color: colors.brand700 }}>{formatINR(trip.fare)}</Text>
+              <Text style={{ fontSize: 24, fontWeight: '800', color: colors.brand700 }}>{formatINR(trip.baseFare ?? trip.fare)}</Text>
             </View>
           </View>
           {trip.bus.description ? <Text style={{ color: colors.gray700 }}>{trip.bus.description}</Text> : null}

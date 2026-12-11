@@ -15,7 +15,8 @@ const seatSchema = z.object({
   deck: z.enum(["LOWER", "UPPER"]),
   type: z.enum(["SEATER", "SLEEPER"]),
   orientation: z.enum(["VERTICAL", "HORIZONTAL"]),
-  price: z.number().min(0),
+  addOn: z.number().min(0).optional().default(0),
+  price: z.number().min(0).optional(),
   genderRestriction: z.enum(["ANY", "FEMALE", "MALE"]),
   status: z.enum(["AVAILABLE", "LOCKED", "BOOKED"]),
 });
@@ -50,6 +51,7 @@ export async function GET() {
   return NextResponse.json(buses.map((bus) => {
     const busId = String(bus._id);
     const layout = layoutByBus.get(busId);
+    const seats = layout?.seats as unknown as Array<{ addOn?: number; price?: number }> | undefined;
     return {
       id: busId,
       busNumber: bus.busNumber,
@@ -60,7 +62,7 @@ export async function GET() {
       cols: layout?.cols || 0,
       seatCount: layout?.seats.length || 0,
       decks: layout?.decks || [],
-      seats: layout?.seats || [],
+      seats: seats?.map((seat) => ({ ...seat, addOn: seat.addOn ?? 0, price: seat.price ?? 0 })) || [],
     };
   }));
 }
@@ -138,6 +140,7 @@ export async function POST(req: NextRequest) {
               type: seat.type === "SEATER" ? "SEAT" : "SLEEPER",
               rowSpan: 1,
               colSpan: 1,
+              addOn: seat.addOn,
               xPosition: seat.col,
               yPosition: seat.row,
             })),
@@ -161,6 +164,7 @@ export async function POST(req: NextRequest) {
                 type: seat.type === "SEATER" ? "SEAT" : "SLEEPER",
                 rowSpan: 1,
                 colSpan: 1,
+                addOn: seat.addOn,
                 xPosition: seat.col,
                 yPosition: seat.row,
               })),

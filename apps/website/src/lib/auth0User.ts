@@ -9,6 +9,7 @@ const userSelect = {
   emailVerified: true,
   language: true,
   role: true,
+  isActive: true,
   bannedUntil: true,
 } as const;
 

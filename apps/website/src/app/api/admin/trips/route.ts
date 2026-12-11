@@ -12,7 +12,11 @@ const tripSchema = z.object({
   travelDate: z.string(), // ISO date, e.g. "2026-10-05"
   departureTime: z.string(), // full ISO datetime
   arrivalTime: z.string(), // full ISO datetime
-  fare: z.number().positive(),
+  baseFare: z.number().positive().optional(),
+  fare: z.number().positive().optional(),
+}).refine((value) => value.baseFare !== undefined || value.fare !== undefined, {
+  message: "Base fare per seat is required",
+  path: ["baseFare"],
 });
 
 export async function GET(req: NextRequest) {
@@ -148,7 +152,7 @@ export async function POST(req: NextRequest) {
           travelDate: new Date(parsed.data.travelDate),
           departureTime: new Date(parsed.data.departureTime),
           arrivalTime: new Date(parsed.data.arrivalTime),
-          fare: parsed.data.fare,
+          fare: parsed.data.baseFare ?? parsed.data.fare!,
           vehicleId: vehicle.id,
           seats: {
             create: vehicle.seatTemplates.map((template) => ({
@@ -215,7 +219,7 @@ export async function DELETE(req: NextRequest) {
     where: { id: tripId },
     include: {
       _count: { select: { bookings: true } },
-      bookings: { where: { status: "CONFIRMED" }, select: { id: true } },
+      bookings: { where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } }, select: { id: true } },
     },
   });
   if (!trip) return NextResponse.json({ error: "Trip not found" }, { status: 404 });

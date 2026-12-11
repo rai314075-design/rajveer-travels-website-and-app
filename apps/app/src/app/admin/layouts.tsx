@@ -26,7 +26,7 @@ type LayoutSeat = {
   deck: Deck;
   type: SeatType;
   orientation: Orientation;
-  price: number;
+  addOn: number;
   genderRestriction: GenderRestriction;
   status: 'AVAILABLE' | 'LOCKED' | 'BOOKED';
 };
@@ -60,7 +60,7 @@ function emptySeat(row: number, col: number, deck: Deck): LayoutSeat {
     deck,
     type: 'SEATER',
     orientation: 'VERTICAL',
-    price: 0,
+    addOn: 0,
     genderRestriction: 'ANY',
     status: 'AVAILABLE',
   };
@@ -412,7 +412,7 @@ export default function AdminLayoutsScreen() {
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {(['VERTICAL', 'HORIZONTAL'] as Orientation[]).map((orientation) => <Chip key={orientation} label={orientation} selected={selectedSeat.orientation === orientation} onPress={() => updateSelected('orientation', orientation)} />)}
               </View>
-              <Field label="Seat price (₹)" value={String(selectedSeat.price)} onChangeText={(value) => updateSelected('price', Number(value) || 0)} keyboardType="decimal-pad" />
+              <Field label="Extra charge for sleeper/seater (₹)" value={String(selectedSeat.addOn)} onChangeText={(value) => updateSelected('addOn', Number(value) || 0)} keyboardType="decimal-pad" />
               <Text style={{ color: colors.gray700, fontWeight: '600' }}>Gender restriction</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {(['ANY', 'FEMALE', 'MALE'] as GenderRestriction[]).map((restriction) => <Chip key={restriction} label={restriction === 'ANY' ? 'Anyone' : `${restriction} only`} selected={selectedSeat.genderRestriction === restriction} onPress={() => updateSelected('genderRestriction', restriction)} />)}

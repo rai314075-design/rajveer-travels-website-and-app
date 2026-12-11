@@ -23,7 +23,7 @@ export async function GET(
 
   const layout = await BusLayout.findOne({ busId: mongoBus._id }).lean();
   if (!layout) return NextResponse.json({ error: "Bus layout not configured" }, { status: 404 });
-  const mongoLayout = layout as unknown as { _id: unknown; rows: number; cols: number; decks: string[]; seats: unknown[] };
+  const mongoLayout = layout as unknown as { _id: unknown; rows: number; cols: number; decks: string[]; seats: Array<{ addOn?: number }> };
 
   return NextResponse.json({
     bus: { id: String(mongoBus._id), busNumber: mongoBus.busNumber, operator: mongoBus.operator, description: mongoBus.description || "" },
@@ -32,7 +32,7 @@ export async function GET(
       rows: mongoLayout.rows,
       cols: mongoLayout.cols,
       decks: mongoLayout.decks,
-      seats: mongoLayout.seats,
+      seats: mongoLayout.seats.map((seat) => ({ ...seat, addOn: seat.addOn ?? 0 })),
     },
   });
 }
@@ -59,7 +59,7 @@ export async function DELETE(
   // Check if the bus has upcoming trips with CONFIRMED bookings
   const trips = await prisma.trip.findMany({
     where: { busId: (mongoBus._id as string), isActive: true, departureTime: { gt: new Date() } },
-    include: { _count: { select: { bookings: { where: { status: "CONFIRMED" } } } } },
+    include: { _count: { select: { bookings: { where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } } } } } },
   });
 
   if (trips.some((trip) => trip._count.bookings > 0)) {

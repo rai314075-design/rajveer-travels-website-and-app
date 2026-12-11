@@ -15,7 +15,13 @@ export async function GET(req: NextRequest) {
   const tripId = new URL(req.url).searchParams.get("tripId");
   try {
     const bookings = await prisma.booking.findMany({
-      where: tripId ? { tripId } : undefined,
+      where: {
+        status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] },
+        paymentStatus: "PAID",
+        payment: { is: { status: "PAID" } },
+        bookingCode: { not: null },
+        ...(tripId ? { tripId } : {}),
+      },
       orderBy: { createdAt: "desc" },
       include: {
         user: { select: { id: true, name: true, email: true, phone: true } },
@@ -44,7 +50,7 @@ export async function GET(req: NextRequest) {
         status: booking.status,
         cancelledAt: booking.cancelledAt,
         cancelledByAdmin: booking.cancelledByAdmin,
-        ticketCode: booking.ticketCode,
+        ticketCode: booking.bookingCode,
         boardedAt: booking.boardedAt,
         boardingRecords: booking.boardingRecords,
         scanLogs: booking.scanLogs,

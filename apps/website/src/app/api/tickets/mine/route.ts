@@ -6,7 +6,8 @@ export const dynamic = "force-dynamic";
 
 function serializeTicket(booking: {
   id: string;
-  ticketCode: string;
+  ticketCode: string | null;
+  bookingCode: string | null;
   status: string;
   totalAmount: unknown;
   createdAt: Date;
@@ -30,7 +31,7 @@ function serializeTicket(booking: {
     : Array.isArray(savedSeatNumbers) ? savedSeatNumbers.filter((seat): seat is string => typeof seat === "string") : [];
   return {
     id: booking.id,
-    ticketCode: booking.ticketCode,
+    ticketCode: booking.bookingCode ?? booking.ticketCode,
     status: booking.status,
     totalAmount: Number(booking.totalAmount),
     createdAt: booking.createdAt,
@@ -62,7 +63,13 @@ function serializeTicket(booking: {
 
 async function getTickets(userId: string) {
   const bookings = await prisma.booking.findMany({
-    where: { userId },
+    where: {
+      userId,
+      paymentStatus: "PAID",
+      payment: { is: { status: "PAID" } },
+      status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] },
+      bookingCode: { not: null },
+    },
     orderBy: { trip: { departureTime: "asc" } },
     include: {
       seats: { select: { seatNumber: true } },
@@ -82,7 +89,7 @@ async function getTickets(userId: string) {
 
   return bookings.map((booking) => {
     const ticket = serializeTicket(booking);
-    return { ...ticket, qrToken: booking.status === "CONFIRMED" ? booking.ticket?.qrToken : undefined };
+    return { ...ticket, qrToken: booking.paymentStatus === "PAID" ? booking.ticket?.qrToken : undefined };
   });
 }
 

@@ -125,7 +125,9 @@ export async function PATCH(req: NextRequest) {
         },
       });
       if (!isFullyCanceled && refund.booking.ticket) {
-        const qrToken = await signTicketQr({ bookingId: refund.bookingId, tripId: refund.booking.tripId, ticketCode: refund.booking.ticketCode, seatNumbers: remainingNumbers, expiresAt: new Date(refund.booking.trip.departureTime.getTime() + 24 * 60 * 60 * 1000) });
+        const ticketCode = refund.booking.bookingCode;
+        if (!ticketCode) throw new Error("Confirmed booking is missing its public booking code");
+        const qrToken = await signTicketQr({ bookingId: refund.bookingId, tripId: refund.booking.tripId, ticketCode, seatNumbers: remainingNumbers, expiresAt: new Date(refund.booking.trip.departureTime.getTime() + 24 * 60 * 60 * 1000) });
         const oldPayload = refund.booking.ticket.payload as Record<string, unknown>;
         await tx.ticket.update({ where: { bookingId: refund.bookingId }, data: { qrToken, payload: { ...oldPayload, seatNumbers: remainingNumbers } } });
       }

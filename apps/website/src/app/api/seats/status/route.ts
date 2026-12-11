@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import type { Deck, SeatType, ReservationStatus, SeatState } from "@/types/seat";
+import type { ReservationStatus, SeatState } from "@/types/seat";
 import { cacheSeatMap, getCachedSeatMap } from "@/lib/redis";
 export const dynamic = "force-dynamic";
 
@@ -32,6 +32,7 @@ export async function GET(req: NextRequest) {
   const cached = await getCachedSeatMap<{
     tripId: string;
     seats: SeatState[];
+    baseFare: number;
     totalSeats: number;
     availableSeats: number;
     remainingSeats: number;
@@ -53,11 +54,13 @@ export async function GET(req: NextRequest) {
   // Verify the trip exists
   const trip = await prisma.trip.findUnique({
     where: { id: tripId },
-    select: { id: true, busId: true },
+    select: { id: true, busId: true, fare: true, seats: { select: { seatNumber: true, status: true, lockedUntil: true } } },
   });
   if (!trip) {
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   }
+  const legacySeats = new Map(trip.seats.map((seat) => [seat.seatNumber, seat]));
+  const now = new Date();
 
   // Fetch seat templates + their reservations in one query
   const seatTemplates = await prisma.seatTemplate.findMany({
@@ -72,6 +75,7 @@ export async function GET(req: NextRequest) {
       id: true,
       seatNumber: true,
       type: true,
+      addOn: true,
       deck: true,
       rowSpan: true,
       colSpan: true,
@@ -92,6 +96,27 @@ export async function GET(req: NextRequest) {
   // Build the response payload expected by the UI
   const seats = seatTemplates.flatMap((tpl): SeatState[] => {
     const res = tpl.reservations[0];
+    const legacySeat = legacySeats.get(tpl.seatNumber);
+    const legacyLocked = legacySeat?.status === "LOCKED" && legacySeat.lockedUntil !== null && legacySeat.lockedUntil > now;
+    if (legacySeat?.status === "BOOKED" || legacyLocked) {
+      return [{
+        seatTemplateId: tpl.id,
+        seatNumber: tpl.seatNumber,
+        type: tpl.type,
+        baseFare: Number(trip.fare),
+        addOn: Number(tpl.addOn),
+        amount: Number(trip.fare) + Number(tpl.addOn),
+        deck: tpl.deck,
+        status: legacySeat.status === "BOOKED" ? "BOOKED" : "LOCKED",
+        lockedAt: null,
+        lockedUntil: legacySeat.lockedUntil?.toISOString() ?? null,
+        bookingId: null,
+        rowSpan: tpl.rowSpan,
+        colSpan: tpl.colSpan,
+        xPosition: tpl.xPosition,
+        yPosition: tpl.yPosition,
+      }];
+    }
     if (!res) {
       // Defensive: if no reservation row exists, treat as AVAILABLE
       return [
@@ -99,6 +124,9 @@ export async function GET(req: NextRequest) {
           seatTemplateId: tpl.id,
           seatNumber: tpl.seatNumber,
           type: tpl.type,
+          baseFare: Number(trip.fare),
+          addOn: Number(tpl.addOn),
+          amount: Number(trip.fare) + Number(tpl.addOn),
           deck: tpl.deck,
           status: "AVAILABLE" as ReservationStatus,
           lockedAt: null,
@@ -111,12 +139,15 @@ export async function GET(req: NextRequest) {
       ];
     }
 
-    const isExpired = ["LOCKED", "PAYMENT_PENDING"].includes(res.status) && res.lockedUntil !== null && res.lockedUntil <= new Date();
+    const isExpired = ["LOCKED", "PAYMENT_PENDING"].includes(res.status) && res.lockedUntil !== null && res.lockedUntil <= now;
     return [
       {
         seatTemplateId: tpl.id,
         seatNumber: tpl.seatNumber,
         type: tpl.type,
+        baseFare: Number(trip.fare),
+        addOn: Number(tpl.addOn),
+        amount: Number(trip.fare) + Number(tpl.addOn),
         deck: tpl.deck,
         status: isExpired ? "AVAILABLE" : res.status as ReservationStatus,
         lockedAt: isExpired ? null : res.lockedAt ? res.lockedAt.toISOString() : null,
@@ -133,6 +164,7 @@ export async function GET(req: NextRequest) {
   const availableSeats = seats.filter((seat) => seat.status === "AVAILABLE").length;
   const payload = {
     tripId,
+    baseFare: Number(trip.fare),
     seats,
     totalSeats: seats.length,
     availableSeats,
