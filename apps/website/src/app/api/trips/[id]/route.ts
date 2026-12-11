@@ -40,8 +40,6 @@ export async function GET(
           upiId: true,
           paymentQrUrl: true,
           ownerPhone: true,
-          pickupLocation: true,
-          dropLocation: true,
           isSoldOut: true,
           soldOutAt: true,
           createdAt: true,

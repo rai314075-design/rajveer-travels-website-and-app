@@ -167,13 +167,15 @@ model Bus {
   upiId             String?
   paymentQrUrl      String?
   ownerPhone        String?
-  pickupLocation    String?
-  dropLocation      String?
+  routeId           String?
+  route             Route?   @relation(fields: [routeId], references: [id])
   isSoldOut         Boolean  @default(false)
   soldOutAt         DateTime?
   createdAt         DateTime @default(now())
   trips             Trip[]
   operatorInformation OperatorInformation?
+
+  @@index([routeId])
 }
 
 model Route {
@@ -190,6 +192,7 @@ model Route {
   durationMins  Int
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
+  buses         Bus[]
   trips         Trip[]
 
   @@index([source, destination])

@@ -14,8 +14,7 @@ const busSchema = z.object({
   upiId: z.string().trim().max(255).optional().or(z.literal("")),
   paymentQrUrl: z.string().trim().max(2048).optional().or(z.literal("")),
   ownerPhone: z.string().trim().max(30).optional().or(z.literal("")),
-  pickupLocation: z.string().trim().max(200).optional().or(z.literal("")),
-  dropLocation: z.string().trim().max(200).optional().or(z.literal("")),
+  routeId: z.string().min(1).nullable().optional(),
 });
 
 export async function GET() {
@@ -34,8 +33,8 @@ export async function GET() {
       upiId: true,
       paymentQrUrl: true,
       ownerPhone: true,
-      pickupLocation: true,
-      dropLocation: true,
+      routeId: true,
+      route: { select: { id: true, source: true, destination: true, pickupPoint: true, dropPoint: true } },
       isSoldOut: true,
       soldOutAt: true,
       createdAt: true,
@@ -54,14 +53,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
+  const routeId = parsed.data.routeId || null;
+  if (routeId) {
+    const route = await prisma.route.findUnique({ where: { id: routeId }, select: { id: true } });
+    if (!route) return NextResponse.json({ error: "Route not found" }, { status: 404 });
+  }
+
   const normalizedData = {
     ...parsed.data,
+    routeId,
     description: parsed.data.description?.trim() || null,
     upiId: parsed.data.upiId?.trim() || null,
     paymentQrUrl: parsed.data.paymentQrUrl?.trim() || null,
     ownerPhone: parsed.data.ownerPhone?.trim() || null,
-    pickupLocation: parsed.data.pickupLocation?.trim() || null,
-    dropLocation: parsed.data.dropLocation?.trim() || null,
   };
 
   try {
@@ -79,8 +83,8 @@ export async function POST(req: NextRequest) {
         upiId: true,
         paymentQrUrl: true,
         ownerPhone: true,
-        pickupLocation: true,
-        dropLocation: true,
+        routeId: true,
+        route: { select: { id: true, source: true, destination: true, pickupPoint: true, dropPoint: true } },
         isSoldOut: true,
         soldOutAt: true,
         createdAt: true,

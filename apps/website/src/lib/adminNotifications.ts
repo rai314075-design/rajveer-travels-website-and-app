@@ -7,8 +7,8 @@ type BookingAlert = {
   customerPhone: string | null;
   busNumber: string;
   busOwnerPhone: string | null;
-  pickupLocation: string | null;
-  dropLocation: string | null;
+  pickupPoint: string | null;
+  dropPoint: string | null;
   departureTime: Date;
   source: string;
   destination: string;
@@ -28,8 +28,8 @@ function messageFor(alert: BookingAlert) {
     `Bus: ${alert.busNumber}`,
   ];
   if (alert.busOwnerPhone) lines.push(`Bus Owner: ${alert.busOwnerPhone}`);
-  if (alert.pickupLocation) lines.push(`Pickup: ${alert.pickupLocation}`);
-  if (alert.dropLocation) lines.push(`Drop: ${alert.dropLocation}`);
+  if (alert.pickupPoint) lines.push(`Pickup: ${alert.pickupPoint}`);
+  if (alert.dropPoint) lines.push(`Drop: ${alert.dropPoint}`);
   lines.push(`Time: ${alert.departureTime.toLocaleString()}`, `Route: ${alert.source} to ${alert.destination}`);
   return lines.join("\n");
 }

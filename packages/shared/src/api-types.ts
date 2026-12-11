@@ -193,8 +193,6 @@ export const BookingDetailSchema = z.object({
       operator: z.string(),
       type: z.string(),
       ownerPhone: z.string().nullable(),
-      pickupLocation: z.string().nullable(),
-      dropLocation: z.string().nullable(),
     }),
     route: z.object({
       source: z.string(),
@@ -539,8 +537,6 @@ export const SoldOutBusSchema = z.object({
   operator: z.string(),
   type: z.string(),
   totalSeats: z.number().int().positive(),
-  pickupLocation: z.string().nullable(),
-  dropLocation: z.string().nullable(),
   isSoldOut: z.boolean(),
   soldOutAt: z.string().nullable(),
   tripId: z.string(),

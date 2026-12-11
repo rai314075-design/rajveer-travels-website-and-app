@@ -18,9 +18,11 @@ type Bus = {
   upiId?: string | null;
   paymentQrUrl?: string | null;
   ownerPhone?: string | null;
-  pickupLocation?: string | null;
-  dropLocation?: string | null;
+  routeId: string | null;
+  route: RouteOption | null;
 };
+
+type RouteOption = { id: string; source: string; destination: string; pickupPoint?: string | null; dropPoint?: string | null };
 
 const busTypes: { value: BusType; label: string }[] = [
   { value: 'AC_SEATER', label: 'AC seater' },
@@ -38,7 +40,14 @@ export default function AdminBusesScreen() {
     enabled: ready && user?.role === 'ADMIN',
     staleTime: 30_000,
   });
+  const routesQuery = useQuery({
+    queryKey: ['admin-routes'],
+    queryFn: () => api<RouteOption[]>('/api/admin/routes'),
+    enabled: ready && user?.role === 'ADMIN',
+    staleTime: 30_000,
+  });
   const buses = busesQuery.data ?? [];
+  const routes = routesQuery.data ?? [];
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -49,8 +58,7 @@ export default function AdminBusesScreen() {
   const [upiId, setUpiId] = useState('');
   const [paymentQrUrl, setPaymentQrUrl] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
-  const [pickupLocation, setPickupLocation] = useState('');
-  const [dropLocation, setDropLocation] = useState('');
+  const [routeId, setRouteId] = useState('');
 
   async function addBus() {
     setError('');
@@ -66,7 +74,7 @@ export default function AdminBusesScreen() {
         method: 'POST',
         body: {
           busNumber: busNumber.trim(), type, totalSeats: seatCount,
-          description, upiId, paymentQrUrl, ownerPhone, pickupLocation, dropLocation,
+          description, upiId, paymentQrUrl, ownerPhone, routeId: routeId || null,
         },
       });
       queryClient.setQueryData<Bus[]>(['admin-buses'], (current = []) => [created, ...current.filter((bus) => bus.id !== created.id)]);
@@ -76,8 +84,7 @@ export default function AdminBusesScreen() {
       setUpiId('');
       setPaymentQrUrl('');
       setOwnerPhone('');
-      setPickupLocation('');
-      setDropLocation('');
+      setRouteId('');
       setSuccess(`${created.busNumber} was added to the shared fleet.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not add bus.');
@@ -135,14 +142,24 @@ export default function AdminBusesScreen() {
         <Text style={{ color: colors.gray700, fontWeight: '600' }}>Bus type</Text>
         <Text style={{ color: colors.gray500, fontSize: 12 }}>Choose the closest type; seat configuration is set in Layout Builder.</Text>
         <ScreenChips selected={type} onSelect={setType} />
+        <Text style={{ color: colors.gray700, fontWeight: '600' }}>Default route (optional)</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Chip label="No default route" selected={!routeId} onPress={() => setRouteId('')} />
+          {routes.map((route) => (
+            <Chip
+              key={route.id}
+              label={`${route.source} → ${route.destination}`}
+              selected={routeId === route.id}
+              onPress={() => setRouteId(route.id)}
+            />
+          ))}
+        </View>
         <Field label="Total seats" value={totalSeats} onChangeText={setTotalSeats} keyboardType="number-pad" />
         <Field label="Description (optional)" value={description} onChangeText={setDescription} multiline maxLength={1000} placeholder="Amenities and onboard services" />
         <Field label="UPI ID (optional)" value={upiId} onChangeText={setUpiId} autoCapitalize="none" placeholder="name@upi" />
         <Field label="Payment QR image URL (optional)" value={paymentQrUrl} onChangeText={setPaymentQrUrl} autoCapitalize="none" keyboardType="url" />
         <Field label="Owner phone (optional)" value={ownerPhone} onChangeText={setOwnerPhone} keyboardType="phone-pad" />
-        <Field label="Pickup location (optional)" value={pickupLocation} onChangeText={setPickupLocation} />
-        <Field label="Drop location (optional)" value={dropLocation} onChangeText={setDropLocation} />
-        {error || busesQuery.error ? <Notice tone="error">{error || (busesQuery.error instanceof Error ? busesQuery.error.message : 'Could not load buses.')}</Notice> : null}
+        {error || busesQuery.error || routesQuery.error ? <Notice tone="error">{error || (busesQuery.error instanceof Error ? busesQuery.error.message : routesQuery.error instanceof Error ? routesQuery.error.message : 'Could not load buses or routes.')}</Notice> : null}
         {success ? <Notice tone="success">{success}</Notice> : null}
         <Button title="Add bus" onPress={() => void addBus()} loading={saving} disabled={!busNumber.trim()} />
       </Card>
@@ -157,7 +174,7 @@ export default function AdminBusesScreen() {
           {bus.upiId ? <Text style={{ color: colors.brand700 }}>UPI: {bus.upiId}</Text> : null}
           {bus.paymentQrUrl ? <Text style={{ color: colors.gray600 }} numberOfLines={2}>Payment QR: {bus.paymentQrUrl}</Text> : null}
           {bus.ownerPhone ? <Text style={{ color: colors.gray600 }}>Owner: {bus.ownerPhone}</Text> : null}
-          {bus.pickupLocation || bus.dropLocation ? <Text style={{ color: colors.gray600 }}>{bus.pickupLocation || 'Any pickup'} → {bus.dropLocation || 'Any drop'}</Text> : null}
+          {bus.route ? <Text style={{ color: colors.gray600 }}>Default route: {bus.route.source} → {bus.route.destination}</Text> : null}
           <Button title="Remove bus" variant="danger" small onPress={() => removeBus(bus)} />
         </Card>
       ))}

@@ -51,7 +51,7 @@ export async function GET(req: Request) {
           select: {
             departureTime: true,
             arrivalTime: true,
-            bus: { select: { busNumber: true, ownerPhone: true, pickupLocation: true, dropLocation: true } },
+            bus: { select: { busNumber: true, ownerPhone: true } },
             route: { select: { source: true, destination: true, pickupPoint: true, dropPoint: true } },
           },
         },

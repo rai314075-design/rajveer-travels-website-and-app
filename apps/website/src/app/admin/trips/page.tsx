@@ -10,7 +10,7 @@ import {
   type TripJourneyStatus,
 } from "@rajveer/shared";
 
-type Bus = { id: string; busNumber: string; ownerPhone?: string | null; pickupLocation?: string | null; dropLocation?: string | null };
+type Bus = { id: string; busNumber: string; ownerPhone?: string | null };
 type RouteRow = { id: string; source: string; destination: string; pickupPoint?: string | null; dropPoint?: string | null };
 type Vehicle = { id: string; name: string; totalDecks: number; seatTemplates?: unknown[] };
 type Trip = {

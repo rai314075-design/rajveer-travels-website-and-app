@@ -47,8 +47,6 @@ export async function GET(req: NextRequest) {
           upiId: true,
           paymentQrUrl: true,
           ownerPhone: true,
-          pickupLocation: true,
-          dropLocation: true,
           isSoldOut: true,
           soldOutAt: true,
           createdAt: true,

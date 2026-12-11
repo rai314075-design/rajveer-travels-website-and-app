@@ -15,8 +15,16 @@ type Bus = {
   upiId?: string | null;
   paymentQrUrl?: string | null;
   ownerPhone?: string | null;
-  pickupLocation?: string | null;
-  dropLocation?: string | null;
+  routeId: string | null;
+  route: RouteOption | null;
+};
+
+type RouteOption = {
+  id: string;
+  source: string;
+  destination: string;
+  pickupPoint: string | null;
+  dropPoint: string | null;
 };
 
 type EditableBusInfo = {
@@ -32,6 +40,7 @@ type EditableBusInfo = {
 
 export default function AdminBusesPage() {
   const queryClient = useQueryClient();
+  const busInputClass = "w-full min-w-0 h-10 border rounded-lg px-3 py-2 text-sm";
   const [form, setForm] = useState({
     busNumber: "",
     type: "AC_SEATER",
@@ -41,8 +50,7 @@ export default function AdminBusesPage() {
     upiId: "",
     paymentQrUrl: "",
     ownerPhone: "",
-    pickupLocation: "",
-    dropLocation: "",
+    routeId: "",
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -55,6 +63,16 @@ export default function AdminBusesPage() {
     queryFn: async () => {
       const res = await fetch("/api/admin/buses");
       if (!res.ok) throw new Error("Failed to load buses");
+      return res.json();
+    },
+    staleTime: 60 * 1000,
+  });
+
+  const { data: routes = [], error: routesError } = useQuery<RouteOption[]>({
+    queryKey: ["admin-routes"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/routes");
+      if (!res.ok) throw new Error("Failed to load routes");
       return res.json();
     },
     staleTime: 60 * 1000,
@@ -74,6 +92,7 @@ export default function AdminBusesPage() {
         body: JSON.stringify({
           ...form,
           totalSeats: Number(form.totalSeats),
+          routeId: form.routeId || null,
           amenities: form.amenities.split(",").map((amenity) => amenity.trim()).filter(Boolean),
         }),
       });
@@ -86,7 +105,7 @@ export default function AdminBusesPage() {
         setError(data?.error?.formErrors?.join(", ") || "Failed to add bus");
         return;
       }
-      setForm({ busNumber: "", type: "AC_SEATER", totalSeats: 40, description: "", amenities: "", upiId: "", paymentQrUrl: "", ownerPhone: "", pickupLocation: "", dropLocation: "" });
+      setForm({ busNumber: "", type: "AC_SEATER", totalSeats: 40, description: "", amenities: "", upiId: "", paymentQrUrl: "", ownerPhone: "", routeId: "" });
       queryClient.invalidateQueries({ queryKey: ["admin-buses"] });
     } catch {
       setError("Could not connect to the server. Try again.");
@@ -176,7 +195,7 @@ export default function AdminBusesPage() {
         <p className="text-sm text-gray-500">Add buses here, configure their seats in Layout Builder, then <Link href="/admin/trips" className="font-semibold text-brand-700 underline">schedule a trip</Link> with an active route to make them available on the website and mobile app.</p>
       </div>
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow p-4 grid sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-8">
+      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow p-4 grid grid-cols-1 md:grid-cols-2 gap-3 mb-8">
         <div className="space-y-1">
           <label htmlFor="bus-number" className="text-sm font-medium text-gray-700">Bus number</label>
           <input
@@ -190,20 +209,32 @@ export default function AdminBusesPage() {
             required
             aria-invalid={Boolean(busNumberError)}
             aria-describedby={busNumberError ? "bus-number-error" : undefined}
-            className="w-full border rounded-lg px-3 py-2"
+            className={busInputClass}
           />
           {busNumberError && <p id="bus-number-error" className="text-sm text-red-600">{busNumberError}</p>}
         </div>
         <select
           value={form.type}
           onChange={(e) => setForm({ ...form, type: e.target.value })}
-          className="border rounded-lg px-3 py-2"
+          className={busInputClass}
         >
           <option value="AC_SEATER">AC Seater</option>
           <option value="AC_SLEEPER">AC Sleeper</option>
           <option value="NON_AC_SEATER">Non-AC Seater</option>
           <option value="NON_AC_SLEEPER">Non-AC Sleeper</option>
         </select>
+        <select
+          aria-label="Default route (optional)"
+          value={form.routeId}
+          onChange={(e) => setForm({ ...form, routeId: e.target.value })}
+          className="w-full min-w-0 h-10 border rounded-lg px-3 py-2 text-sm"
+        >
+          <option value="">No default route</option>
+          {routes.map((route) => (
+            <option key={route.id} value={route.id}>{route.source} → {route.destination}</option>
+          ))}
+        </select>
+        {routesError instanceof Error && <p className="text-sm text-red-600 md:col-span-2">Could not load routes: {routesError.message}</p>}
         <input
           type="number"
           min={1}
@@ -211,7 +242,7 @@ export default function AdminBusesPage() {
           value={form.totalSeats}
           onChange={(e) => setForm({ ...form, totalSeats: Number(e.target.value) })}
           required
-          className="border rounded-lg px-3 py-2"
+          className={busInputClass}
         />
         <textarea
           placeholder="Bus description (amenities, comfort, onboard services)"
@@ -219,45 +250,33 @@ export default function AdminBusesPage() {
           onChange={(e) => setForm({ ...form, description: e.target.value })}
           maxLength={1000}
           rows={2}
-          className="border rounded-lg px-3 py-2 sm:col-span-2 lg:col-span-3"
+          className="w-full min-w-0 border rounded-lg px-3 py-2 text-sm md:col-span-2"
         />
         <input
           placeholder="Amenities (comma separated, e.g. water, blanket)"
           value={form.amenities}
           onChange={(e) => setForm({ ...form, amenities: e.target.value })}
-          className="border rounded-lg px-3 py-2 sm:col-span-2 lg:col-span-3"
+          className="w-full min-w-0 border rounded-lg px-3 py-2 text-sm md:col-span-2"
         />
         <input
           placeholder="UPI ID (name@upi)"
           value={form.upiId}
           onChange={(e) => setForm({ ...form, upiId: e.target.value })}
-          className="border rounded-lg px-3 py-2"
+          className="w-full min-w-0 border rounded-lg px-3 py-2 text-sm"
         />
         <input
           placeholder="QR image URL"
           value={form.paymentQrUrl}
           onChange={(e) => setForm({ ...form, paymentQrUrl: e.target.value })}
-          className="border rounded-lg px-3 py-2"
+          className="w-full min-w-0 border rounded-lg px-3 py-2 text-sm"
         />
         <input
           placeholder="Owner phone number"
           value={form.ownerPhone}
           onChange={(e) => setForm({ ...form, ownerPhone: e.target.value })}
-          className="border rounded-lg px-3 py-2"
+          className="w-full min-w-0 border rounded-lg px-3 py-2 text-sm"
         />
-        <input
-          placeholder="Pickup location"
-          value={form.pickupLocation}
-          onChange={(e) => setForm({ ...form, pickupLocation: e.target.value })}
-          className="border rounded-lg px-3 py-2"
-        />
-        <input
-          placeholder="Drop location"
-          value={form.dropLocation}
-          onChange={(e) => setForm({ ...form, dropLocation: e.target.value })}
-          className="border rounded-lg px-3 py-2"
-        />
-        <button type="submit" disabled={loading} className="lg:col-span-3 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 disabled:cursor-wait disabled:opacity-50">
+        <button type="submit" disabled={loading} className="w-full md:col-span-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 disabled:cursor-wait disabled:opacity-50">
           {loading ? "Adding..." : "Add Bus"}
         </button>
       </form>
@@ -276,7 +295,7 @@ export default function AdminBusesPage() {
               <div className="mt-2 text-sm text-gray-600 space-y-1">
                 {b.description && <p className="max-w-2xl text-gray-700">{b.description}</p>}
                 {b.ownerPhone && <div>Owner: {b.ownerPhone}</div>}
-                {(b.pickupLocation || b.dropLocation) && <div>{b.pickupLocation || "Any pickup"} → {b.dropLocation || "Any drop"}</div>}
+                {b.route && <div>Default route: {b.route.source} → {b.route.destination}</div>}
               </div>
               <button
                 type="button"
