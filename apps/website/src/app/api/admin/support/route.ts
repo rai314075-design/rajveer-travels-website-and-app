@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   const user = await adminUser(request);
   if (!user) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   const [complaints, refunds] = await Promise.all([
-    prisma.complaint.findMany({ where: user.role === "SUPER_ADMIN" ? {} : { booking: { is: ownedBookingWhere(user) } }, include: { user: { select: { id: true, name: true, email: true, phone: true } } }, orderBy: { createdAt: "desc" } }),
+    prisma.complaint.findMany({ where: user.role === "SUPER_ADMIN" ? {} : { booking: { is: ownedBookingWhere(user) } }, include: { user: { select: { id: true, name: true, email: true, phone: true } }, booking: { include: { trip: { include: { bus: { select: { busNumber: true } }, route: { select: { source: true, destination: true } } } } } } }, orderBy: { createdAt: "desc" } }),
     prisma.refundRequest.findMany({
       where: { booking: ownedBookingWhere(user) },
       include: {

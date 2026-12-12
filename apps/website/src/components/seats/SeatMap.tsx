@@ -94,7 +94,7 @@ export function SeatMap({
       }
 
       const data = await res.json();
-      showMessage("success", `Seats locked for 10 minutes`);
+      showMessage("success", `Seats locked for 5 minutes`);
       // Clear selection after successful lock
       const prev = [...selectedSeats];
       setSelectedSeats([]);

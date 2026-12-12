@@ -8,7 +8,7 @@ import { publishBookingEvent } from "@/lib/bookingEvents";
 
 export const dynamic = "force-dynamic";
 
-const LOCK_DURATION_MINUTES = 10;
+const LOCK_DURATION_MINUTES = 5;
 
 const lockSchema = z.object({
   tripId: z.string(),
@@ -21,7 +21,7 @@ const lockSchema = z.object({
 /**
  * POST /api/seats/lock
  *
- * Locks the requested seats for 10 minutes so the user can proceed to
+ * Locks the requested seats for 5 minutes so the user can proceed to
  * payment without someone else grabbing them.
  *
  * Concurrency safety:
@@ -160,7 +160,7 @@ export async function POST(req: NextRequest) {
   const response = NextResponse.json(
     {
       success: true,
-      message: "Seats held for 10 minutes",
+      message: `Seats held for ${LOCK_DURATION_MINUTES} minutes`,
       lockedUntil: result.lockedUntil,
       expiresAt: result.lockedUntil,
     },

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-type Complaint = { id: string; category: string; message: string; status: string; user: { name: string; email: string; phone: string | null } };
+type Complaint = { id: string; category: string; message: string; status: string; user: { name: string; email: string; phone: string | null }; booking?: { id: string; status: string; trip: { departureTime: string; bus: { busNumber: string }; route: { source: string; destination: string } } } | null };
 type Refund = { id: string; amount: string; upiId: string; reason?: string | null; note?: string | null; seatNumbers?: unknown; status: string; createdAt: string; user: { name: string; email: string; phone: string | null }; booking: { id: string; status: string; payment?: { amount: string | number } | null; trip: { departureTime: string; bus: { busNumber: string }; route: { source: string; destination: string } } } };
 
 export default function AdminSupportPage() {
@@ -37,7 +37,7 @@ export default function AdminSupportPage() {
 
   return <div className="space-y-8">
     <h1 className="text-2xl font-bold">Complaints & Refunds</h1>
-    <section><h2 className="mb-3 text-xl font-semibold">Complaints</h2><div className="space-y-3">{complaints.map((item) => <div key={item.id} className="rounded-xl bg-white p-4 shadow"><p className="font-semibold">{item.category} — {item.user.name}</p><p className="text-sm text-gray-500">{item.user.email} · {item.user.phone || "No phone"}</p><p className="my-2">{item.message}</p>{item.status !== "RESOLVED" && <button onClick={() => void action("COMPLAINT", item.id, "RESOLVE")} className="rounded-lg bg-brand-600 px-3 py-2 text-sm text-white">Mark resolved</button>}</div>)}</div></section>
+    <section><h2 className="mb-3 text-xl font-semibold">Complaints</h2><div className="space-y-3">{complaints.map((item) => <div key={item.id} className="rounded-xl bg-white p-4 shadow"><p className="font-semibold">{item.category} — {item.user.name}</p><p className="text-sm text-gray-500">{item.user.email} · {item.user.phone || "No phone"}</p>{item.booking ? <p className="mt-1 text-sm text-gray-600">Bus {item.booking.trip.bus.busNumber} � {item.booking.trip.route.source} to {item.booking.trip.route.destination} � {new Date(item.booking.trip.departureTime).toLocaleString()} � Booking {item.booking.id} ({item.booking.status})</p> : <p className="mt-1 text-sm text-gray-500">No booking was linked to this complaint.</p>}<p className="my-2">{item.message}</p>{item.status !== "RESOLVED" && <button onClick={() => void action("COMPLAINT", item.id, "RESOLVE")} className="rounded-lg bg-brand-600 px-3 py-2 text-sm text-white">Mark resolved</button>}</div>)}</div></section>
     <section><h2 className="mb-3 text-xl font-semibold">Cancellation requests</h2><div className="space-y-3">{refunds.map((item) => { const olderThan6h = item.status === "REQUESTED" && Date.now() - Date.parse(item.createdAt) > 6 * 60 * 60 * 1000; const elapsedHours = Math.floor((Date.now() - Date.parse(item.createdAt)) / 3600000); return <div key={item.id} className={`rounded-xl bg-white p-4 shadow ${olderThan6h ? "border-l-4 border-amber-500" : ""}`}>
       <p className="font-semibold">{item.user.name} — INR {item.amount}</p>
       <p className="text-sm text-gray-500">{item.user.email} · {item.user.phone ? <a className="text-brand-700 underline" href={`tel:${item.user.phone}`}>{item.user.phone}</a> : "No phone"} · Requested {new Date(item.createdAt).toLocaleString()}</p>

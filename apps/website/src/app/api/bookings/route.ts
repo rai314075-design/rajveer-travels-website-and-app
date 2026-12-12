@@ -208,7 +208,7 @@ export async function POST(req: NextRequest) {
       const totalBaseFare = baseFarePerSeat.mul(priceLines.length);
       const totalAddOn = priceLines.reduce((sum, line) => sum.add(line.addOn), new Prisma.Decimal(0));
       const totalAmount = priceLines.reduce((sum, line) => sum.add(line.total), new Prisma.Decimal(0));
-      const holdExpiresAt = new Date(now.getTime() + 10 * 60 * 1000);
+      const holdExpiresAt = new Date(now.getTime() + 5 * 60 * 1000);
 
       const booking = await tx.booking.create({
         data: {
