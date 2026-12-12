@@ -78,7 +78,7 @@ export async function GET(request: NextRequest, { params }: { params: { adminId:
   }
   await connectMongo();
   const [items, total] = await Promise.all([
-    Notification.find({ userId: admin.id }).select("type title message read meta createdAt").sort({ createdAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
+    Notification.find({ userId: admin.id }).select("type title message read link busId tripId bookingId complaintId createdAt").sort({ createdAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
     Notification.countDocuments({ userId: admin.id }),
   ]);
   return NextResponse.json({ admin, items, page, pageSize, total });

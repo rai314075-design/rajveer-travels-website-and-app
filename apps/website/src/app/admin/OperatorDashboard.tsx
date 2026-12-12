@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 
-export default async function OperatorDashboard({ ownerId, showRevenue = false }: { ownerId: string; showRevenue?: boolean }) {
+export default async function OperatorDashboard({ ownerId, showRevenue = false, readOnly = false }: { ownerId: string; showRevenue?: boolean; readOnly?: boolean }) {
   const monthStart = new Date();
   monthStart.setDate(1);
   monthStart.setHours(0, 0, 0, 0);
@@ -34,9 +34,10 @@ export default async function OperatorDashboard({ ownerId, showRevenue = false }
       </header>
       <section className="grid grid-cols-2 items-stretch gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         {cards.map(([label, count, href]) => (
-          <Link key={label} href={href} className="flex min-w-0 flex-col justify-between rounded-xl border bg-white p-4 shadow-sm hover:border-brand-300 sm:p-5">
-            <p className="text-2xl font-bold sm:text-3xl">{count}</p>
-            <p className="mt-2 break-words text-sm text-gray-600">{label}</p>
+          readOnly ? <article key={label} className="flex min-w-0 flex-col justify-between rounded-xl border bg-white p-4 shadow-sm sm:p-5">
+            <p className="text-2xl font-bold sm:text-3xl">{count}</p><p className="mt-2 break-words text-sm text-gray-600">{label}</p>
+          </article> : <Link key={label} href={href} className="flex min-w-0 flex-col justify-between rounded-xl border bg-white p-4 shadow-sm hover:border-brand-300 sm:p-5">
+            <p className="text-2xl font-bold sm:text-3xl">{count}</p><p className="mt-2 break-words text-sm text-gray-600">{label}</p>
           </Link>
         ))}
       </section>
@@ -47,7 +48,7 @@ export default async function OperatorDashboard({ ownerId, showRevenue = false }
       <section className="min-w-0 rounded-xl border bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-semibold">My Conductors</h2>
-          <Link href="/admin/conductors" className="text-sm font-medium text-brand-700">Manage assignments</Link>
+          {!readOnly && <Link href="/admin/conductors" className="text-sm font-medium text-brand-700">Manage assignments</Link>}
         </div>
         <ul className="mt-3 divide-y">
           {conductors.map(({ conductor }) => (

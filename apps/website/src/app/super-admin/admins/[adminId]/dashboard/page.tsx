@@ -23,5 +23,5 @@ export default async function ViewSecondaryAdminPage({ params, searchParams }: {
     data: { actorId: session.id, action: "SECONDARY_ADMIN_DASHBOARD_VIEWED", targetId: admin.id, after: { adminName: admin.name } },
   });
   const safeBackHref = searchParams.back?.startsWith("/admin/users?") ? searchParams.back : backHref;
-  return <ViewAsAdminDashboard adminId={admin.id} admin={admin} tab={searchParams.tab ?? "overview"} backHref={safeBackHref} overview={<OperatorDashboard ownerId={admin.id} showRevenue />} />;
+  return <ViewAsAdminDashboard adminId={admin.id} admin={admin} tab={searchParams.tab ?? "overview"} backHref={safeBackHref} overview={<OperatorDashboard ownerId={admin.id} showRevenue readOnly />} />;
 }
