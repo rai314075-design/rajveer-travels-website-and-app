@@ -89,24 +89,30 @@ export default function AdminTripsPage() {
     e.preventDefault();
     setLoading(true);
     setError("");
-    const res = await fetch("/api/admin/trips", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...form,
-        baseFare: Number(form.fare),
-        departureTime: `${form.travelDate}T${form.departureTime}:00`,
-        arrivalTime: `${form.travelDate}T${form.arrivalTime}:00`,
-      }),
-    });
-    setLoading(false);
-    if (!res.ok) {
-      const data = await res.json();
-      setError(data.error?.formErrors?.join(", ") || data.error || "Failed to schedule trip");
-      return;
+    try {
+      const res = await fetch("/api/admin/trips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          baseFare: Number(form.fare),
+          departureTime: `${form.travelDate}T${form.departureTime}:00`,
+          arrivalTime: `${form.travelDate}T${form.arrivalTime}:00`,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const error = data?.error;
+        setError(typeof error === "string" ? error : error?.formErrors?.join(", ") || "Failed to schedule trip. Please check the details and try again.");
+        return;
+      }
+      setForm({ busId: "", routeId: "", vehicleId: "", travelDate: "", departureTime: "", arrivalTime: "", fare: "" });
+      await queryClient.invalidateQueries({ queryKey: ["admin-trips"] });
+    } catch (cause) {
+      setError(cause instanceof Error ? `Could not reach the server: ${cause.message}` : "Could not reach the server. Please try again.");
+    } finally {
+      setLoading(false);
     }
-    setForm({ busId: "", routeId: "", vehicleId: "", travelDate: "", departureTime: "", arrivalTime: "", fare: "" });
-    queryClient.invalidateQueries({ queryKey: ["admin-trips"] });
   }
 
   const deleteMutation = useMutation({

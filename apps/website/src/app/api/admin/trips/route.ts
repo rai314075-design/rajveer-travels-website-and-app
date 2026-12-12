@@ -80,14 +80,28 @@ export async function POST(req: NextRequest) {
   const guard = await requireAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
-  const body = await req.json();
+  try {
+  const body = await req.json().catch(() => null);
   const parsed = tripSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
+  const travelDate = new Date(`${parsed.data.travelDate}T00:00:00.000Z`);
+  const departure = new Date(parsed.data.departureTime);
+  let arrival = new Date(parsed.data.arrivalTime);
+  if (Number.isNaN(travelDate.getTime()) || Number.isNaN(departure.getTime()) || Number.isNaN(arrival.getTime())) {
+    return NextResponse.json({ error: "Enter a valid travel date and departure and arrival times." }, { status: 400 });
+  }
+  // The form collects the time of day on one date. When arrival is earlier
+  // than departure, the service arrives the following day.
+  if (arrival <= departure) arrival = new Date(arrival.getTime() + 24 * 60 * 60 * 1000);
+
   const bus = await prisma.bus.findUnique({ where: { id: parsed.data.busId } });
   if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
+
+  const route = await prisma.route.findUnique({ where: { id: parsed.data.routeId }, select: { id: true, isActive: true } });
+  if (!route || !route.isActive) return NextResponse.json({ error: "The selected route is no longer available. Refresh the page and choose an active route." }, { status: 404 });
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: parsed.data.vehicleId, isActive: true },
@@ -122,9 +136,6 @@ export async function POST(req: NextRequest) {
 
   // Proactively check for overlapping trips on the same bus so admins get a
   // clear 409 instead of a database unique-constraint error.
-  const departure = new Date(parsed.data.departureTime);
-  const arrival = new Date(parsed.data.arrivalTime);
-
   const overlappingTrip = await prisma.trip.findFirst({
     where: {
       busId: parsed.data.busId,
@@ -149,9 +160,9 @@ export async function POST(req: NextRequest) {
         data: {
           busId: parsed.data.busId,
           routeId: parsed.data.routeId,
-          travelDate: new Date(parsed.data.travelDate),
-          departureTime: new Date(parsed.data.departureTime),
-          arrivalTime: new Date(parsed.data.arrivalTime),
+          travelDate,
+          departureTime: departure,
+          arrivalTime: arrival,
           fare: parsed.data.baseFare ?? parsed.data.fare!,
           vehicleId: vehicle.id,
           seats: {
@@ -179,6 +190,13 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(trip, { status: 201 });
   } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2003") {
+      return NextResponse.json({ error: "The selected bus, route, or seat layout changed while scheduling. Refresh the page and try again." }, { status: 409 });
+    }
+    if (error && typeof error === "object" && "code" in error && (error.code === "P2021" || error.code === "P2022")) {
+      console.error("Trip scheduling requires unapplied Prisma migrations", error);
+      return NextResponse.json({ error: "Trip scheduling is unavailable because the database is missing required updates. Deploy the latest Prisma migrations, then try again." }, { status: 503 });
+    }
     // Check for P2002 duplicate key violation
     if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
       const errorMessage = (error as any).message || "";
@@ -205,6 +223,14 @@ export async function POST(req: NextRequest) {
     }
     console.error("Failed to create trip", error);
     return NextResponse.json({ error: "Could not schedule the trip. Please try again." }, { status: 500 });
+  }
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && (error.code === "P2021" || error.code === "P2022")) {
+      console.error("Trip scheduling requires unapplied Prisma migrations", error);
+      return NextResponse.json({ error: "Trip scheduling is unavailable because the database is missing required updates. Deploy the latest Prisma migrations, then try again." }, { status: 503 });
+    }
+    console.error("Failed to prepare trip", error);
+    return NextResponse.json({ error: "Could not prepare the trip. Refresh the page and try again." }, { status: 500 });
   }
 }
 
