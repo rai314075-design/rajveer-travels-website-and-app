@@ -38,7 +38,7 @@ async function loadUsers(search: string, role: string, page: number): Promise<Us
   return data as UserList;
 }
 
-export default function AdminUsersPage({ initialSearch = "", initialRole = "", initialPage = 1 }: { initialSearch?: string; initialRole?: string; initialPage?: number }) {
+export default function AdminUsersPage({ initialSearch = "", initialRole = "", initialPage = 1, initialPromoteRole }: { initialSearch?: string; initialRole?: string; initialPage?: number; initialPromoteRole?: "ADMIN" | "CONDUCTOR" }) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState(initialSearch);
   const [roleFilter, setRoleFilter] = useState(initialRole);
@@ -48,10 +48,19 @@ export default function AdminUsersPage({ initialSearch = "", initialRole = "", i
   const [bulkRole, setBulkRole] = useState<Exclude<Role, "SUPER_ADMIN">>("CONDUCTOR");
   const [assetDisposition, setAssetDisposition] = useState<"TRANSFER_TO_MAIN_ADMIN" | "DEACTIVATE">("DEACTIVATE");
   const [confirmBulk, setConfirmBulk] = useState(false);
+  const [promoteRole, setPromoteRole] = useState<"ADMIN" | "CONDUCTOR" | null>(initialPromoteRole ?? null);
+  const [promoteSearch, setPromoteSearch] = useState("");
+  const [promotePage, setPromotePage] = useState(1);
+  const [promoteIds, setPromoteIds] = useState<string[]>([]);
 
   const usersQuery = useQuery({
     queryKey: ["admin-users", search, roleFilter, page],
     queryFn: () => loadUsers(search, roleFilter, page),
+  });
+  const promotionCandidatesQuery = useQuery({
+    queryKey: ["admin-promotion-candidates", promoteSearch, promotePage],
+    queryFn: () => loadUsers(promoteSearch, "USER", promotePage),
+    enabled: Boolean(promoteRole),
   });
   const roleMutation = useMutation({
     mutationFn: async ({ user, role, assetDisposition }: PendingRoleChange) => {
@@ -91,6 +100,26 @@ export default function AdminUsersPage({ initialSearch = "", initialRole = "", i
       setConfirmBulk(false);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : "Could not update roles."),
+  });
+  const promoteMutation = useMutation({
+    mutationFn: async () => {
+      if (!promoteRole || promoteIds.length === 0) throw new Error("Select at least one existing user.");
+      const response = await fetch("/api/super-admin/users/roles", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userIds: promoteIds, role: promoteRole }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not promote the selected users.");
+      return data as { users: User[] };
+    },
+    onSuccess: ({ users: changed }) => {
+      void queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      toast.success(`${changed.length} user${changed.length === 1 ? "" : "s"} promoted to ${roleNames[promoteRole ?? "USER"]}.`);
+      setPromoteRole(null);
+      setPromoteIds([]);
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "Could not promote the selected users."),
   });
   const statusMutation = useMutation({
     mutationFn: async ({ user, isActive }: { user: User; isActive: boolean }) => {
@@ -258,6 +287,47 @@ export default function AdminUsersPage({ initialSearch = "", initialRole = "", i
           </label>}
           <div className="flex justify-end gap-3"><AlertDialog.Cancel disabled={bulkMutation.isPending} className="rounded-lg border px-4 py-2">Cancel</AlertDialog.Cancel><button type="button" disabled={bulkMutation.isPending} onClick={() => bulkMutation.mutate()} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white">{bulkMutation.isPending ? "Saving..." : "Confirm"}</button></div>
         </AlertDialog.Content></AlertDialog.Portal>
+      </AlertDialog.Root>
+      <AlertDialog.Root open={Boolean(promoteRole)} onOpenChange={(open) => {
+        if (promoteMutation.isPending) return;
+        if (!open) { setPromoteRole(null); setPromoteIds([]); }
+      }}>
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/50" />
+          <AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[90vh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl bg-white p-5 shadow-xl sm:p-6">
+            <div>
+              <AlertDialog.Title className="text-lg font-semibold">Add {promoteRole === "ADMIN" ? "Secondary Admin" : "Conductor"}</AlertDialog.Title>
+              <AlertDialog.Description className="mt-1 text-sm text-gray-600">Search existing user accounts and select one or more to promote. No new account will be created.</AlertDialog.Description>
+            </div>
+            <input
+              aria-label="Search existing users to promote"
+              value={promoteSearch}
+              onChange={(event) => { setPromoteSearch(event.target.value); setPromotePage(1); }}
+              placeholder="Search name, email, or phone"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2"
+            />
+            <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border">
+              {promotionCandidatesQuery.isLoading ? <p className="p-4 text-sm text-gray-500">Loading users...</p> : null}
+              {promotionCandidatesQuery.isError ? <p role="alert" className="p-4 text-sm text-red-700">{promotionCandidatesQuery.error.message}</p> : null}
+              {promotionCandidatesQuery.data?.users.map((candidate) => (
+                <label key={candidate.id} className="flex cursor-pointer items-center gap-3 border-b px-4 py-3 last:border-b-0 hover:bg-gray-50">
+                  <input type="checkbox" checked={promoteIds.includes(candidate.id)} onChange={(event) => setPromoteIds((ids) => event.target.checked ? [...new Set([...ids, candidate.id])] : ids.filter((id) => id !== candidate.id))} />
+                  <span className="min-w-0"><span className="block font-medium">{candidate.name}</span><span className="block break-all text-xs text-gray-500">{candidate.email}{candidate.phone ? ` · ${candidate.phone}` : ""}</span></span>
+                </label>
+              ))}
+              {promotionCandidatesQuery.data?.users.length === 0 && <p className="p-4 text-sm text-gray-500">No user accounts match this search.</p>}
+            </div>
+            {promotionCandidatesQuery.data && promotionCandidatesQuery.data.totalPages > 1 && <div className="flex items-center justify-between text-sm">
+              <button type="button" disabled={promotePage <= 1} onClick={() => setPromotePage((value) => value - 1)} className="rounded-lg border px-3 py-1.5 disabled:opacity-40">Previous</button>
+              <span>Page {promotionCandidatesQuery.data.page} of {promotionCandidatesQuery.data.totalPages}</span>
+              <button type="button" disabled={promotePage >= promotionCandidatesQuery.data.totalPages} onClick={() => setPromotePage((value) => value + 1)} className="rounded-lg border px-3 py-1.5 disabled:opacity-40">Next</button>
+            </div>}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <span className="text-sm text-gray-600">{promoteIds.length} selected</span>
+              <div className="flex gap-2"><AlertDialog.Cancel disabled={promoteMutation.isPending} className="rounded-lg border px-4 py-2 text-sm font-medium">Cancel</AlertDialog.Cancel><button type="button" disabled={!promoteIds.length || promoteMutation.isPending} onClick={() => promoteMutation.mutate()} className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{promoteMutation.isPending ? "Promoting..." : "Promote selected"}</button></div>
+            </div>
+          </AlertDialog.Content>
+        </AlertDialog.Portal>
       </AlertDialog.Root>
     </div>
   );

@@ -16,8 +16,9 @@ export default async function AdminDashboard() {
   if (actor?.role !== "SUPER_ADMIN") redirect("/");
   const today = new Date();
   const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-  const [busCount, routeCount, tripCount, bookingCount, todayTrips, todaySeatsSold, todayBoarded, todayRevenue, noShows, suspiciousScans, upcomingTrips, recentBookings, fleetBuses, fleetLayouts] = await Promise.all([
+  const [busCount, routeCount, tripCount, bookingCount, todayTrips, todaySeatsSold, todayBoarded, todayRevenue, monthRevenue, noShows, suspiciousScans, upcomingTrips, recentBookings, fleetBuses, fleetLayouts] = await Promise.all([
     prisma.bus.count({ where: { isActive: true } }),
     prisma.route.count({ where: { isActive: true } }),
     prisma.trip.count({ where: { isActive: true } }),
@@ -26,6 +27,7 @@ export default async function AdminDashboard() {
     prisma.seat.count({ where: { status: "BOOKED", booking: { is: { status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] }, paymentStatus: "PAID", payment: { is: { status: "PAID" } }, createdAt: { gte: dayStart, lt: dayEnd } } } } }),
     prisma.boardingRecord.count({ where: { boardedAt: { gte: dayStart, lt: dayEnd } } }),
     prisma.payment.aggregate({ where: { status: "PAID", booking: { is: { status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] }, paymentStatus: "PAID" } }, createdAt: { gte: dayStart, lt: dayEnd } }, _sum: { amount: true } }),
+    prisma.payment.aggregate({ where: { status: "PAID", booking: { is: { status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] }, paymentStatus: "PAID" } }, createdAt: { gte: monthStart, lt: dayEnd } }, _sum: { amount: true } }),
     prisma.booking.count({ where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } }, trip: { departureTime: { lt: today } } } }),
     prisma.scanLog.findMany({ where: { result: "DUPLICATE", scannedAt: { gte: dayStart, lt: dayEnd } }, orderBy: { scannedAt: "desc" }, take: 5 }),
     prisma.trip.findMany({
@@ -76,6 +78,7 @@ export default async function AdminDashboard() {
     { label: "Today's Seats Sold", value: todaySeatsSold, href: "/admin/bookings", accent: "border-cyan-200 bg-cyan-50", valueColor: "text-cyan-800" },
     { label: "Boarded Today", value: todayBoarded, href: "/admin/scan", accent: "border-teal-200 bg-teal-50", valueColor: "text-teal-800" },
     { label: "Today's Revenue", value: `₹${Number(todayRevenue._sum.amount ?? 0).toLocaleString("en-IN")}`, href: "/admin/bookings", accent: "border-indigo-200 bg-indigo-50", valueColor: "text-indigo-800" },
+    { label: "Revenue This Month", value: new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(Number(monthRevenue._sum.amount ?? 0)), href: "/admin/bookings", accent: "border-fuchsia-200 bg-fuchsia-50", valueColor: "text-fuchsia-800" },
     { label: "No-shows", value: noShows, href: "/admin/bookings", accent: "border-orange-200 bg-orange-50", valueColor: "text-orange-800" },
   ];
 
@@ -88,6 +91,8 @@ export default async function AdminDashboard() {
           <p className="mt-1 text-sm text-gray-300">Keep the fleet, routes, and bookings moving from one place.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href="/admin/users?promote=ADMIN" className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-semibold hover:bg-gray-800">Add Admin</Link>
+          <Link href="/admin/users?promote=CONDUCTOR" className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-semibold hover:bg-gray-800">Add Conductor</Link>
           <Link href="/admin/buses" className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold hover:bg-brand-700">Add bus</Link>
           <Link href="/admin/trips" className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-semibold hover:bg-gray-800">Schedule trip</Link>
         </div>
