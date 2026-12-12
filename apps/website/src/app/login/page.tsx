@@ -15,11 +15,6 @@ export default async function LoginPage({
   const errorMessage = errorCode ? ERROR_MESSAGES[errorCode] : undefined;
 
   return (
-    <>
-      <AuthFormPanel initialMode="login" initialError={errorMessage} returnTo={searchParams?.returnTo} />
-      <p className="pb-6 text-center text-sm text-gray-600">
-        Conductor? <a href="/conductor/login" className="font-semibold text-brand-700">Sign in here</a>
-      </p>
-    </>
+    <AuthFormPanel initialMode="login" initialError={errorMessage} returnTo={searchParams?.returnTo} />
   );
 }

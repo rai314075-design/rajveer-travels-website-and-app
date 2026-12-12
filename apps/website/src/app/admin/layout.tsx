@@ -10,7 +10,7 @@ async function ensureAdmin() {
 
   const user = await prisma.user.findUnique({
     where: { id: sessionUser.id },
-    select: { role: true, isSuperAdmin: true, isActive: true },
+    select: { role: true, isActive: true },
   });
 
   if (user?.role !== "ADMIN" || !user.isActive) redirect("/");
@@ -34,7 +34,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <a href="/admin/bus/create" className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-700">Create Bus Layout</a>
           <a href="/admin/routes" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Routes</a>
           <a href="/admin/trips" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Trips & Dates</a>
-          <a href="/admin/conductors" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Conductors</a>
+          <a href="/admin/users" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Users / Roles</a>
           <a href="/admin/bookings" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">All Bookings</a>
           <a href="/admin/scan" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Scan / Board</a>
           <a href="/admin/sold-out-buses" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Sold-Out Bus Listings</a>
@@ -44,7 +44,6 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <nav className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
           <a href="/admin/notifications" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Notifications</a>
           <a href="/admin/support" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Complaints & Refunds</a>
-          {user?.isSuperAdmin && <a href="/admin/users" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Manage Admins</a>}
         </nav>
       </aside>
       <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">{children}</div>

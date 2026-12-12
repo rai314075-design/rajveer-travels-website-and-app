@@ -5,6 +5,7 @@ import Footer from "@/components/Footer";
 import LanguageProvider from "@/components/LanguageProvider";
 import QueryClientProvider from "./QueryClientProvider";
 import ReduxProvider from "./ReduxProvider";
+import { Toaster } from "sonner";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -33,6 +34,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <QueryClientProvider>
               <main className="flex-1">{children}</main>
             </QueryClientProvider>
+            <Toaster position="top-right" richColors />
             <Footer />
           </LanguageProvider>
         </ReduxProvider>

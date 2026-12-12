@@ -58,7 +58,7 @@ export function applyCorsHeaders(request: NextRequest, headers: HeadersInit = {}
 
   const corsHeaders: Record<string, string> = {
     "Access-Control-Allow-Origin": corsOrigin || "*",
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Max-Age": "86400", // 24 hours
@@ -74,13 +74,6 @@ export function applyCorsHeaders(request: NextRequest, headers: HeadersInit = {}
  * Applied automatically to all routes via Next.js middleware
  */
 export async function middleware(request: NextRequest) {
-  if (request.nextUrl.pathname.startsWith("/conductor/") && request.nextUrl.pathname !== "/conductor/login") {
-    if (!request.cookies.get("session_token")?.value) {
-      const loginUrl = new URL("/conductor/login", request.url);
-      loginUrl.searchParams.set("returnTo", request.nextUrl.pathname);
-      return NextResponse.redirect(loginUrl);
-    }
-  }
   // Handle OPTIONS preflight requests
   if (request.method === "OPTIONS") {
     return new NextResponse(null, {
@@ -92,7 +85,7 @@ export async function middleware(request: NextRequest) {
   // Apply CORS headers to all responses
   const response = NextResponse.next();
   response.headers.set("Access-Control-Allow-Origin", applyCorsHeaders(request)["Access-Control-Allow-Origin"] || "*");
-  response.headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  response.headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
   response.headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
   response.headers.set("Access-Control-Allow-Credentials", "true");
   response.headers.set("Vary", "Origin");

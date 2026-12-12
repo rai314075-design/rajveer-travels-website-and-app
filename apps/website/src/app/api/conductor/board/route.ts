@@ -2,13 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireConductor } from "@/lib/requireConductor";
+import { isConductor } from "@/lib/isConductor";
 import { conductorBusinessDate } from "@/lib/conductorDate";
 
 const boardSchema = z.object({ bookingId: z.string().trim().min(1).max(100) });
 
 export async function POST(req: NextRequest) {
-  const guard = await requireConductor(req);
+  const guard = await isConductor(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const parsed = boardSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });

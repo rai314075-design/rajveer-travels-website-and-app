@@ -70,7 +70,6 @@ export const UserProfileSchema = z.object({
   phoneVerified: z.boolean(),
   emailVerified: z.boolean(),
   role: z.enum(["USER", "ADMIN", "CONDUCTOR"]),
-  isSuperAdmin: z.boolean().default(false),
   bannedUntil: z.string().nullable().optional(),
   createdAt: z.string(),
 });
@@ -78,6 +77,7 @@ export const UserProfileSchema = z.object({
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 
 export const UserResponseSchema = z.object({
+  token: z.string().optional(),
   user: UserProfileSchema.pick({
     id: true,
     name: true,

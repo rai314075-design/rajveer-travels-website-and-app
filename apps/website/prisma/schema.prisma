@@ -125,7 +125,6 @@ model User {
   language   Language   @default(ENGLISH)
   role       Role      @default(USER)
   isActive   Boolean   @default(true)
-  isSuperAdmin Boolean  @default(false)
   bannedUntil DateTime?
   assignedBusId String?
   assignedBus Bus? @relation("ConductorBusAssignment", fields: [assignedBusId], references: [id], onDelete: SetNull)

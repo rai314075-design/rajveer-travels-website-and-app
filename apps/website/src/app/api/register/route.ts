@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
 
   const hashed = await bcrypt.hash(password, 12);
   const user = await prisma.user.create({
-    data: { name, email: normalizedEmail, password: hashed, phone, emailVerified: false },
+    data: { name, email: normalizedEmail, password: hashed, phone, emailVerified: false, role: "USER" },
   });
 
   return NextResponse.json({ user: { id: user.id, name: user.name, email: user.email } }, { status: 201 });

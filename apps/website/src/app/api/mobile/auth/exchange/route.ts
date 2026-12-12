@@ -35,13 +35,13 @@ export async function POST(request: NextRequest) {
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, email: true, phone: true, phoneVerified: true, emailVerified: true, language: true, bannedUntil: true },
+    select: { id: true, name: true, email: true, phone: true, phoneVerified: true, emailVerified: true, language: true, role: true, bannedUntil: true },
   });
   if (!user || (user.bannedUntil && user.bannedUntil > new Date())) {
     return NextResponse.json({ error: "This account cannot sign in right now." }, { status: 403 });
   }
 
-  const token = signMobileToken(user.id);
+  const token = signMobileToken(user.id, user.role);
   if (process.env.NODE_ENV !== "production") console.info("[AUTH] Mobile token issued", { tokenRedacted: true });
   return NextResponse.json(
     { token, user },

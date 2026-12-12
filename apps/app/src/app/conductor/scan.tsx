@@ -34,11 +34,11 @@ export default function ConductorScanScreen() {
   const [error, setError] = useState("");
   const scanLock = useRef(false);
 
-  if (ready && (!user || (user.role !== "CONDUCTOR" && user.role !== "ADMIN"))) {
+  if (ready && (!user || user.role !== "CONDUCTOR")) {
     return (
       <Screen>
         <Heading>Conductor access required</Heading>
-        <Button title="Sign in as conductor" onPress={() => router.replace("/conductor/login")} />
+        <Button title={user ? "Back to home" : "Sign in"} onPress={() => router.replace(user ? "/(tabs)" : "/login")} />
       </Screen>
     );
   }

@@ -33,8 +33,7 @@ export default function ConductorDashboardScreen() {
     refetchInterval: 30_000,
   });
   useEffect(() => {
-    if (ready && !user) router.replace("/conductor/login");
-    else if (ready && user?.role !== "CONDUCTOR") router.replace("/(tabs)");
+    if (ready && user?.role !== "CONDUCTOR") router.replace(user ? "/(tabs)" : "/login");
   }, [ready, user]);
 
   function shiftDate(days: number) {
@@ -45,7 +44,7 @@ export default function ConductorDashboardScreen() {
 
   if (!ready || query.isLoading) return <Spinner />;
   if (user?.role !== "CONDUCTOR") {
-    return <Screen><Notice tone="warn">Conductor access required.</Notice><Button title="Sign in as conductor" onPress={() => router.replace("/conductor/login")} /></Screen>;
+    return <Screen><Notice tone="warn">Conductor access required.</Notice><Button title={user ? "Back to home" : "Sign in"} onPress={() => router.replace(user ? "/(tabs)" : "/login")} /></Screen>;
   }
 
   return (

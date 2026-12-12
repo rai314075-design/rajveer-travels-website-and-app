@@ -4,7 +4,7 @@ import * as Linking from "expo-linking";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { useQueryClient } from "@tanstack/react-query";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { useDispatch, useSelector } from "react-redux";
 import { UserResponseSchema, type AuthUser, type UserResponse, clearAuth, setReady, setUser } from "@rajveer/shared";
 import { api, ApiError, loadToken, setToken, setUnauthorizedHandler } from "./api";
@@ -41,7 +41,6 @@ interface AuthValue {
   ready: boolean;
   canBook: boolean;
   signInWithEmail: (email: string, password: string) => Promise<void>;
-  signInAsConductor: (email: string, password: string) => Promise<void>;
   registerWithEmail: (input: { name: string; email: string; password: string; phone?: string }) => Promise<void>;
   signInWithGoogle: () => Promise<boolean | void>;
   completeGoogleSignIn: (code: string) => Promise<void>;
@@ -111,10 +110,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
   }, [dispatch, queryClient]);
 
-  const refresh = useCallback(async (options?: { throwOnUnauthorized?: boolean }) => {
+  const refresh = useCallback(async (options?: { throwOnUnauthorized?: boolean; registerPushToken?: boolean }) => {
     try {
       const data = await api<UserResponse>("/api/me", { schema: UserResponseSchema });
       dispatch(setUser(data.user as AuthUser));
+      if (data.token) await setToken(data.token);
+      if (options?.registerPushToken === false) return;
       if (Constants.appOwnership === AppOwnership.Expo || Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return;
       try {
         const Notifications = await import("expo-notifications");
@@ -135,6 +136,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [dispatch]);
 
+  const userId = user?.id;
+  useEffect(() => {
+    if (!ready || !userId) return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refresh({ registerPushToken: false });
+    });
+    return () => subscription.remove();
+  }, [ready, userId, refresh]);
+
   const signInWithEmail = useCallback(async (email: string, password: string) => {
     const response = await api<{ token: string }>("/api/login", {
       method: "POST",
@@ -147,16 +157,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       SecureStore.deleteItemAsync(LEGACY_PENDING_AUTH_KEY),
       SecureStore.deleteItemAsync(PENDING_AUTH_KEY),
     ]);
-    await setToken(response.token);
-    await refresh({ throwOnUnauthorized: true });
-  }, [refresh]);
-
-  const signInAsConductor = useCallback(async (email: string, password: string) => {
-    const response = await api<{ token: string }>("/api/conductor/login", {
-      method: "POST",
-      body: { email: email.trim().toLowerCase(), password },
-    });
-    if (!response.token) throw new Error("The server did not return a conductor session.");
     await setToken(response.token);
     await refresh({ throwOnUnauthorized: true });
   }, [refresh]);
@@ -307,14 +307,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ready,
     canBook: Boolean(user?.phoneVerified && user?.emailVerified),
     signInWithEmail,
-    signInAsConductor,
     registerWithEmail,
     signInWithGoogle: () => startAuth(),
     completeGoogleSignIn,
     completeAuthCallback,
     signOut,
     refresh: () => refresh(),
-  }), [user, ready, startAuth, completeGoogleSignIn, completeAuthCallback, signInWithEmail, signInAsConductor, registerWithEmail, signOut, refresh]);
+  }), [user, ready, startAuth, completeGoogleSignIn, completeAuthCallback, signInWithEmail, registerWithEmail, signOut, refresh]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

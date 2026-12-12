@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
+import { signMobileToken } from "@/lib/mobileToken";
 
 export const dynamic = "force-dynamic";
 
@@ -14,5 +15,5 @@ export async function GET() {
     select: { id: true, name: true, email: true, phone: true, address: true, language: true, phoneVerified: true, emailVerified: true, role: true },
   });
   if (!user) return NextResponse.json({ error: "Not logged in" }, { status: 401 });
-  return NextResponse.json({ user });
+  return NextResponse.json({ user, token: signMobileToken(user.id, user.role) }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 
-export async function requireConductor(req: NextRequest) {
+export async function isConductor(_req: NextRequest) {
   const sessionUser = await getCustomSession();
   if (!sessionUser) return { ok: false as const, status: 401, message: "Not logged in" };
 

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireConductor } from "@/lib/requireConductor";
+import { isConductor } from "@/lib/isConductor";
 import { conductorBusinessDate } from "@/lib/conductorDate";
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
@@ -10,7 +10,7 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
 });
 
 export async function GET(req: NextRequest) {
-  const guard = await requireConductor(req);
+  const guard = await isConductor(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const requestedDate = new URL(req.url).searchParams.get("date") ?? conductorBusinessDate();

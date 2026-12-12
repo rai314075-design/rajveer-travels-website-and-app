@@ -12,12 +12,12 @@ interface AuthFormPanelProps {
   returnTo?: string;
 }
 
-type ApiResponse = { error?: string };
+type ApiResponse = { error?: string; user?: { role?: "USER" | "CONDUCTOR" | "ADMIN" } };
 
 const inputClassName =
   "mt-1 block min-h-11 w-full rounded-lg border border-[#DEDCD6] bg-white px-3 py-2.5 text-sm text-gray-950 outline-none placeholder:text-gray-400 focus:border-[#C96F54] focus:ring-2 focus:ring-[#C96F54]/15";
 
-async function postJson(path: string, body: Record<string, string>) {
+async function postJson(path: string, body: Record<string, string>): Promise<ApiResponse> {
   const response = await fetch(path, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
@@ -27,6 +27,7 @@ async function postJson(path: string, body: Record<string, string>) {
   if (!response.ok) {
     throw new Error(payload?.error || "Something went wrong. Please try again.");
   }
+  return payload ?? {};
 }
 
 function GoogleIcon() {
@@ -80,15 +81,21 @@ export default function AuthFormPanel({ initialMode, initialError, returnTo }: A
       }
 
       // The JSON login route sets the same httpOnly session cookie used by web pages.
-      await postJson("/api/login", { email: normalizedEmail, password });
-      window.location.assign(destination);
+      const loginResult = await postJson("/api/login", { email: normalizedEmail, password });
+      const roleDestination = loginResult.user?.role === "ADMIN"
+        ? "/admin"
+        : loginResult.user?.role === "CONDUCTOR"
+          ? "/conductor/dashboard"
+          : "/";
+      window.location.assign(destination === "/" ? roleDestination : destination);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Something went wrong. Please try again.");
       setBusy(false);
     }
   };
 
-  const googleHref = `/api/auth/login?method=google&returnTo=${encodeURIComponent(destination)}`;
+  const googleDestination = destination === "/" ? "/auth/redirect" : destination;
+  const googleHref = `/api/auth/login?method=google&returnTo=${encodeURIComponent(googleDestination)}`;
 
   return (
     <section className="fixed inset-0 z-[100] flex min-h-screen items-center justify-center overflow-y-auto bg-[#F7F7F3] px-4 py-8 font-sans text-gray-900 sm:px-6">

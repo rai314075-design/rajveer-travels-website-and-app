@@ -14,12 +14,3 @@ export async function requireAdmin(req: NextRequest) {
   }
   return { ok: true as const, user };
 }
-
-export async function requireSuperAdmin(req: NextRequest) {
-  const guard = await requireAdmin(req);
-  if (!guard.ok) return guard;
-  if (!guard.user.isSuperAdmin) {
-    return { ok: false as const, status: 403, message: "Only the first admin can manage admins" };
-  }
-  return guard;
-}

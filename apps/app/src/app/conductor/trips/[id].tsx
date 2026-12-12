@@ -30,8 +30,8 @@ export default function ConductorTripBookingsScreen() {
   const { id, date } = useLocalSearchParams<{ id: string; date?: string }>();
   const { ready, user } = useAuth();
   useEffect(() => {
-    if (ready && (!user || (user.role !== "CONDUCTOR" && user.role !== "ADMIN"))) {
-      router.replace(user ? "/(tabs)" : "/conductor/login");
+    if (ready && (!user || user.role !== "CONDUCTOR")) {
+      router.replace(user ? "/(tabs)" : "/login");
     }
   }, [ready, user]);
   const [search, setSearch] = useState("");
@@ -51,7 +51,8 @@ export default function ConductorTripBookingsScreen() {
     );
   }, [query.data?.bookings, search]);
 
-  if (query.isLoading) return <Spinner />;
+  if (!ready || query.isLoading) return <Spinner />;
+  if (user?.role !== "CONDUCTOR") return <Screen><Notice tone="warn">Conductor access required.</Notice></Screen>;
   if (query.isError || !query.data) return <Screen><Notice tone="error">{query.error instanceof Error ? query.error.message : "Could not load passengers."}</Notice></Screen>;
   return (
     <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>

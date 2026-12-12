@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import type { Role } from "@prisma/client";
 
 // Signed session token for the mobile app, sent as "Authorization: Bearer <token>".
 // Signed with JWT_SECRET (already in .env.example) so it cannot be forged.
@@ -9,8 +10,8 @@ function secret(): string {
   return value;
 }
 
-export function signMobileToken(userId: string): string {
-  return jwt.sign({ sub: userId, typ: "mobile" }, secret(), { algorithm: "HS256", expiresIn: "30d" });
+export function signMobileToken(userId: string, role: Role): string {
+  return jwt.sign({ sub: userId, typ: "mobile", role }, secret(), { algorithm: "HS256", expiresIn: "30d" });
 }
 
 /** Returns the user id if the token is valid and unexpired, otherwise null. */

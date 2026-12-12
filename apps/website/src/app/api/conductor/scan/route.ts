@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireConductor } from "@/lib/requireConductor";
+import { isConductor } from "@/lib/isConductor";
 import { verifyTicketQr } from "@/lib/ticket";
 import { conductorBusinessDate } from "@/lib/conductorDate";
 
@@ -12,7 +12,7 @@ function isToday(date: Date) {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireConductor(req);
+  const guard = await isConductor(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const parsed = scanSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });

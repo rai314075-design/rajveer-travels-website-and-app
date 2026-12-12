@@ -22,6 +22,12 @@ export type Auth0Profile = {
   phone_number_verified?: unknown;
 };
 
+export async function shouldBootstrapAdmin(email: string | null, emailVerified: boolean) {
+  const configuredAdminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if (!emailVerified || !email || !configuredAdminEmail || email !== configuredAdminEmail) return false;
+  return (await prisma.user.count({ where: { role: "ADMIN" } })) === 0;
+}
+
 export async function findAuth0UserBySub(sub: string) {
   // The original Auth0 subject column keeps website Google sign-in working
   // before the additive identity-link migration has been deployed.
@@ -45,13 +51,12 @@ export async function resolveAuth0User(profile: Auth0Profile) {
   const sub = profile.sub;
   const email = typeof profile.email === "string" ? profile.email.trim().toLowerCase() : null;
   const verifiedByAuth0 = profile.email_verified === true;
-  const configuredAdminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  const isConfiguredAdmin = Boolean(verifiedByAuth0 && email && configuredAdminEmail && email === configuredAdminEmail);
+  const isConfiguredAdmin = await shouldBootstrapAdmin(email, verifiedByAuth0);
   const existingIdentity = await findAuth0UserBySub(sub);
   if (existingIdentity) {
     const data = {
       ...(verifiedByAuth0 && !existingIdentity.emailVerified ? { emailVerified: true } : {}),
-      ...(isConfiguredAdmin ? { role: "ADMIN" as const, isSuperAdmin: true } : {}),
+      ...(isConfiguredAdmin ? { role: "ADMIN" as const } : {}),
     };
     if (Object.keys(data).length > 0) {
       return prisma.user.update({ where: { id: existingIdentity.id }, data, select: userSelect });
@@ -82,7 +87,7 @@ export async function resolveAuth0User(profile: Auth0Profile) {
       if (isConfiguredAdmin) {
         return prisma.user.update({
           where: { id: existingEmailUser.id },
-          data: { role: "ADMIN", isSuperAdmin: true, emailVerified: true },
+          data: { role: "ADMIN", emailVerified: true },
           select: userSelect,
         });
       }
@@ -101,7 +106,6 @@ export async function resolveAuth0User(profile: Auth0Profile) {
         ...(typeof profile.phone_number === "string" ? { phone: profile.phone_number } : {}),
         phoneVerified: profile.phone_number_verified === true,
         role: isConfiguredAdmin ? "ADMIN" : "USER",
-        isSuperAdmin: isConfiguredAdmin,
         auth0Identities: { create: { auth0Id: sub } },
       },
       select: userSelect,
