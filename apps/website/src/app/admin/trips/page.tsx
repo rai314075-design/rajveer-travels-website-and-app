@@ -58,6 +58,7 @@ export default function AdminTripsPage() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   const { data: trips = [] } = useQuery<Trip[]>({
     queryKey: ["admin-trips"],
@@ -86,6 +87,8 @@ export default function AdminTripsPage() {
     : [];
   const visibleTrips = routeIdFilter ? trips.filter((trip) => trip.route.id === routeIdFilter) : trips;
   const filteredRoute = routes.find((route) => route.id === routeIdFilter);
+  const todayDate = new Date();
+  const minTravelDate = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, "0")}-${String(todayDate.getDate()).padStart(2, "0")}`;
 
   async function loadAll() {
     const [busesRes, routesRes, vehiclesRes] = await Promise.all([
@@ -106,13 +109,20 @@ export default function AdminTripsPage() {
     e.preventDefault();
     setLoading(true);
     setError("");
+    setSuccess("");
     try {
+      const fare = Number(form.fare);
+      if (!Number.isFinite(fare) || fare <= 0) {
+        setError("Enter a fare greater than zero.");
+        return;
+      }
       const res = await fetch("/api/admin/trips", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
-          baseFare: Number(form.fare),
+          fare,
+          baseFare: fare,
           departureTime: `${form.travelDate}T${form.departureTime}:00`,
           arrivalTime: `${form.travelDate}T${form.arrivalTime}:00`,
         }),
@@ -124,6 +134,7 @@ export default function AdminTripsPage() {
       }
       setForm({ busId: "", routeId: "", vehicleId: "", travelDate: "", departureTime: "", arrivalTime: "", fare: "" });
       await queryClient.invalidateQueries({ queryKey: ["admin-trips"] });
+      setSuccess("Trip scheduled successfully. It is now available for booking if its departure is in the future and seats remain available.");
     } catch (cause) {
       setError(cause instanceof Error ? `Could not reach the server: ${cause.message}` : "Could not reach the server. Please try again.");
     } finally {
@@ -211,7 +222,7 @@ export default function AdminTripsPage() {
             <a href="/admin/bus/create" className="mt-1 inline-block text-xs font-semibold text-brand-700 hover:text-brand-900">Create a layout for a bus</a>
           )}
         </div>
-        <input type="date" value={form.travelDate} onChange={(e) => setForm({ ...form, travelDate: e.target.value })} required className="border rounded-lg px-3 py-2" />
+        <input type="date" min={minTravelDate} value={form.travelDate} onChange={(e) => setForm({ ...form, travelDate: e.target.value })} required className="border rounded-lg px-3 py-2" />
         <input type="time" placeholder="Departure" value={form.departureTime} onChange={(e) => setForm({ ...form, departureTime: e.target.value })} required className="border rounded-lg px-3 py-2" />
         <input type="time" placeholder="Arrival" value={form.arrivalTime} onChange={(e) => setForm({ ...form, arrivalTime: e.target.value })} required className="border rounded-lg px-3 py-2" />
         <input type="number" placeholder="Base fare per seat (₹)" value={form.fare} onChange={(e) => setForm({ ...form, fare: e.target.value })} required className="border rounded-lg px-3 py-2" />
@@ -220,7 +231,8 @@ export default function AdminTripsPage() {
         </button>
       </form>
 
-      {error && <p className="text-red-600 mb-4">{error}</p>}
+      {error && <p role="alert" className="text-red-600 mb-4">{error}</p>}
+      {success && <p role="status" className="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">{success}</p>}
       {journeyStatusesQuery.isError && <p className="mb-4 text-red-600">{journeyStatusesQuery.error.message}</p>}
 
       <div className="bg-white rounded-xl shadow divide-y">

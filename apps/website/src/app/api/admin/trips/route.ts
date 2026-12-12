@@ -13,8 +13,8 @@ const tripSchema = z.object({
   travelDate: z.string(), // ISO date, e.g. "2026-10-05"
   departureTime: z.string(), // full ISO datetime
   arrivalTime: z.string(), // full ISO datetime
-  baseFare: z.number().positive().optional(),
-  fare: z.number().positive().optional(),
+  baseFare: z.coerce.number().positive().optional(),
+  fare: z.coerce.number().positive().optional(),
 }).refine((value) => value.baseFare !== undefined || value.fare !== undefined, {
   message: "Base fare per seat is required",
   path: ["baseFare"],
@@ -94,11 +94,14 @@ export async function POST(req: NextRequest) {
   if (Number.isNaN(travelDate.getTime()) || Number.isNaN(departure.getTime()) || Number.isNaN(arrival.getTime())) {
     return NextResponse.json({ error: "Enter a valid travel date and departure and arrival times." }, { status: 400 });
   }
+  if (departure <= new Date()) {
+    return NextResponse.json({ error: "The departure time must be in the future for the trip to appear in Book a bus." }, { status: 400 });
+  }
   // The form collects the time of day on one date. When arrival is earlier
   // than departure, the service arrives the following day.
   if (arrival <= departure) arrival = new Date(arrival.getTime() + 24 * 60 * 60 * 1000);
 
-  const bus = await prisma.bus.findFirst({ where: { id: parsed.data.busId, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) } });
+  const bus = await prisma.bus.findFirst({ where: { id: parsed.data.busId, isActive: true, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) } });
   if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
 
   const route = await prisma.route.findFirst({ where: { id: parsed.data.routeId, isActive: true, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) }, select: { id: true, isActive: true } });
