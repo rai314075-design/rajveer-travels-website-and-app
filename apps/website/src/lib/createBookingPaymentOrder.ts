@@ -5,7 +5,7 @@ import {
   type CreateOrderResponse,
 } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
-import { createRazorpayOrder, getRazorpayKeyId } from "@/lib/razorpay";
+import { createRazorpayOrder, getRazorpayKeyId, isRazorpayConfigured } from "@/lib/razorpay";
 import { getRedis, invalidateSeatCache } from "@/lib/redis";
 import { signPaymentCheckoutToken } from "@/lib/paymentCheckoutToken";
 import { publishBookingEvent } from "@/lib/bookingEvents";
@@ -31,6 +31,9 @@ export async function createBookingPaymentOrder(input: {
   if (booking.userId !== input.userId) throw new BookingPaymentOrderError("Booking does not belong to this user", 403);
   if (booking.status !== "PENDING" || booking.paymentStatus !== "UNPAID") {
     throw new BookingPaymentOrderError("Booking is not awaiting payment", 409);
+  }
+  if (!isRazorpayConfigured()) {
+    throw new BookingPaymentOrderError("Online payments are temporarily unavailable. Please try again later.", 503);
   }
 
   const now = new Date();

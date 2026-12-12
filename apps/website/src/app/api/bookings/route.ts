@@ -7,6 +7,7 @@ import { bookingCreateLimiter, paymentLimiter, paymentUserHourlyLimiter, RateLim
 import { BookingStatus } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import { createBookingPaymentOrder, BookingPaymentOrderError } from "@/lib/createBookingPaymentOrder";
+import { isRazorpayConfigured } from "@/lib/razorpay";
 import { getRequestOrigin } from "@/lib/requestOrigin";
 import { expireBookingHold } from "@/lib/bookingPayment";
 
@@ -106,6 +107,9 @@ export async function POST(req: NextRequest) {
 
   const parsed = CreateBookingSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  if (!isRazorpayConfigured()) {
+    return NextResponse.json({ error: "Online payments are temporarily unavailable. Please try again later." }, { status: 503 });
+  }
 
   const idempotencyKey = req.headers.get("Idempotency-Key")?.trim();
   if (!idempotencyKey || idempotencyKey.length < 16 || idempotencyKey.length > 128) {

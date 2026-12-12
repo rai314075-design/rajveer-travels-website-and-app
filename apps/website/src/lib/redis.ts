@@ -89,8 +89,22 @@ export async function invalidateSeatCache(tripId: string): Promise<void> {
 export async function getCachedSeatMap<T>(tripId: string): Promise<T | null> {
   const redis = getRedis();
   if (!redis) return null;
-  const value = await redis.get<string>(`seat-map:${tripId}`);
-  return value ? JSON.parse(value) as T : null;
+  const key = `seat-map:${tripId}`;
+  const value: unknown = await redis.get(key);
+  if (value === null || value === undefined) return null;
+  // Upstash's Redis client automatically decodes JSON values. Older values or
+  // non-JSON Redis strings still need parsing, but an already decoded object
+  // must be returned as-is (JSON.parse(object) coerces it to "[object Object]").
+  if (typeof value !== "string") return value as T;
+  try {
+    return JSON.parse(value) as T;
+  } catch (error) {
+    console.warn(`Discarding malformed cached seat map for trip ${tripId}.`, error);
+    await redis.del(key).catch((deleteError) => {
+      console.warn(`Could not remove malformed seat map cache for trip ${tripId}.`, deleteError);
+    });
+    return null;
+  }
 }
 
 export async function cacheSeatMap<T>(tripId: string, value: T, ttlSeconds = 5): Promise<void> {
