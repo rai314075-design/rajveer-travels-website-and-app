@@ -56,7 +56,7 @@ async function main() {
       const mainAdminCount = await tx.user.count({ where: { role: "SUPER_ADMIN" } });
       if (mainAdminCount < 1) throw new Error("Migration failed to leave at least one SUPER_ADMIN.");
       console.log("Role migration completed.");
-    }, { isolationLevel: "Serializable" });
+    }, { isolationLevel: "Serializable", maxWait: 15000, timeout: 60000 });
   } finally {
     await prisma.$disconnect();
   }
