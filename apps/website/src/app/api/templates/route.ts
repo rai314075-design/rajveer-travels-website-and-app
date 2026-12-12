@@ -12,12 +12,15 @@ export const dynamic = "force-dynamic";
  * Optionally filters by vehicleId query parameter.
  */
 export async function GET(req: NextRequest) {
+  const guard = await requireAdmin(req);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const { searchParams } = new URL(req.url);
   const vehicleId = searchParams.get("vehicleId");
 
   const templates = await prisma.seatTemplate.findMany({
     where: {
       ...(vehicleId ? { vehicleId } : {}),
+      vehicle: { ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) },
     },
     select: {
       id: true,
@@ -67,7 +70,7 @@ export async function POST(req: NextRequest) {
 
   // Ensure the vehicle exists
   const vehicle = await prisma.vehicle.findUnique({
-    where: { id: parsed.data.vehicleId },
+    where: { id: parsed.data.vehicleId, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) },
     select: { id: true },
   });
   if (!vehicle) {

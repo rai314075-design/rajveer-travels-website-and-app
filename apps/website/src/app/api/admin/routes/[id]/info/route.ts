@@ -3,6 +3,7 @@ import { RouteInformationUpdateSchema } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { ownedRouteWhere } from "@/lib/ownership";
 
 export const dynamic = "force-dynamic";
 
@@ -23,10 +24,8 @@ function isAllowedMapsUrl(value: string | null) {
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
-  if (guard.user.role !== "ADMIN") return NextResponse.json({ error: "Admin access required" }, { status: 403 });
-
-  const route = await prisma.route.findUnique({
-    where: { id: params.id },
+  const route = await prisma.route.findFirst({
+    where: { id: params.id, ...ownedRouteWhere(guard.user) },
     select: {
       id: true,
       pickupPoint: true,
@@ -44,7 +43,6 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
-  if (guard.user.role !== "ADMIN") return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   const rateResult = await adminLimiter.limit(guard.user.id);
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
 
@@ -57,8 +55,10 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     return NextResponse.json({ error: "Map links must use a supported Google Maps HTTPS URL." }, { status: 400 });
   }
 
+  const ownedRoute = await prisma.route.findFirst({ where: { id: params.id, ...ownedRouteWhere(guard.user) }, select: { id: true } });
+  if (!ownedRoute) return NextResponse.json({ error: "Route not found" }, { status: 404 });
   const route = await prisma.route.update({
-    where: { id: params.id },
+    where: { id: ownedRoute.id },
     data: {
       pickupAddress: parsed.data.pickupAddress?.trim() || null,
       pickupMapsUrl,

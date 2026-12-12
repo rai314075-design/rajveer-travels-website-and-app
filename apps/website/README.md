@@ -23,10 +23,10 @@ the payment verify route.
    - `AUTH0_*` — from your Auth0 application dashboard (Regular Web App)
   - `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID` — Firebase Web App settings for phone OTP verification
    - `RAZORPAY_*` — from your Razorpay dashboard (test mode keys to start)
-   - `JWT_SECRET`, `ADMIN_EMAIL` — `ADMIN_EMAIL` can bootstrap the first admin account when no admin exists
-3. `npx prisma migrate dev --name init` — creates all Postgres tables
-  - If this database already has the tables, use `npx prisma db push` after pulling schema changes.
-4. `npm run dev` — runs at http://localhost:5000
+   - `JWT_SECRET`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_NAME`, `SUPER_ADMIN_PASSWORD` — used by the seed script to create or promote the main admin
+3. `npx prisma migrate deploy` — applies the checked-in Postgres migrations.
+4. `npx prisma db seed` — creates or promotes the main admin specified by `SUPER_ADMIN_EMAIL`.
+5. `npm run dev` — runs at http://localhost:5000
 
 ## Auth0 setup notes
 
@@ -62,14 +62,17 @@ the `rajveertravels://auth/callback` URL or production-like Auth0 settings.
 Because the local API is HTTP, the Android development build enables cleartext
 traffic. Prefer an HTTPS tunnel or HTTPS local server outside local development.
 
-Roles are stored on the shared Postgres `User` record. Public registration always creates a `USER`;
-admins promote existing users to `CONDUCTOR` or `ADMIN` from `/admin/users`. `ADMIN_EMAIL` only
-bootstraps the first admin when the database has no admin accounts.
+Roles are stored on the shared Postgres `User` record. Public registration always creates a `USER`.
+Only the seeded `SUPER_ADMIN` can promote existing users to `CONDUCTOR` or secondary `ADMIN` from
+`/admin/users`; promotions have no quantity cap. Role changes are audited, and the list and summary
+cards use database pagination and role aggregation.
 
-Conductor accounts created by the old dashboard are already `User` records with role `CONDUCTOR`;
-they can keep using their existing credentials through the normal login page. If a deployment has
-separate legacy conductor records outside Postgres, migrate matching accounts into `User` with role
-`CONDUCTOR`, then delete the old records. No separate conductor login or account collection is used.
+Conductor accounts already stored as `User` records can keep using their existing credentials
+through the normal login page. If a deployment has separate legacy conductor records, migrate each
+matching account into `User` with role `CONDUCTOR` (preserving credentials where safe), then delete
+the old records. No separate conductor login or account collection is used. Existing buses, routes,
+and layouts are assigned to an initial admin during migration; run the seed script to transfer those
+legacy resources to the seeded main admin. Take a database backup before applying migrations.
 
 ## Razorpay flow
 

@@ -2,7 +2,8 @@ import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireAdmin } from "@/lib/requireAdmin";
+import { requireSuperAdmin } from "@/lib/requireAdmin";
+import { writeAuditLog } from "@/lib/auditLog";
 
 const roleSchema = z.object({
   role: z.enum(["USER", "CONDUCTOR", "ADMIN", "user", "conductor", "admin"])
@@ -10,11 +11,12 @@ const roleSchema = z.object({
       if (value === "user" || value === "USER") return "USER";
       if (value === "conductor" || value === "CONDUCTOR") return "CONDUCTOR";
       return "ADMIN";
-    }),
+  }),
+  assetDisposition: z.enum(["TRANSFER_TO_MAIN_ADMIN", "DEACTIVATE"]).optional(),
 });
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
-  const guard = await requireAdmin(req);
+  const guard = await requireSuperAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const parsed = roleSchema.safeParse(await req.json().catch(() => null));
@@ -30,10 +32,38 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         select: { id: true, role: true },
       });
       if (!target) return { kind: "not-found" as const };
+      if (target.role === "ADMIN" && parsed.data.role !== "ADMIN" && !parsed.data.assetDisposition) {
+        return { kind: "asset-disposition-required" as const };
+      }
+
+      if (target.role === "SUPER_ADMIN") {
+        const mainAdminCount = await tx.user.count({ where: { role: "SUPER_ADMIN" } });
+        if (mainAdminCount <= 1) return { kind: "last-main-admin" as const };
+      }
 
       if (target.role === "ADMIN" && parsed.data.role !== "ADMIN") {
-        const adminCount = await tx.user.count({ where: { role: "ADMIN" } });
-        if (adminCount <= 1) return { kind: "last-admin" as const };
+        const owns = await tx.bus.count({ where: { ownerId: target.id } });
+        if (parsed.data.assetDisposition === "TRANSFER_TO_MAIN_ADMIN") {
+          await Promise.all([
+            tx.bus.updateMany({ where: { ownerId: target.id }, data: { ownerId: guard.user.id } }),
+            tx.route.updateMany({ where: { ownerId: target.id }, data: { ownerId: guard.user.id } }),
+            tx.vehicle.updateMany({ where: { ownerId: target.id }, data: { ownerId: guard.user.id } }),
+          ]);
+        } else {
+          await Promise.all([
+            tx.bus.updateMany({ where: { ownerId: target.id }, data: { isActive: false } }),
+            tx.trip.updateMany({ where: { bus: { ownerId: target.id } }, data: { isActive: false } }),
+            tx.route.updateMany({ where: { ownerId: target.id }, data: { isActive: false } }),
+            tx.vehicle.updateMany({ where: { ownerId: target.id }, data: { isActive: false } }),
+          ]);
+        }
+        if (owns > 0) await writeAuditLog(tx, {
+          actorId: guard.user.id,
+          action: parsed.data.assetDisposition === "TRANSFER_TO_MAIN_ADMIN" ? "OPERATOR_ASSETS_TRANSFERRED" : "OPERATOR_ASSETS_DEACTIVATED",
+          targetId: target.id,
+          before: { ownerId: target.id, busCount: owns },
+          after: parsed.data.assetDisposition === "TRANSFER_TO_MAIN_ADMIN" ? { ownerId: guard.user.id, busCount: owns } : { isActive: false, busCount: owns },
+        });
       }
 
       const user = await tx.user.update({
@@ -41,11 +71,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         data: { role: parsed.data.role },
         select: { id: true, name: true, email: true, phone: true, role: true },
       });
+      await writeAuditLog(tx, {
+        actorId: guard.user.id,
+        action: "USER_ROLE_CHANGED",
+        targetId: target.id,
+        before: { role: target.role },
+        after: { role: user.role },
+      });
       return { kind: "updated" as const, user };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     if (result.kind === "not-found") return NextResponse.json({ error: "User not found." }, { status: 404 });
-    if (result.kind === "last-admin") return NextResponse.json({ error: "The last admin cannot be removed." }, { status: 409 });
+    if (result.kind === "asset-disposition-required") return NextResponse.json({ error: "Choose whether to transfer this operator's buses and related records to the main admin or deactivate them before demoting this account." }, { status: 409 });
+    if (result.kind === "last-main-admin") return NextResponse.json({ error: "The last main admin cannot be demoted." }, { status: 409 });
     return NextResponse.json({ user: result.user });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {

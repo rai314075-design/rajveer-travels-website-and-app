@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getCustomSession } from "@/lib/session";
+import { requireAdmin } from "@/lib/requireAdmin";
+import { ownedBusWhere } from "@/lib/ownership";
+import { writeAuditLog } from "@/lib/auditLog";
 import { connectMongo } from "@/lib/mongodb";
 import Bus from "@/models/Bus";
 import BusLayout from "@/models/BusLayout";
@@ -31,20 +33,14 @@ const layoutSchema = z.object({
   seats: z.array(seatSchema).max(240),
 });
 
-async function ensureAdmin() {
-  const sessionUser = await getCustomSession();
-  if (!sessionUser) return false;
-  const user = await prisma.user.findUnique({ where: { id: sessionUser.id }, select: { role: true } });
-  return user?.role === "ADMIN";
-}
+export async function GET(req: NextRequest) {
+  const guard = await requireAdmin(req);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
-export async function GET() {
-  if (!(await ensureAdmin())) {
-    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
-  }
+  const ownedBuses = await prisma.bus.findMany({ where: ownedBusWhere(guard.user), select: { busNumber: true } });
 
   await connectMongo();
-  const buses = await Bus.find().sort({ createdAt: -1 }).lean();
+  const buses = await Bus.find(guard.user.role === "SUPER_ADMIN" ? {} : { busNumber: { $in: ownedBuses.map((bus) => bus.busNumber) } }).sort({ createdAt: -1 }).lean();
   const layouts = await BusLayout.find({ busId: { $in: buses.map((bus) => bus._id) } }).lean();
   const layoutByBus = new Map(layouts.map((layout) => [layout.busId.toString(), layout]));
 
@@ -68,9 +64,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await ensureAdmin())) {
-    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
-  }
+  const guard = await requireAdmin(req);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const parsed = layoutSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
@@ -91,6 +86,8 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const ownerBus = await prisma.bus.findFirst({ where: { busNumber: parsed.data.busNumber, ...ownedBusWhere(guard.user) }, select: { id: true, ownerId: true } });
+    if (!ownerBus) return NextResponse.json({ error: "Create the bus under your operator account before saving its layout." }, { status: 404 });
     // Retired vehicles may still back historical trips, so only edit an active vehicle.
     let prismaVehicle = await prisma.vehicle.findFirst({
       where: { name: parsed.data.busNumber, isActive: true },
@@ -110,6 +107,7 @@ export async function POST(req: NextRequest) {
       { busNumber: parsed.data.busNumber },
       {
         busNumber: parsed.data.busNumber,
+        ownerId: ownerBus.ownerId,
         operator: parsed.data.operator,
         description: parsed.data.description,
       },
@@ -132,6 +130,7 @@ export async function POST(req: NextRequest) {
       prismaVehicle = await prisma.vehicle.create({
         data: {
           name: parsed.data.busNumber,
+          ownerId: ownerBus.ownerId,
           totalDecks: parsed.data.decks.length,
           seatTemplates: {
             create: parsed.data.seats.map((seat) => ({
@@ -174,6 +173,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    await prisma.auditLog.create({ data: { actorId: guard.user.id, action: "BUS_LAYOUT_SAVED", targetId: ownerBus.id, after: { busNumber: bus.busNumber, seats: parsed.data.seats.length } } });
     return NextResponse.json({
       bus: { id: bus._id.toString(), busNumber: bus.busNumber, operator: bus.operator, description: bus.description || "" },
       layout: { id: layout._id.toString(), rows: layout.rows, cols: layout.cols, decks: layout.decks, seats: layout.seats },
@@ -186,9 +186,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!(await ensureAdmin())) {
-    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
-  }
+  const guard = await requireAdmin(req);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const busNumber = new URL(req.url).searchParams.get("busNumber")?.trim();
   if (!busNumber) {
@@ -198,6 +197,8 @@ export async function DELETE(req: NextRequest) {
   let deactivatedVehicleId: string | null = null;
   let mongoLayoutDeleted = false;
   try {
+    const ownerBus = await prisma.bus.findFirst({ where: { busNumber, ...ownedBusWhere(guard.user) }, select: { id: true, ownerId: true } });
+    if (!ownerBus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
     await connectMongo();
     const [bus] = await Bus.find({ busNumber }).limit(1).lean();
     if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
@@ -250,6 +251,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     deactivatedVehicleId = null;
+    await prisma.auditLog.create({ data: { actorId: guard.user.id, action: "BUS_LAYOUT_DELETED", targetId: ownerBus.id, before: { busNumber, ownerId: ownerBus.ownerId } } });
     return NextResponse.json({ success: true, historyPreserved });
   } catch (error) {
     if (deactivatedVehicleId) {

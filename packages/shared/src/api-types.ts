@@ -69,7 +69,7 @@ export const UserProfileSchema = z.object({
   language: z.enum(["ENGLISH", "HINDI"]),
   phoneVerified: z.boolean(),
   emailVerified: z.boolean(),
-  role: z.enum(["USER", "ADMIN", "CONDUCTOR"]),
+  role: z.enum(["USER", "ADMIN", "CONDUCTOR", "SUPER_ADMIN"]),
   bannedUntil: z.string().nullable().optional(),
   createdAt: z.string(),
 });

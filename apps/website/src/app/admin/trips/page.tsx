@@ -23,6 +23,23 @@ type Trip = {
   route: RouteRow;
 };
 
+function getTripRequestError(value: unknown): string {
+  if (!value || typeof value !== "object") return "The server rejected the trip. Check the selected bus, route, layout, date, times, and fare.";
+  const error = (value as { error?: unknown }).error;
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object") {
+    const details = error as { formErrors?: unknown; fieldErrors?: Record<string, unknown> };
+    const fieldMessages = Object.entries(details.fieldErrors ?? {}).flatMap(([field, messages]) =>
+      Array.isArray(messages) ? messages.filter((message): message is string => typeof message === "string").map((message) => `${field}: ${message}`) : [],
+    );
+    const formMessages = Array.isArray(details.formErrors)
+      ? details.formErrors.filter((message): message is string => typeof message === "string")
+      : [];
+    if (fieldMessages.length || formMessages.length) return [...fieldMessages, ...formMessages].join(" ");
+  }
+  return "The server rejected the trip. Check the selected bus, route, layout, date, times, and fare.";
+}
+
 export default function AdminTripsPage() {
   const searchParams = useSearchParams();
   const routeIdFilter = searchParams.get("routeId");
@@ -102,8 +119,7 @@ export default function AdminTripsPage() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        const error = data?.error;
-        setError(typeof error === "string" ? error : error?.formErrors?.join(", ") || "Failed to schedule trip. Please check the details and try again.");
+        setError(getTripRequestError(data));
         return;
       }
       setForm({ busId: "", routeId: "", vehicleId: "", travelDate: "", departureTime: "", arrivalTime: "", fare: "" });

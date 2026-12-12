@@ -3,6 +3,8 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
+import { ownedBusWhere } from "@/lib/ownership";
+import { writeAuditLog } from "@/lib/auditLog";
 export const dynamic = "force-dynamic";
 
 const busSchema = z.object({
@@ -17,9 +19,11 @@ const busSchema = z.object({
   routeId: z.string().min(1).nullable().optional(),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const guard = await requireAdmin(req);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const buses = await prisma.bus.findMany({
-    where: { isActive: true },
+    where: { isActive: true, ...ownedBusWhere(guard.user) },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -55,7 +59,7 @@ export async function POST(req: NextRequest) {
 
   const routeId = parsed.data.routeId || null;
   if (routeId) {
-    const route = await prisma.route.findUnique({ where: { id: routeId }, select: { id: true } });
+    const route = await prisma.route.findFirst({ where: { id: routeId, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) }, select: { id: true } });
     if (!route) return NextResponse.json({ error: "Route not found" }, { status: 404 });
   }
 
@@ -70,7 +74,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const bus = await prisma.bus.create({
-      data: normalizedData,
+      data: { ...normalizedData, ownerId: guard.user.id },
       select: {
         id: true,
         operator: true,
@@ -90,6 +94,7 @@ export async function POST(req: NextRequest) {
         createdAt: true,
       },
     });
+    await prisma.auditLog.create({ data: { actorId: guard.user.id, action: "BUS_CREATED", targetId: bus.id, after: { busNumber: bus.busNumber, ownerId: guard.user.id } } });
     return NextResponse.json(bus, { status: 201 });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -112,8 +117,8 @@ export async function DELETE(req: NextRequest) {
   const busId = searchParams.get("id");
   if (!busId) return NextResponse.json({ error: "Bus id is required" }, { status: 400 });
 
-  const bus = await prisma.bus.findUnique({
-    where: { id: busId },
+  const bus = await prisma.bus.findFirst({
+    where: { id: busId, ...ownedBusWhere(guard.user) },
     include: { _count: { select: { trips: true } } },
   });
   if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
@@ -128,6 +133,9 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Cancel or move the bookings first" }, { status: 409 });
   }
 
-  await prisma.bus.update({ where: { id: busId }, data: { isActive: false } });
+  await prisma.$transaction(async (tx) => {
+    await tx.bus.update({ where: { id: busId }, data: { isActive: false } });
+    await writeAuditLog(tx, { actorId: guard.user.id, action: "BUS_DELETED", targetId: busId, before: { busNumber: bus.busNumber, ownerId: bus.ownerId }, after: { isActive: false } });
+  });
   return NextResponse.json({ success: true });
 }

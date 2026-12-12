@@ -186,13 +186,13 @@ export default function AdminBusesPage() {
   });
 
   return (
-    <div>
-      <div className="flex flex-col gap-1 mb-6 sm:flex-row sm:items-end sm:justify-between">
+    <div className="min-w-0">
+      <div className="mb-6 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">Fleet operations</p>
           <h1 className="text-3xl font-bold text-gray-950">Manage buses</h1>
         </div>
-        <p className="text-sm text-gray-500">Add buses here, configure their seats in Layout Builder, then <Link href="/admin/trips" className="font-semibold text-brand-700 underline">schedule a trip</Link> with an active route to make them available on the website and mobile app.</p>
+        <p className="max-w-2xl text-sm text-gray-500">Add buses here, configure their seats in Layout Builder, then <Link href="/admin/trips" className="font-semibold text-brand-700 underline">schedule a trip</Link> with an active route to make them available on the website and mobile app.</p>
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow p-4 grid grid-cols-1 md:grid-cols-2 gap-3 mb-8">
@@ -283,17 +283,17 @@ export default function AdminBusesPage() {
 
       {error && <p className="text-red-600 mb-4">{error}</p>}
 
-      <div className="bg-white rounded-xl shadow divide-y">
+      <div className="min-w-0 overflow-hidden rounded-xl bg-white shadow divide-y">
         {buses.map((b) => (
-          <div key={b.id} className="p-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] items-start">
-            <div>
+          <div key={b.id} className="grid min-w-0 items-start gap-4 p-4 md:grid-cols-[minmax(0,1fr)_auto]">
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-gray-950">{b.busNumber}</span>
                 <span className="rounded-full bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700">{b.type.replace(/_/g, " ")}</span>
                 <span className="text-sm text-gray-500">{b.totalSeats} seats</span>
               </div>
               <div className="mt-2 text-sm text-gray-600 space-y-1">
-                {b.description && <p className="max-w-2xl text-gray-700">{b.description}</p>}
+                {b.description && <p className="max-w-2xl break-words text-gray-700">{b.description}</p>}
                 {b.ownerPhone && <div>Owner: {b.ownerPhone}</div>}
                 {b.route && <div>Default route: {b.route.source} → {b.route.destination}</div>}
               </div>
@@ -305,8 +305,8 @@ export default function AdminBusesPage() {
                 Operator contacts and amenities
               </button>
             </div>
-            <div className="flex items-start gap-4">
-              <div className="text-right">
+            <div className="flex min-w-0 items-start justify-between gap-4 md:justify-end">
+              <div className="min-w-0 break-words text-left md:text-right">
               {b.upiId && <div className="text-sm text-brand-700">UPI: {b.upiId}</div>}
               {b.paymentQrUrl && (
                 <img src={b.paymentQrUrl} alt={`${b.busNumber} payment QR`} className="h-16 w-16 object-cover rounded border mt-1 ml-auto" />

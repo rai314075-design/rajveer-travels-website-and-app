@@ -2,13 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
+import { ownedVehicleWhere } from "@/lib/ownership";
 export const dynamic = "force-dynamic";
 
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
   totalDecks: z.number().int().min(1).max(2).optional(),
-  busId: z.string().optional(),
 });
 
 /**
@@ -18,8 +18,10 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
-  const vehicle = await prisma.vehicle.findUnique({
-    where: { id: params.id },
+  const guard = await requireAdmin(req);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  const vehicle = await prisma.vehicle.findFirst({
+    where: { id: params.id, ...ownedVehicleWhere(guard.user) },
     include: {
       seatTemplates: true,
     },
@@ -52,8 +54,10 @@ export async function PATCH(
     );
   }
 
+  const existing = await prisma.vehicle.findFirst({ where: { id: params.id, ...ownedVehicleWhere(guard.user) }, select: { id: true } });
+  if (!existing) return NextResponse.json({ error: "Vehicle not found" }, { status: 404 });
   const vehicle = await prisma.vehicle.update({
-    where: { id: params.id },
+    where: { id: existing.id },
     data: parsed.data,
     include: { seatTemplates: true },
   });
@@ -72,8 +76,8 @@ export async function DELETE(
   if (!guard.ok)
     return NextResponse.json({ error: guard.message }, { status: guard.status });
 
-  const vehicle = await prisma.vehicle.findUnique({
-    where: { id: params.id },
+  const vehicle = await prisma.vehicle.findFirst({
+    where: { id: params.id, ...ownedVehicleWhere(guard.user) },
     include: {
       trips: {
         where: { isActive: true },

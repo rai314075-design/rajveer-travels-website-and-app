@@ -1,5 +1,4 @@
-import { NextResponse } from "next/server";
-import { getCustomSession } from "@/lib/session";
+import { NextRequest, NextResponse } from "next/server";
 import { notifyUserAdminCancellation } from "@/lib/adminNotifications";
 import { connectMongo } from "@/lib/mongodb";
 import Notification from "@/models/Notification";
@@ -7,21 +6,21 @@ import { prisma } from "@/lib/prisma";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { invalidateSeatCache } from "@/lib/redis";
 import { publishBookingEvent } from "@/lib/bookingEvents";
+import { requireAdmin } from "@/lib/requireAdmin";
+import { ownedBookingWhere } from "@/lib/ownership";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(_request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   const rateResult = await adminLimiter.limit();
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
 
-  const sessionUser = await getCustomSession();
-  if (!sessionUser) return NextResponse.json({ error: "Not logged in" }, { status: 401 });
+  const guard = await requireAdmin(request);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const client = prisma;
-  const admin = await client.user.findUnique({ where: { id: sessionUser.id }, select: { role: true } });
-  if (admin?.role !== "ADMIN") return NextResponse.json({ error: "Admin access required" }, { status: 403 });
 
   const booking = await client.booking.findFirst({
-    where: { id: params.id, status: { in: ["CONFIRMED", "PENDING"] } },
+    where: { id: params.id, ...ownedBookingWhere(guard.user), status: { in: ["CONFIRMED", "PENDING"] } },
     include: { user: true, payment: true },
   });
   if (!booking) return NextResponse.json({ error: "Active booking not found" }, { status: 404 });
@@ -66,18 +65,16 @@ export async function POST(_request: Request, { params }: { params: { id: string
   return NextResponse.json({ success: true, paid, message: paid ? "Ticket cancelled and refund notification sent." : "Ticket cancelled." });
 }
 
-export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
   const rateResult = await adminLimiter.limit();
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
 
-  const sessionUser = await getCustomSession();
-  if (!sessionUser) return NextResponse.json({ error: "Log in to delete a booking" }, { status: 401 });
+  const guard = await requireAdmin(request);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const client = prisma;
-  const admin = await client.user.findUnique({ where: { id: sessionUser.id }, select: { role: true } });
-  if (admin?.role !== "ADMIN") return NextResponse.json({ error: "Admin access required" }, { status: 403 });
 
-  const booking = await client.booking.findUnique({
-    where: { id: params.id },
+  const booking = await client.booking.findFirst({
+    where: { id: params.id, ...ownedBookingWhere(guard.user) },
     include: { user: true, payment: true, trip: { include: { bus: true, route: true } } },
   });
   if (!booking) return NextResponse.json({ error: "Booking not found" }, { status: 404 });

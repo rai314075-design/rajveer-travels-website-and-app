@@ -25,11 +25,14 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  const guard = await requireAdmin(req);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const template = await prisma.seatTemplate.findUnique({
     where: { id: params.id },
+    include: { vehicle: { select: { ownerId: true } } },
   });
 
-  if (!template) {
+  if (!template || (guard.user.role !== "SUPER_ADMIN" && template.vehicle.ownerId !== guard.user.id)) {
     return NextResponse.json({ error: "Template not found" }, { status: 404 });
   }
 
@@ -53,9 +56,12 @@ export async function PATCH(
     );
   }
 
+  const accessible = await prisma.seatTemplate.findFirst({ where: { id: params.id, vehicle: { ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) } }, select: { id: true } });
+  if (!accessible) return NextResponse.json({ error: "Template not found" }, { status: 404 });
+
   try {
     const template = await prisma.seatTemplate.update({
-      where: { id: params.id },
+      where: { id: accessible.id },
       data: parsed.data,
     });
     return NextResponse.json(template);
@@ -76,9 +82,9 @@ export async function DELETE(
     return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   try {
-    await prisma.seatTemplate.delete({
-      where: { id: params.id },
-    });
+    const template = await prisma.seatTemplate.findFirst({ where: { id: params.id, vehicle: { ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) } }, select: { id: true } });
+    if (!template) return NextResponse.json({ error: "Template not found" }, { status: 404 });
+    await prisma.seatTemplate.delete({ where: { id: template.id } });
     return NextResponse.json({ success: true });
   } catch (err: any) {
     if (err.code === "P2025") {

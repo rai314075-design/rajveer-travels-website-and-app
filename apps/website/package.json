@@ -12,6 +12,9 @@
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio"
   },
+  "prisma": {
+    "seed": "node prisma/seed.cjs"
+  },
   "dependencies": {
     "@auth0/nextjs-auth0": "3.5.0",
     "@neon/config": "^1.7.2",

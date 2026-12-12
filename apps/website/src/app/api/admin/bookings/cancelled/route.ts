@@ -1,18 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCustomSession } from "@/lib/session";
+import { requireAdmin } from "@/lib/requireAdmin";
+import { ownedBookingWhere } from "@/lib/ownership";
 
 export const dynamic = "force-dynamic";
 
-export async function DELETE(_request: Request) {
-  const sessionUser = await getCustomSession();
-  if (!sessionUser) return NextResponse.json({ error: "Log in to delete bookings" }, { status: 401 });
-
-  const admin = await prisma.user.findUnique({ where: { id: sessionUser.id }, select: { role: true } });
-  if (admin?.role !== "ADMIN") return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+export async function DELETE(request: NextRequest) {
+  const guard = await requireAdmin(request);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const result = await prisma.booking.deleteMany({
-    where: { status: "CANCELLED" },
+    where: { status: "CANCELLED", ...ownedBookingWhere(guard.user) },
   });
 
   return NextResponse.json({ success: true, deletedCount: result.count });

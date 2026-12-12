@@ -5,22 +5,17 @@ import {
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { ownedBusWhere } from "@/lib/ownership";
 
 export const dynamic = "force-dynamic";
 
 const phonePattern = /^\+?[0-9][0-9\s()-]{6,28}[0-9]$/;
 
-function isAdmin(role: string) {
-  return role === "ADMIN";
-}
-
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
-  if (!isAdmin(guard.user.role)) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
-
-  const bus = await prisma.bus.findUnique({
-    where: { id: params.id },
+  const bus = await prisma.bus.findFirst({
+    where: { id: params.id, ...ownedBusWhere(guard.user) },
     select: {
       id: true,
       busNumber: true,
@@ -52,7 +47,6 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
-  if (!isAdmin(guard.user.role)) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   const rateResult = await adminLimiter.limit(guard.user.id);
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
 
@@ -67,7 +61,7 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     return NextResponse.json({ error: "Enter a valid contact number, including the country code when applicable." }, { status: 400 });
   }
 
-  const bus = await prisma.bus.findUnique({ where: { id: params.id }, select: { id: true } });
+  const bus = await prisma.bus.findFirst({ where: { id: params.id, ...ownedBusWhere(guard.user) }, select: { id: true } });
   if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
 
   const result = await prisma.$transaction(async (tx) => {

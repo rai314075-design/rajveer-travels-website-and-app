@@ -9,7 +9,7 @@ export interface AuthUser {
   language?: "ENGLISH" | "HINDI";
   phoneVerified?: boolean;
   emailVerified?: boolean;
-  role?: "USER" | "ADMIN" | "CONDUCTOR";
+  role?: "USER" | "ADMIN" | "CONDUCTOR" | "SUPER_ADMIN";
 }
 
 interface AuthState {

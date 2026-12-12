@@ -12,12 +12,11 @@ export async function isConductor(_req: NextRequest) {
       id: true,
       role: true,
       isActive: true,
-      assignedBusId: true,
-      assignedTripId: true,
+      conductorBuses: { select: { busId: true } },
     },
   });
-  if (!user || !user.isActive || (user.role !== "CONDUCTOR" && user.role !== "ADMIN")) {
+  if (!user || !user.isActive || (user.role !== "CONDUCTOR" && user.role !== "SUPER_ADMIN")) {
     return { ok: false as const, status: 403, message: "Conductor access required" };
   }
-  return { ok: true as const, user };
+  return { ok: true as const, user: { ...user, assignedBusIds: user.conductorBuses.map((assignment) => assignment.busId) } };
 }

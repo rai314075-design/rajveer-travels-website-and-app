@@ -1,6 +1,6 @@
-import { getSession } from "@auth0/nextjs-auth0";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requireSuperAdmin } from "@/lib/requireAdmin";
 import { sendRefundEmail } from "@/lib/adminNotifications";
 import { z } from "zod";
 import { createRazorpayRefund } from "@/lib/razorpay";
@@ -10,15 +10,13 @@ import { publishBookingEvent } from "@/lib/bookingEvents";
 export const dynamic = "force-dynamic";
 
 
-async function adminUser() {
-  const session = await getSession();
-  if (!session?.user?.sub) return null;
-  const user = await prisma.user.findUnique({ where: { auth0Id: session.user.sub } });
-  return user?.role === "ADMIN" ? user : null;
+async function adminUser(request: NextRequest) {
+  const guard = await requireSuperAdmin(request);
+  return guard.ok ? guard.user : null;
 }
 
-export async function GET() {
-  const user = await adminUser();
+export async function GET(request: NextRequest) {
+  const user = await adminUser(request);
   if (!user) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   const [complaints, refunds] = await Promise.all([
     prisma.complaint.findMany({ include: { user: true }, orderBy: { createdAt: "desc" } }),
@@ -72,7 +70,7 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
-  const user = await adminUser();
+  const user = await adminUser(req);
   if (!user) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   const schema = z.object({ type: z.enum(["COMPLAINT", "REFUND"]), id: z.string(), action: z.enum(["RESOLVE", "PAY", "CANCEL"]), otp: z.string().length(6).optional() });
   const parsed = schema.safeParse(await req.json());

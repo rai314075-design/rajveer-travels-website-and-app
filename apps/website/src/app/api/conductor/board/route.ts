@@ -22,8 +22,7 @@ export async function POST(req: NextRequest) {
     },
   });
   if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
-  if ((guard.user.role !== "ADMIN" && guard.user.assignedBusId && booking.trip.busId !== guard.user.assignedBusId) ||
-      (guard.user.role !== "ADMIN" && guard.user.assignedTripId && booking.tripId !== guard.user.assignedTripId)) {
+  if (guard.user.role !== "SUPER_ADMIN" && !guard.user.assignedBusIds.includes(booking.trip.busId)) {
     return NextResponse.json({ error: "This booking is not assigned to this conductor." }, { status: 403 });
   }
   if (conductorBusinessDate(booking.trip.travelDate) !== conductorBusinessDate()) {

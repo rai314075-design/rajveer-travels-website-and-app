@@ -10,6 +10,6 @@ export default async function ConductorDashboardPage() {
     where: { id: session.id },
     select: { role: true, isActive: true },
   });
-  if (!user?.isActive || (user.role !== "CONDUCTOR" && user.role !== "ADMIN")) redirect("/");
+  if (!user?.isActive || (user.role !== "CONDUCTOR" && user.role !== "SUPER_ADMIN")) redirect("/");
   return <ConductorDashboard />;
 }

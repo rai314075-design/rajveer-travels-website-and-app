@@ -14,9 +14,11 @@ const vehicleSchema = z.object({
  * GET /api/vehicles
  * Lists all vehicles.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const guard = await requireAdmin(req);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const vehicles = await prisma.vehicle.findMany({
-    where: { isActive: true },
+    where: { isActive: true, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) },
     include: {
       seatTemplates: true,
     },
@@ -44,7 +46,7 @@ export async function POST(req: NextRequest) {
   }
 
   const vehicle = await prisma.vehicle.create({
-    data: parsed.data,
+    data: { ...parsed.data, ownerId: guard.user.id },
     include: { seatTemplates: true },
   });
 

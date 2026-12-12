@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireAdmin } from "@/lib/requireAdmin";
+import { requireSuperAdmin } from "@/lib/requireAdmin";
 
 const querySchema = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -36,7 +36,7 @@ function istBucket(date: Date, unit: "day" | "week" | "month") {
 }
 
 export async function GET(request: NextRequest) {
-  const guard = await requireAdmin(request);
+  const guard = await requireSuperAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const parsed = querySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!parsed.success) return NextResponse.json({ error: "from and to must be YYYY-MM-DD" }, { status: 400 });

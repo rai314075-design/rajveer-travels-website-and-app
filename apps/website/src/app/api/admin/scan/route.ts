@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { verifyTicketQr } from "@/lib/ticket";
+import { ownedBookingWhere } from "@/lib/ownership";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +63,7 @@ export async function POST(req: NextRequest) {
   }
 
   const booking = await prisma.booking.findFirst({
-    where: qrPayload ? { id: qrPayload.bookingId } : { OR: [{ bookingCode: submittedValue }, { ticketCode: submittedValue }] },
+    where: { ...(qrPayload ? { id: qrPayload.bookingId } : { OR: [{ bookingCode: submittedValue }, { ticketCode: submittedValue }] }), ...ownedBookingWhere(auth.user) },
     include: {
       user: { select: { name: true, phone: true } },
       payment: { select: { status: true } },

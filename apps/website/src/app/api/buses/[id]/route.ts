@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
+import { ownedBusWhere } from "@/lib/ownership";
 export const dynamic = "force-dynamic";
 
 /**
@@ -77,8 +78,8 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   const guard = await requireAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
-  const bus = await prisma.bus.findUnique({
-    where: { id: params.id },
+  const bus = await prisma.bus.findFirst({
+    where: { id: params.id, ...ownedBusWhere(guard.user) },
     include: {
       _count: { select: { trips: true } },
       trips: {

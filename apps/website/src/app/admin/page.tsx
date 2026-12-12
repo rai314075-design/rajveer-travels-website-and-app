@@ -2,10 +2,18 @@ import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import AdminBookingActions from "./AdminBookingActions";
 import DashboardSummary from "./DashboardSummary";
+import { getCustomSession } from "@/lib/session";
+import { redirect } from "next/navigation";
+import OperatorDashboard from "./OperatorDashboard";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminDashboard() {
+  const session = await getCustomSession();
+  if (!session) redirect("/login");
+  const actor = await prisma.user.findUnique({ where: { id: session.id }, select: { role: true } });
+  if (actor?.role === "ADMIN") return <OperatorDashboard ownerId={session.id} />;
+  if (actor?.role !== "SUPER_ADMIN") redirect("/");
   const today = new Date();
   const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
@@ -72,35 +80,35 @@ export default async function AdminDashboard() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div className="flex flex-col gap-4 rounded-2xl bg-gray-950 px-6 py-7 text-white md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-orange-300">Operations centre</p>
           <h1 className="mt-2 text-3xl font-bold">Good day, admin.</h1>
           <p className="mt-1 text-sm text-gray-300">Keep the fleet, routes, and bookings moving from one place.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link href="/admin/buses" className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold hover:bg-brand-700">Add bus</Link>
           <Link href="/admin/trips" className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-semibold hover:bg-gray-800">Schedule trip</Link>
         </div>
       </div>
       <DashboardSummary />
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
         {stats.map((s) => (
-          <Link key={s.label} href={s.href} className={`rounded-xl border p-4 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${s.accent}`}>
-            <p className={`text-3xl font-bold ${s.valueColor}`}>{s.value}</p>
+          <Link key={s.label} href={s.href} className={`flex min-w-0 flex-col justify-between rounded-xl border p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 sm:p-4 ${s.accent}`}>
+            <p className={`break-words text-2xl font-bold sm:text-3xl ${s.valueColor}`}>{s.value}</p>
             <p className="mt-1 flex items-center justify-between text-sm text-gray-500"><span>{s.label}</span><span aria-hidden="true">→</span></p>
           </Link>
         ))}
       </div>
       <section className="rounded-xl border border-red-200 bg-red-50 p-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="font-semibold text-red-950">Suspicious scans today</h2><p className="text-sm text-red-800">Duplicate ticket attempts are recorded even when rejected.</p></div>
           <span className="text-2xl font-bold text-red-700">{suspiciousScans.length}</span>
         </div>
       </section>
       <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
-        <div className="mb-4 flex flex-col gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="mb-4 flex min-w-0 flex-col gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">Fleet overview</p>
             <h2 className="mt-1 text-lg font-semibold text-gray-950">Bus setup & route assignments</h2>
@@ -108,7 +116,7 @@ export default async function AdminDashboard() {
           </div>
           <Link href="/admin/buses" className="text-sm font-semibold text-brand-700 hover:text-brand-900">Manage all buses →</Link>
         </div>
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid items-stretch gap-3 sm:grid-cols-2">
           {fleetBuses.map((bus) => {
             const layout = layoutByBusNumber.get(bus.busNumber.trim().toLowerCase());
             const routes = bus.trips.reduce((summary, trip) => {
@@ -121,15 +129,15 @@ export default async function AdminDashboard() {
             }, new Map<string, { source: string; destination: string; trips: number }>());
 
             return (
-              <Link key={bus.id} href={`/admin/buses/${bus.id}`} className="group rounded-xl border border-gray-200 p-4 transition hover:border-brand-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-gray-950">{bus.busNumber}</p>
+              <Link key={bus.id} href={`/admin/buses/${bus.id}`} className="group flex h-full min-w-0 flex-col rounded-xl border border-gray-200 p-4 transition hover:border-brand-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">
+                <div className="flex min-w-0 items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="break-words font-semibold text-gray-950">{bus.busNumber}</p>
                     <p className="mt-1 text-xs text-gray-500">{bus.type.replace(/_/g, " ")} · {bus.totalSeats} bus seats</p>
                   </div>
                   <span className="text-sm font-semibold text-brand-700 group-hover:text-brand-900">View bus →</span>
                 </div>
-                <div className="mt-3">
+                <div className="mt-3 flex-1">
                   {layout ? (
                     <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${layout._count.seatTemplates > 0 ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>
                       {layout._count.seatTemplates > 0 ? `Layout ready · ${layout._count.seatTemplates} seats · ${layout.totalDecks} deck${layout.totalDecks === 1 ? "" : "s"}` : "Layout saved · no seats configured"}
@@ -137,7 +145,7 @@ export default async function AdminDashboard() {
                   ) : (
                     <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">Layout needed</span>
                   )}
-                  <p className="mt-1 text-sm text-gray-600">
+                  <p className="mt-1 break-words text-sm text-gray-600">
                     {routes.size > 0
                       ? Array.from(routes.values()).map((route) => `${route.source} → ${route.destination} · ${route.trips} trip${route.trips === 1 ? "" : "s"}`).join(" · ")
                       : "No route assigned yet. Schedule a trip to connect this bus to a route."}

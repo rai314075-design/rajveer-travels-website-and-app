@@ -75,10 +75,6 @@ export default function SettingsHome() {
         <SettingsRow icon="time-outline" title={t('bookingHistory')} subtitle={t('bookingHistorySub')} onPress={() => router.push('/settings/bookings?view=history')} />
         <View style={{ height: 1, backgroundColor: colors.gray100 }} />
         <SettingsRow icon="notifications-outline" title={t('notifications')} onPress={() => router.push('/notifications')} />
-        {user.role === 'ADMIN' ? <>
-          <View style={{ height: 1, backgroundColor: colors.gray100 }} />
-          <SettingsRow icon="settings-outline" title="Admin console" subtitle="Manage buses, routes, layouts, trips, and boarding" onPress={() => router.push('/admin')} />
-        </> : null}
         {user.role === 'CONDUCTOR' ? <>
           <View style={{ height: 1, backgroundColor: colors.gray100 }} />
           <SettingsRow icon="scan-outline" title="Conductor dashboard" subtitle="Review trips and check passengers in" onPress={() => router.push('/conductor')} />

@@ -6,6 +6,7 @@ import {
 } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
+import { ownedTripWhere } from "@/lib/ownership";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,6 @@ class StatusUpdateError extends Error {
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
-  if (guard.user.role !== "ADMIN") return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   const rateResult = await adminLimiter.limit(guard.user.id);
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
 
@@ -28,12 +28,13 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      const accessibleTrip = await tx.trip.findFirst({ where: { id: params.id, ...ownedTripWhere(guard.user) }, select: { id: true } });
+      if (!accessibleTrip) throw new StatusUpdateError("Trip not found.", 404);
       const state = await tx.tripJourneyState.findUnique({ where: { tripId: params.id } });
       if (!state) {
-        const trip = await tx.trip.findUnique({ where: { id: params.id }, select: { id: true } });
         throw new StatusUpdateError(
-          trip ? "Trip journey state was not initialized." : "Trip not found.",
-          trip ? 409 : 404,
+          "Trip journey state was not initialized.",
+          409,
         );
       }
 

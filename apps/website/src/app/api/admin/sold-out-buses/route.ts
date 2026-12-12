@@ -1,18 +1,12 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCustomSession } from "@/lib/session";
+import { requireSuperAdmin } from "@/lib/requireAdmin";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const sessionUser = await getCustomSession();
-  if (!sessionUser) return NextResponse.json({ error: "Log in to view sold-out buses" }, { status: 401 });
-
-  const admin = await prisma.user.findUnique({
-    where: { id: sessionUser.id },
-    select: { role: true },
-  });
-  if (admin?.role !== "ADMIN") return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+export async function GET(req: NextRequest) {
+  const guard = await requireSuperAdmin(req);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const buses = await prisma.bus.findMany({
     where: { isSoldOut: true },

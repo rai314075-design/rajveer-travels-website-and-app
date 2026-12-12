@@ -12,7 +12,7 @@ interface AuthFormPanelProps {
   returnTo?: string;
 }
 
-type ApiResponse = { error?: string; user?: { role?: "USER" | "CONDUCTOR" | "ADMIN" } };
+type ApiResponse = { error?: string; user?: { role?: "USER" | "CONDUCTOR" | "ADMIN" | "SUPER_ADMIN" } };
 
 const inputClassName =
   "mt-1 block min-h-11 w-full rounded-lg border border-[#DEDCD6] bg-white px-3 py-2.5 text-sm text-gray-950 outline-none placeholder:text-gray-400 focus:border-[#C96F54] focus:ring-2 focus:ring-[#C96F54]/15";
@@ -82,7 +82,7 @@ export default function AuthFormPanel({ initialMode, initialError, returnTo }: A
 
       // The JSON login route sets the same httpOnly session cookie used by web pages.
       const loginResult = await postJson("/api/login", { email: normalizedEmail, password });
-      const roleDestination = loginResult.user?.role === "ADMIN"
+      const roleDestination = loginResult.user?.role === "ADMIN" || loginResult.user?.role === "SUPER_ADMIN"
         ? "/admin"
         : loginResult.user?.role === "CONDUCTOR"
           ? "/conductor/dashboard"

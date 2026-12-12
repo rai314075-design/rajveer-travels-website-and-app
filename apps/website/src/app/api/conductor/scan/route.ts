@@ -52,8 +52,7 @@ export async function POST(req: NextRequest) {
         : []
     : [];
   const reason = !booking ? "Ticket not found"
-    : guard.user.role !== "ADMIN" && guard.user.assignedBusId && booking.trip.busId !== guard.user.assignedBusId ? "Ticket is for a different assigned bus"
-    : guard.user.role !== "ADMIN" && guard.user.assignedTripId && booking.tripId !== guard.user.assignedTripId ? "Ticket is for a different assigned trip"
+    : guard.user.role !== "SUPER_ADMIN" && !guard.user.assignedBusIds.includes(booking.trip.busId) ? "Ticket is for a different assigned bus"
     : payload && (
       payload.tripId !== booking.tripId ||
       payload.ticketCode !== booking.bookingCode ||

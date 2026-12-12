@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
+import { ownedRouteWhere } from "@/lib/ownership";
+import { writeAuditLog } from "@/lib/auditLog";
 export const dynamic = "force-dynamic";
 
 
@@ -14,9 +16,11 @@ const routeSchema = z.object({
   durationMins: z.number().int().positive(),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const guard = await requireAdmin(req);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const routes = await prisma.route.findMany({
-    where: { isActive: true },
+    where: { isActive: true, ...ownedRouteWhere(guard.user) },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -47,6 +51,7 @@ export async function POST(req: NextRequest) {
   const route = await prisma.route.create({
     data: {
       ...parsed.data,
+      ownerId: guard.user.id,
       pickupPoint: parsed.data.pickupPoint?.trim() || undefined,
       dropPoint: parsed.data.dropPoint?.trim() || undefined,
     },
@@ -72,9 +77,12 @@ export async function DELETE(req: NextRequest) {
   const routeId = new URL(req.url).searchParams.get("id");
   if (!routeId) return NextResponse.json({ error: "Route id is required" }, { status: 400 });
 
-  const route = await prisma.route.findUnique({ where: { id: routeId }, select: { id: true } });
+  const route = await prisma.route.findFirst({ where: { id: routeId, ...ownedRouteWhere(guard.user) }, select: { id: true, ownerId: true } });
   if (!route) return NextResponse.json({ error: "Route not found" }, { status: 404 });
 
-  await prisma.route.update({ where: { id: routeId }, data: { isActive: false } });
+  await prisma.$transaction(async (tx) => {
+    await tx.route.update({ where: { id: routeId }, data: { isActive: false } });
+    await writeAuditLog(tx, { actorId: guard.user.id, action: "ROUTE_DELETED", targetId: routeId, before: { ownerId: route.ownerId }, after: { isActive: false } });
+  });
   return NextResponse.json({ success: true });
 }

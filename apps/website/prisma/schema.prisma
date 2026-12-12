@@ -3,8 +3,8 @@
 // users, buses, routes, trips, seats, bookings, payments.
 
 generator client {
-  provider     = "prisma-client-js"
-  engineType   = "client"
+  provider   = "prisma-client-js"
+  engineType = "client"
 }
 
 datasource db {
@@ -16,6 +16,7 @@ enum Role {
   USER
   ADMIN
   CONDUCTOR
+  SUPER_ADMIN
 }
 
 enum BusType {
@@ -105,44 +106,57 @@ enum TripStatusSource {
 }
 
 model User {
-  id         String    @id @default(cuid())
-  auth0Id    String?   @unique
-  name       String
-  email      String    @unique
-  password   String?   // Optional: for custom email/password auth
-  phone      String?
-  address    String?
-  phoneVerified Boolean @default(false)
-  emailVerified Boolean @default(false)
-  emailOtpHash String?
-  emailOtpExpiresAt DateTime?
-  pendingEmail String?
-  phoneOtpHash String?
-  phoneOtpExpiresAt DateTime?
-  phoneOtpSentAt DateTime?
-  phoneOtpAttempts Int @default(0)
-  pendingPhone String?
-  language   Language   @default(ENGLISH)
-  role       Role      @default(USER)
-  isActive   Boolean   @default(true)
-  bannedUntil DateTime?
-  assignedBusId String?
-  assignedBus Bus? @relation("ConductorBusAssignment", fields: [assignedBusId], references: [id], onDelete: SetNull)
-  assignedTripId String?
-  assignedTrip Trip? @relation("ConductorTripAssignment", fields: [assignedTripId], references: [id], onDelete: SetNull)
+  id                  String               @id @default(cuid())
+  auth0Id             String?              @unique
+  name                String
+  email               String               @unique
+  password            String? // Optional: for custom email/password auth
+  phone               String?
+  address             String?
+  phoneVerified       Boolean              @default(false)
+  emailVerified       Boolean              @default(false)
+  emailOtpHash        String?
+  emailOtpExpiresAt   DateTime?
+  pendingEmail        String?
+  phoneOtpHash        String?
+  phoneOtpExpiresAt   DateTime?
+  phoneOtpSentAt      DateTime?
+  phoneOtpAttempts    Int                  @default(0)
+  pendingPhone        String?
+  language            Language             @default(ENGLISH)
+  role                Role                 @default(USER)
+  isActive            Boolean              @default(true)
+  bannedUntil         DateTime?
+  ownedBuses          Bus[]                @relation("BusOwner")
+  ownedRoutes         Route[]              @relation("RouteOwner")
+  ownedVehicles       Vehicle[]            @relation("VehicleOwner")
+  conductorBuses      BusConductor[]
   notificationChannel NotificationChannel?
-  createdAt  DateTime  @default(now())
-  bookings   Booking[]
-  complaints Complaint[]
-  refunds    RefundRequest[]
-  mobileAuthCodes MobileAuthCode[]
-  auth0Identities Auth0Identity[]
-  tripStatusEvents TripStatusHistory[] @relation("TripStatusActor")
-  scannedBookings Booking[] @relation("BookingScannedBy")
+  createdAt           DateTime             @default(now())
+  bookings            Booking[]
+  complaints          Complaint[]
+  refunds             RefundRequest[]
+  mobileAuthCodes     MobileAuthCode[]
+  auth0Identities     Auth0Identity[]
+  tripStatusEvents    TripStatusHistory[]  @relation("TripStatusActor")
+  scannedBookings     Booking[]            @relation("BookingScannedBy")
 
   @@index([role, isActive])
-  @@index([assignedBusId])
-  @@index([assignedTripId])
+  @@index([role, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  targetId  String
+  before    Json?
+  after     Json?
+  createdAt DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@index([targetId, createdAt])
 }
 
 // A user may have separate Auth0 database and social identities. Each verified
@@ -171,29 +185,43 @@ model MobileAuthCode {
 }
 
 model Bus {
-  id                String   @id @default(cuid())
-  operator          String   @default("Rajveer Travels")
-  busNumber         String   @unique
-  type              BusType
-  totalSeats        Int
-  description       String?
-  isActive          Boolean  @default(true)
-  amenities         String[] @default([])
-  hasWifi           Boolean  @default(false)
-  hasChargingPoints Boolean  @default(false)
-  upiId             String?
-  paymentQrUrl      String?
-  ownerPhone        String?
-  routeId           String?
-  route             Route?   @relation(fields: [routeId], references: [id])
-  isSoldOut         Boolean  @default(false)
-  soldOutAt         DateTime?
-  createdAt         DateTime @default(now())
-  trips             Trip[]
-  assignedConductors User[] @relation("ConductorBusAssignment")
+  id                  String               @id @default(cuid())
+  operator            String               @default("Rajveer Travels")
+  busNumber           String               @unique
+  type                BusType
+  totalSeats          Int
+  description         String?
+  isActive            Boolean              @default(true)
+  amenities           String[]             @default([])
+  hasWifi             Boolean              @default(false)
+  hasChargingPoints   Boolean              @default(false)
+  upiId               String?
+  paymentQrUrl        String?
+  ownerPhone          String?
+  routeId             String?
+  route               Route?               @relation(fields: [routeId], references: [id])
+  isSoldOut           Boolean              @default(false)
+  soldOutAt           DateTime?
+  createdAt           DateTime             @default(now())
+  trips               Trip[]
+  ownerId             String
+  owner               User                 @relation("BusOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  conductors          BusConductor[]
   operatorInformation OperatorInformation?
 
   @@index([routeId])
+  @@index([ownerId])
+}
+
+model BusConductor {
+  busId       String
+  conductorId String
+  assignedAt  DateTime @default(now())
+  bus         Bus      @relation(fields: [busId], references: [id], onDelete: Cascade)
+  conductor   User     @relation(fields: [conductorId], references: [id], onDelete: Cascade)
+
+  @@id([busId, conductorId])
+  @@index([conductorId])
 }
 
 model Route {
@@ -210,84 +238,86 @@ model Route {
   durationMins  Int
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
+  ownerId       String
+  owner         User     @relation("RouteOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   buses         Bus[]
   trips         Trip[]
 
   @@index([source, destination])
+  @@index([ownerId])
 }
 
 model Trip {
-  id             String    @id @default(cuid())
-  busId          String
-  bus            Bus       @relation(fields: [busId], references: [id])
-  routeId        String
-  route          Route     @relation(fields: [routeId], references: [id])
-  departureTime  DateTime
-  arrivalTime    DateTime
-  travelDate     DateTime
-  fare           Decimal   @db.Decimal(10, 2)
-  isActive      Boolean   @default(true)
-  createdAt      DateTime  @default(now())
-  seats          Seat[]
-  bookings       Booking[]
-  vehicleId      String?
-  vehicle        Vehicle?  @relation(fields: [vehicleId], references: [id])
-  journeyState   TripJourneyState?
-  journeyEvents  TripStatusHistory[]
-  assignedConductors User[] @relation("ConductorTripAssignment")
+  id            String              @id @default(cuid())
+  busId         String
+  bus           Bus                 @relation(fields: [busId], references: [id])
+  routeId       String
+  route         Route               @relation(fields: [routeId], references: [id])
+  departureTime DateTime
+  arrivalTime   DateTime
+  travelDate    DateTime
+  fare          Decimal             @db.Decimal(10, 2)
+  isActive      Boolean             @default(true)
+  createdAt     DateTime            @default(now())
+  seats         Seat[]
+  bookings      Booking[]
+  vehicleId     String?
+  vehicle       Vehicle?            @relation(fields: [vehicleId], references: [id])
+  journeyState  TripJourneyState?
+  journeyEvents TripStatusHistory[]
 
   @@index([travelDate])
   @@index([routeId, travelDate])
 }
 
 model Seat {
-  id           String     @id @default(cuid())
-  tripId       String
-  trip         Trip       @relation(fields: [tripId], references: [id])
-  seatNumber   String
-  status       SeatStatus @default(AVAILABLE)
-  lockedUntil  DateTime?
-  bookingId    String?
-  booking      Booking?   @relation(fields: [bookingId], references: [id])
+  id          String     @id @default(cuid())
+  tripId      String
+  trip        Trip       @relation(fields: [tripId], references: [id])
+  seatNumber  String
+  status      SeatStatus @default(AVAILABLE)
+  lockedUntil DateTime?
+  bookingId   String?
+  booking     Booking?   @relation(fields: [bookingId], references: [id])
 
   @@unique([tripId, seatNumber])
 }
 
 model Booking {
-  id             String           @id @default(cuid())
-  userId         String
-  user           User             @relation(fields: [userId], references: [id])
-  tripId         String
-  trip           Trip             @relation(fields: [tripId], references: [id])
-  seats          Seat[]
+  id               String               @id @default(cuid())
+  userId           String
+  user             User                 @relation(fields: [userId], references: [id])
+  tripId           String
+  trip             Trip                 @relation(fields: [tripId], references: [id])
+  seats            Seat[]
   seatReservations SeatReservation[]
-  passengerInfo  Json
-  totalAmount    Decimal          @db.Decimal(10, 2)
-  baseFare       Decimal          @default(0) @db.Decimal(10, 2)
-  addOn          Decimal          @default(0) @db.Decimal(10, 2)
-  paymentStatus  BookingPaymentStatus @default(UNPAID)
-  holdExpiresAt  DateTime?
-  bookingCode    String?          @unique
-  paymentId      String?          @unique
-  gatewayOrderId String?          @unique
-  status         BookingStatus    @default(PENDING)
-  idempotencyKey String?          @unique
-  cancelledAt    DateTime?
-  cancelledByAdmin Boolean         @default(false)
-  ticketCode     String?          @unique
-  boardedAt      DateTime?
-  boardedBy      String?
-  scannedById    String?
-  scannedBy      User?            @relation("BookingScannedBy", fields: [scannedById], references: [id], onDelete: SetNull)
-  completedAt    DateTime?
-  createdAt      DateTime         @default(now())
-  payment        Payment?
-  ticket         Ticket?
-  complaints     Complaint[]
-  refundRequest  RefundRequest?
-  boardingRecords BoardingRecord[]
-  scanLogs       ScanLog[]
-  priceBreakdown BookingSeat[]
+  passengerInfo    Json
+  totalAmount      Decimal              @db.Decimal(10, 2)
+  baseFare         Decimal              @default(0) @db.Decimal(10, 2)
+  addOn            Decimal              @default(0) @db.Decimal(10, 2)
+  paymentStatus    BookingPaymentStatus @default(UNPAID)
+  holdExpiresAt    DateTime?
+  bookingCode      String?              @unique
+  paymentId        String?              @unique
+  gatewayOrderId   String?              @unique
+  status           BookingStatus        @default(PENDING)
+  idempotencyKey   String?              @unique
+  cancelledAt      DateTime?
+  cancelledByAdmin Boolean              @default(false)
+  ticketCode       String?              @unique
+  boardedAt        DateTime?
+  boardedBy        String?
+  scannedById      String?
+  scannedBy        User?                @relation("BookingScannedBy", fields: [scannedById], references: [id], onDelete: SetNull)
+  completedAt      DateTime?
+  createdAt        DateTime             @default(now())
+  payment          Payment?
+  ticket           Ticket?
+  complaints       Complaint[]
+  refundRequest    RefundRequest?
+  boardingRecords  BoardingRecord[]
+  scanLogs         ScanLog[]
+  priceBreakdown   BookingSeat[]
 
   @@index([status, cancelledAt])
   @@index([status, createdAt])
@@ -296,48 +326,48 @@ model Booking {
 }
 
 model BookingSeat {
-  id             String      @id @default(cuid())
+  id             String        @id @default(cuid())
   bookingId      String
-  booking        Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking        Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   seatTemplateId String?
   seatTemplate   SeatTemplate? @relation(fields: [seatTemplateId], references: [id], onDelete: SetNull)
   seatNumber     String
   seatType       SeatType
-  baseFare       Decimal     @db.Decimal(10, 2)
-  addOn          Decimal     @default(0) @db.Decimal(10, 2)
-  total          Decimal     @db.Decimal(10, 2)
-  createdAt      DateTime    @default(now())
+  baseFare       Decimal       @db.Decimal(10, 2)
+  addOn          Decimal       @default(0) @db.Decimal(10, 2)
+  total          Decimal       @db.Decimal(10, 2)
+  createdAt      DateTime      @default(now())
 
   @@unique([bookingId, seatNumber])
   @@index([bookingId])
 }
 
 model BoardingRecord {
-   id          String   @id @default(cuid())
-   bookingId   String
-   booking     Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-   seatNumber  String
-   boardedAt   DateTime
-   boardedBy   String
-   manualReason String?
+  id           String   @id @default(cuid())
+  bookingId    String
+  booking      Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  seatNumber   String
+  boardedAt    DateTime
+  boardedBy    String
+  manualReason String?
 
-   @@unique([bookingId, seatNumber])
-   @@index([boardedBy, boardedAt])
+  @@unique([bookingId, seatNumber])
+  @@index([boardedBy, boardedAt])
 }
 
 model ScanLog {
-   id          String   @id @default(cuid())
-   ticketCode  String
-   bookingId   String?
-   booking     Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
-   result      String
-   reason      String?
-   scannedBy   String
-   scannedAt   DateTime @default(now())
-   ip          String?
+  id         String   @id @default(cuid())
+  ticketCode String
+  bookingId  String?
+  booking    Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  result     String
+  reason     String?
+  scannedBy  String
+  scannedAt  DateTime @default(now())
+  ip         String?
 
-   @@index([ticketCode, scannedAt])
-   @@index([bookingId, scannedAt])
+  @@index([ticketCode, scannedAt])
+  @@index([bookingId, scannedAt])
 }
 
 model Payment {
@@ -358,14 +388,14 @@ model Payment {
 }
 
 model Ticket {
-  id          String   @id @default(cuid())
-  bookingId   String   @unique
-  booking     Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  pnr         String   @unique
-  qrToken     String
-  payload     Json
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(cuid())
+  bookingId String   @unique
+  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  pnr       String   @unique
+  qrToken   String
+  payload   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model PaymentWebhookEvent {
@@ -382,37 +412,37 @@ model PaymentWebhookEvent {
 }
 
 model OperatorInformation {
-  id              String   @id @default(cuid())
-  busId           String   @unique
-  bus             Bus      @relation(fields: [busId], references: [id], onDelete: Cascade)
-  supportPhone    String?
-  emergencyPhone  String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id             String   @id @default(cuid())
+  busId          String   @unique
+  bus            Bus      @relation(fields: [busId], references: [id], onDelete: Cascade)
+  supportPhone   String?
+  emergencyPhone String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model TripJourneyState {
-  id             String           @id @default(cuid())
-  tripId         String           @unique
-  trip           Trip             @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  status         TripJourneyStatus @default(UPCOMING)
-  startedAt      DateTime?
-  completedAt    DateTime?
-  updatedAt      DateTime         @updatedAt
+  id          String            @id @default(cuid())
+  tripId      String            @unique
+  trip        Trip              @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  status      TripJourneyStatus @default(UPCOMING)
+  startedAt   DateTime?
+  completedAt DateTime?
+  updatedAt   DateTime          @updatedAt
 }
 
 model TripStatusHistory {
-  id              String           @id @default(cuid())
-  tripId          String
-  trip            Trip             @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  previousStatus  TripJourneyStatus?
-  status          TripJourneyStatus
-  source          TripStatusSource
-  actorId         String?
-  actor           User?            @relation("TripStatusActor", fields: [actorId], references: [id], onDelete: SetNull)
-  note            String?
-  idempotencyKey  String?          @unique
-  createdAt       DateTime         @default(now())
+  id             String             @id @default(cuid())
+  tripId         String
+  trip           Trip               @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  previousStatus TripJourneyStatus?
+  status         TripJourneyStatus
+  source         TripStatusSource
+  actorId        String?
+  actor          User?              @relation("TripStatusActor", fields: [actorId], references: [id], onDelete: SetNull)
+  note           String?
+  idempotencyKey String?            @unique
+  createdAt      DateTime           @default(now())
 
   @@index([tripId, createdAt])
   @@index([status, createdAt])
@@ -431,76 +461,80 @@ model BookingAuditLog {
 }
 
 model Complaint {
-  id          String           @id @default(cuid())
-  userId      String
-  user        User             @relation(fields: [userId], references: [id])
-  bookingId   String?
-  booking     Booking?         @relation(fields: [bookingId], references: [id])
-  category    ComplaintCategory
-  message     String
-  status      ComplaintStatus  @default(OPEN)
-  createdAt   DateTime         @default(now())
-  resolvedAt  DateTime?
+  id         String            @id @default(cuid())
+  userId     String
+  user       User              @relation(fields: [userId], references: [id])
+  bookingId  String?
+  booking    Booking?          @relation(fields: [bookingId], references: [id])
+  category   ComplaintCategory
+  message    String
+  status     ComplaintStatus   @default(OPEN)
+  createdAt  DateTime          @default(now())
+  resolvedAt DateTime?
 
   @@index([status, createdAt])
 }
 
 model RefundRequest {
-  id            String       @id @default(cuid())
-  userId        String
-  user          User         @relation(fields: [userId], references: [id])
-  bookingId     String       @unique
-  booking       Booking      @relation(fields: [bookingId], references: [id])
-  upiId         String
-  amount        Decimal      @db.Decimal(10, 2)
+  id              String       @id @default(cuid())
+  userId          String
+  user            User         @relation(fields: [userId], references: [id])
+  bookingId       String       @unique
+  booking         Booking      @relation(fields: [bookingId], references: [id])
+  upiId           String
+  amount          Decimal      @db.Decimal(10, 2)
   cancellationOtp String?
-  seatNumbers    Json?
-  status        RefundStatus @default(REQUESTED)
-  adminMessage  String?
-  createdAt     DateTime     @default(now())
-  processedAt   DateTime?
+  seatNumbers     Json?
+  status          RefundStatus @default(REQUESTED)
+  adminMessage    String?
+  createdAt       DateTime     @default(now())
+  processedAt     DateTime?
 }
 
 model Vehicle {
-  id          String   @id @default(cuid())
-  name        String
-  totalDecks  Int
-  isActive    Boolean  @default(true)
+  id            String         @id @default(cuid())
+  name          String
+  totalDecks    Int
+  isActive      Boolean        @default(true)
+  ownerId       String
+  owner         User           @relation("VehicleOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   seatTemplates SeatTemplate[]
-  trips       Trip[]
+  trips         Trip[]
+
+  @@index([ownerId])
 }
 
 model SeatTemplate {
-  id          String   @id @default(cuid())
-  vehicleId   String
-  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id])
-  seatNumber  String
-  deck        Deck
-  type        SeatType
-  addOn       Decimal  @default(0) @db.Decimal(10, 2)
-  rowSpan     Int      @default(1)
-  colSpan     Int      @default(1)
-  xPosition   Int
-  yPosition   Int
-  reservations SeatReservation[]
+  id            String            @id @default(cuid())
+  vehicleId     String
+  vehicle       Vehicle           @relation(fields: [vehicleId], references: [id])
+  seatNumber    String
+  deck          Deck
+  type          SeatType
+  addOn         Decimal           @default(0) @db.Decimal(10, 2)
+  rowSpan       Int               @default(1)
+  colSpan       Int               @default(1)
+  xPosition     Int
+  yPosition     Int
+  reservations  SeatReservation[]
   bookingPrices BookingSeat[]
 }
 
 model SeatReservation {
-  id            String   @id @default(cuid())
-  bookingId     String?
-  booking       Booking? @relation(fields: [bookingId], references: [id])
+  id             String            @id @default(cuid())
+  bookingId      String?
+  booking        Booking?          @relation(fields: [bookingId], references: [id])
   seatTemplateId String
-  seatTemplate  SeatTemplate @relation(fields: [seatTemplateId], references: [id])
-  scheduleId    String
-  status        ReservationStatus @default(AVAILABLE)
-  lockedAt      DateTime?
-  lockedUntil   DateTime?
+  seatTemplate   SeatTemplate      @relation(fields: [seatTemplateId], references: [id])
+  scheduleId     String
+  status         ReservationStatus @default(AVAILABLE)
+  lockedAt       DateTime?
+  lockedUntil    DateTime?
   lockedByUserId String?
 
+  @@unique([scheduleId, seatTemplateId])
   @@index([scheduleId, status])
   @@index([lockedUntil])
-  @@unique([scheduleId, seatTemplateId])
 }
 
 enum Deck {

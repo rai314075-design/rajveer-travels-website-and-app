@@ -42,15 +42,7 @@ export async function POST(req: NextRequest) {
     return isJson ? NextResponse.json({ error: `Your account is suspended until ${user.bannedUntil.toLocaleDateString()}.` }, { status: 403 }) : NextResponse.redirect(new URL("/login?error=account_suspended", req.url));
   }
 
-  let role = user.role;
-  const configuredAdminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  if (configuredAdminEmail && user.email.toLowerCase() === configuredAdminEmail && role !== "ADMIN") {
-    const hasAdmin = await prisma.user.count({ where: { role: "ADMIN" } });
-    if (hasAdmin === 0) {
-      const firstAdmin = await prisma.user.update({ where: { id: user.id }, data: { role: "ADMIN" }, select: { role: true } });
-      role = firstAdmin.role;
-    }
-  }
+  const role = user.role;
 
   // Create a simple session cookie
   const sessionToken = Buffer.from(`${user.id}:${Date.now()}`).toString("base64");

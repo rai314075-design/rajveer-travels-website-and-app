@@ -1,4 +1,6 @@
 import { z } from "zod";
+export { ROLES } from "./roles";
+export type { Role } from "./roles";
 
 /**
  * Minimal structural shim for Prisma client shapes consumed by this package.

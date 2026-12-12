@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
+import { ownedTripWhere } from "@/lib/ownership";
 export const dynamic = "force-dynamic";
 
 
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
   const trips = await prisma.trip.findMany({
     // Past trips are exposed through /api/admin/expired-buses instead of the
     // active schedule so the two admin sections cannot show the same trip.
-    where: { isActive: true, departureTime: { gte: new Date() } },
+    where: { isActive: true, departureTime: { gte: new Date() }, ...ownedTripWhere(guard.user) },
     select: {
       id: true,
       busId: true,
@@ -97,14 +98,14 @@ export async function POST(req: NextRequest) {
   // than departure, the service arrives the following day.
   if (arrival <= departure) arrival = new Date(arrival.getTime() + 24 * 60 * 60 * 1000);
 
-  const bus = await prisma.bus.findUnique({ where: { id: parsed.data.busId } });
+  const bus = await prisma.bus.findFirst({ where: { id: parsed.data.busId, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) } });
   if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
 
-  const route = await prisma.route.findUnique({ where: { id: parsed.data.routeId }, select: { id: true, isActive: true } });
+  const route = await prisma.route.findFirst({ where: { id: parsed.data.routeId, isActive: true, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) }, select: { id: true, isActive: true } });
   if (!route || !route.isActive) return NextResponse.json({ error: "The selected route is no longer available. Refresh the page and choose an active route." }, { status: 404 });
 
   const vehicle = await prisma.vehicle.findFirst({
-    where: { id: parsed.data.vehicleId, isActive: true },
+    where: { id: parsed.data.vehicleId, isActive: true, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) },
     include: { seatTemplates: true },
   });
 
@@ -241,8 +242,8 @@ export async function DELETE(req: NextRequest) {
   const tripId = new URL(req.url).searchParams.get("id");
   if (!tripId) return NextResponse.json({ error: "Trip id is required" }, { status: 400 });
 
-  const trip = await prisma.trip.findUnique({
-    where: { id: tripId },
+  const trip = await prisma.trip.findFirst({
+    where: { id: tripId, ...ownedTripWhere(guard.user) },
     include: {
       _count: { select: { bookings: true } },
       bookings: { where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } }, select: { id: true } },

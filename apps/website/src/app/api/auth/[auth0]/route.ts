@@ -4,7 +4,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAllowedMobileAuthRedirect, isAllowedMobileLogoutRedirect } from "@/lib/mobileAuthRedirect";
 import { getRequestOrigin } from "@/lib/requestOrigin";
 import { safeReturnTo } from "@/lib/safeReturnTo";
-import { shouldBootstrapAdmin } from "@/lib/auth0User";
 import { authLimiter, RateLimiter } from "@/lib/rate-limiter";
 export const dynamic = "force-dynamic";
 
@@ -42,7 +41,6 @@ export const GET = handleAuth({
       afterCallback: async (_req: NextRequest, session: any) => {
         if (session?.user) {
           const email = (session.user.email ?? `${session.user.sub.replace(/[^a-zA-Z0-9]/g, "_")}@phone.local`).toLowerCase();
-          const isConfiguredAdmin = await shouldBootstrapAdmin(email, session.user.email_verified === true);
           const phone = session.user.phone_number ?? null;
           if (session.user.email_verified === true && session.user.email) {
             const existingEmailAccount = await prisma.user.findUnique({
@@ -55,7 +53,6 @@ export const GET = handleAuth({
                 data: {
                   auth0Id: session.user.sub,
                   emailVerified: true,
-                  ...(isConfiguredAdmin ? { role: "ADMIN" } : {}),
                   ...(phone ? { phone, phoneVerified: session.user.phone_number_verified === true } : {}),
                 },
               });
@@ -68,7 +65,6 @@ export const GET = handleAuth({
               name: session.user.name ?? "Traveler",
               ...(phone ? { phone, phoneVerified: session.user.phone_number_verified === true } : {}),
               ...(session.user.email_verified === true ? { emailVerified: true } : {}),
-              ...(isConfiguredAdmin ? { role: "ADMIN" } : {}),
             },
             create: {
               auth0Id: session.user.sub,
@@ -77,7 +73,7 @@ export const GET = handleAuth({
               phone,
               phoneVerified: session.user.phone_number_verified === true,
               emailVerified: session.user.email_verified === true,
-              role: isConfiguredAdmin ? "ADMIN" : "USER",
+              role: "USER",
             },
           });
         }

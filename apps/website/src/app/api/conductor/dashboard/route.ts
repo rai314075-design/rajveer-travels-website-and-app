@@ -23,8 +23,7 @@ export async function GET(req: NextRequest) {
     where: {
       isActive: true,
       travelDate: { gte: start, lt: end },
-      ...(guard.user.role !== "ADMIN" && guard.user.assignedBusId ? { busId: guard.user.assignedBusId } : {}),
-      ...(guard.user.role !== "ADMIN" && guard.user.assignedTripId ? { id: guard.user.assignedTripId } : {}),
+      ...(guard.user.role !== "SUPER_ADMIN" ? { busId: { in: guard.user.assignedBusIds } } : {}),
     },
     select: {
       id: true,
