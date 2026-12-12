@@ -23,9 +23,11 @@ the payment verify route.
    - `AUTH0_*` — from your Auth0 application dashboard (Regular Web App)
   - `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID` — Firebase Web App settings for phone OTP verification
    - `RAZORPAY_*` — from your Razorpay dashboard (test mode keys to start)
-   - `JWT_SECRET`, `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_NAME`, `SUPER_ADMIN_PASSWORD` — used by the seed script to create or promote the main admin
+   - `JWT_SECRET`, `MAIN_ADMIN_EMAIL`, `SUPER_ADMIN_NAME`, `SUPER_ADMIN_PASSWORD` — used by the seed script to create or promote the main admin
 3. `npx prisma migrate deploy` — applies the checked-in Postgres migrations.
-4. `npx prisma db seed` — creates or promotes the main admin specified by `SUPER_ADMIN_EMAIL`.
+4. `npx prisma db seed` — creates or promotes the main admin specified by `MAIN_ADMIN_EMAIL`.
+
+For a legacy database, first review role and ownership changes with `pnpm --dir apps/website run migrate:roles -- --dry-run`, then apply them with `pnpm --dir apps/website run migrate:roles`. The script promotes `MAIN_ADMIN_EMAIL`, preserves admins with a `USER_ROLE_CHANGED` audit record showing promotion to `ADMIN`, resets other legacy admin accounts to users, and transfers their owned operator resources to the main admin.
 5. `npm run dev` — runs at http://localhost:5000
 
 ## Auth0 setup notes

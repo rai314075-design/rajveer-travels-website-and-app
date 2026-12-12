@@ -3,6 +3,7 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { safeReturnTo } from "@/lib/safeReturnTo";
 import { Logo } from "@/components/Logo";
+import { getHomeRouteForRole } from "@/lib/homeRoute";
 
 type AuthMode = "login" | "register";
 
@@ -81,12 +82,11 @@ export default function AuthFormPanel({ initialMode, initialError, returnTo }: A
       }
 
       // The JSON login route sets the same httpOnly session cookie used by web pages.
-      const loginResult = await postJson("/api/login", { email: normalizedEmail, password });
-      const roleDestination = loginResult.user?.role === "ADMIN" || loginResult.user?.role === "SUPER_ADMIN"
-        ? "/admin"
-        : loginResult.user?.role === "CONDUCTOR"
-          ? "/conductor/dashboard"
-          : "/";
+      await postJson("/api/login", { email: normalizedEmail, password });
+      const meResponse = await fetch("/api/auth/me", { cache: "no-store" });
+      const me = await meResponse.json() as { user?: { role?: "USER" | "CONDUCTOR" | "ADMIN" | "SUPER_ADMIN" } };
+      if (!meResponse.ok || !me.user?.role) throw new Error("Could not load your account role. Please sign in again.");
+      const roleDestination = getHomeRouteForRole(me.user.role);
       window.location.assign(destination === "/" ? roleDestination : destination);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Something went wrong. Please try again.");

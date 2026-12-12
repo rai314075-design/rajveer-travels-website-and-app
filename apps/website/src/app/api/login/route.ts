@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
 import { signMobileToken } from "@/lib/mobileToken";
 import { authLimiter, authUserHourlyLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { getHomeRouteForRole } from "@/lib/homeRoute";
 export const dynamic = "force-dynamic";
 
 
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
   const sessionToken = Buffer.from(`${user.id}:${Date.now()}`).toString("base64");
   const response = isJson
     ? NextResponse.json({ token: signMobileToken(user.id, role), user: { id: user.id, name: user.name, email: user.email, role } })
-    : NextResponse.redirect(new URL(role === "ADMIN" ? "/admin" : role === "CONDUCTOR" ? "/conductor/dashboard" : "/", req.url));
+    : NextResponse.redirect(new URL(getHomeRouteForRole(role), req.url));
   response.cookies.set("session_token", sessionToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

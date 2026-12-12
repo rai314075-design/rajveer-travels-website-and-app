@@ -3,8 +3,8 @@ const { PrismaClient } = require("@prisma/client");
 const { PrismaPg } = require("@prisma/adapter-pg");
 
 async function main() {
-  const email = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
-  if (!email) throw new Error("Set SUPER_ADMIN_EMAIL before seeding the main admin.");
+  const email = (process.env.MAIN_ADMIN_EMAIL || process.env.SUPER_ADMIN_EMAIL)?.trim().toLowerCase();
+  if (!email) throw new Error("Set MAIN_ADMIN_EMAIL before seeding the main admin.");
 
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
   try {

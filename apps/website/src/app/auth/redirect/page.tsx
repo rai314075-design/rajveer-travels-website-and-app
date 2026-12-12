@@ -1,10 +1,9 @@
 import { redirect } from "next/navigation";
 import { getCustomSession } from "@/lib/session";
+import { getHomeRouteForRole } from "@/lib/homeRoute";
 
 export default async function AuthRedirectPage() {
   const user = await getCustomSession();
   if (!user) redirect("/login");
-  if (user.role === "ADMIN" || user.role === "SUPER_ADMIN") redirect("/admin");
-  if (user.role === "CONDUCTOR") redirect("/conductor/dashboard");
-  redirect("/");
+  redirect(getHomeRouteForRole(user.role ?? "USER"));
 }

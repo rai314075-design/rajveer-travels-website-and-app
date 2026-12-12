@@ -155,7 +155,7 @@ export default function AdminUsersPage({ initialSearch = "", initialRole = "", i
           <table className="w-full min-w-[700px] text-left text-sm">
             <thead className="border-b bg-gray-50 text-xs uppercase text-gray-500">
               <tr>
-                <th className="px-4 py-3"><input aria-label="Select all users on this page" type="checkbox" checked={Boolean(users?.users.length && users.users.filter((u) => u.id !== users.currentUserId).every((u) => selectedIds.includes(u.id)))} onChange={(event) => setSelectedIds(event.target.checked ? (users?.users.filter((u) => u.id !== users.currentUserId).map((u) => u.id) ?? []) : [])} /></th>
+                <th className="px-4 py-3"><input aria-label="Select all eligible users on this page" type="checkbox" checked={Boolean(users?.users.some((u) => u.id !== users.currentUserId && u.role !== "SUPER_ADMIN") && users.users.filter((u) => u.id !== users.currentUserId && u.role !== "SUPER_ADMIN").every((u) => selectedIds.includes(u.id)))} onChange={(event) => setSelectedIds(event.target.checked ? (users?.users.filter((u) => u.id !== users.currentUserId && u.role !== "SUPER_ADMIN").map((u) => u.id) ?? []) : [])} /></th>
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Phone</th>
@@ -168,7 +168,7 @@ export default function AdminUsersPage({ initialSearch = "", initialRole = "", i
                 const isCurrentUser = user.id === users.currentUserId;
                 return (
                   <tr key={user.id}>
-                    <td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${user.name}`} disabled={isCurrentUser} checked={selectedIds.includes(user.id)} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...new Set([...ids, user.id])] : ids.filter((id) => id !== user.id))} /></td>
+                    <td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${user.name}`} disabled={isCurrentUser || user.role === "SUPER_ADMIN"} checked={selectedIds.includes(user.id)} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...new Set([...ids, user.id])] : ids.filter((id) => id !== user.id))} /></td>
                     <td className="px-4 py-3 font-medium text-gray-900">
                       {user.role === "ADMIN" ? (
                         <a
@@ -185,6 +185,7 @@ export default function AdminUsersPage({ initialSearch = "", initialRole = "", i
                     <td className="px-4 py-3"><button type="button" disabled={isCurrentUser || statusMutation.isPending} onClick={() => { if (window.confirm(`${user.isActive ? "Block" : "Unblock"} ${user.name}?`)) statusMutation.mutate({ user, isActive: !user.isActive }); }} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${user.isActive ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>{user.isActive ? "Active · Block" : "Blocked · Unblock"}</button></td>
                     <td className="px-4 py-3 text-gray-600">{new Date(user.createdAt).toLocaleDateString()}</td>
                     <td className="px-4 py-3">
+                      {user.role === "SUPER_ADMIN" ? <span className="text-xs text-gray-400">Protected main admin</span> : <>
                       <select
                         aria-label={`Change role for ${user.name}`}
                         value={user.role}
@@ -199,6 +200,7 @@ export default function AdminUsersPage({ initialSearch = "", initialRole = "", i
                         <option value="ADMIN">Make Admin</option>
                       </select>
                       {isCurrentUser && <span className="ml-2 text-xs text-gray-500">You</span>}
+                      </>}
                     </td>
                   </tr>
                 );
