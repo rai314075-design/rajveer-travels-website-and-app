@@ -22,3 +22,13 @@ export async function POST(request: Request) {
   );
   return NextResponse.json({ success: true });
 }
+
+export async function DELETE(request: Request) {
+  const user = await getCustomSession();
+  if (!user) return NextResponse.json({ error: "Log in to unregister notifications" }, { status: 401 });
+  const parsed = z.object({ token: z.string().min(10) }).safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid device token" }, { status: 400 });
+  await connectMongo();
+  await PushToken.deleteOne({ token: parsed.data.token, userId: user.id });
+  return NextResponse.json({ success: true });
+}

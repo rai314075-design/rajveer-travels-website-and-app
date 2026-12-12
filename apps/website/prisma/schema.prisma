@@ -35,6 +35,8 @@ enum SeatStatus {
 enum BookingStatus {
   PENDING
   CONFIRMED
+  CANCELLATION_REQUESTED
+  REFUND_PROCESSING
   FAILED
   BOARDED
   COMPLETED
@@ -79,8 +81,10 @@ enum ComplaintStatus {
 
 enum RefundStatus {
   REQUESTED
+  PROCESSING
   APPROVED
   REJECTED
+  FAILED
   PAID
 }
 
@@ -304,6 +308,18 @@ model Booking {
   idempotencyKey   String?              @unique
   cancelledAt      DateTime?
   cancelledByAdmin Boolean              @default(false)
+  cancellationReason String?
+  cancellationNote String?
+  cancellationRequestedAt DateTime?
+  refundAmount     Decimal?             @db.Decimal(10, 2)
+  refundedAmount   Decimal?             @db.Decimal(10, 2)
+  refundStatus     String                @default("NONE")
+  razorpayRefundId String?              @unique
+  refundError      String?
+  verifiedByAdminId String?
+  verifiedAt       DateTime?
+  verificationNote String?
+  callAttempts     Int                   @default(0)
   ticketCode       String?              @unique
   boardedAt        DateTime?
   boardedBy        String?
@@ -487,6 +503,16 @@ model RefundRequest {
   seatNumbers     Json?
   status          RefundStatus @default(REQUESTED)
   adminMessage    String?
+  reason          String?
+  note            String?
+  acceptedTermsAt DateTime?
+  verificationNote String?
+  verifiedByAdminId String?
+  verifiedAt      DateTime?
+  callAttempts    Int          @default(0)
+  refundError     String?
+  refundedAmount  Decimal?     @db.Decimal(10, 2)
+  reminderNotifiedAt DateTime?
   createdAt       DateTime     @default(now())
   processedAt     DateTime?
 }

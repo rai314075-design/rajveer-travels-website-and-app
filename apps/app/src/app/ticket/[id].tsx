@@ -34,7 +34,7 @@ export default function TicketScreen() {
     retry: false,
   });
   const ticket = query.data?.ticket;
-  const showQr = Boolean(ticket?.qrToken) && ticket?.status === 'CONFIRMED';
+  const showQr = Boolean(ticket?.qrToken) && ['CONFIRMED', 'CANCELLATION_REQUESTED'].includes(ticket?.status ?? '');
 
   useEffect(() => {
     if (!showQr) return;

@@ -1,8 +1,27 @@
 import { connectMongo } from "@/lib/mongodb";
 import Notification from "@/models/Notification";
 import { prisma } from "@/lib/prisma";
+import PushToken from "@/models/PushToken";
 
-export type UserNotificationType = "ticket_sold" | "ticket_cancelled" | "new_complaint" | "complaint_update" | "role_changed" | "conductor_assigned" | "trip_departing_soon";
+export type UserNotificationType = "ticket_sold" | "ticket_cancelled" | "new_complaint" | "complaint_update" | "role_changed" | "conductor_assigned" | "trip_departing_soon" | "cancellation_requested" | "cancellation_rejected" | "refund_initiated" | "refund_processed" | "refund_failed";
+
+async function sendPush(userId: string, title: string, message: string, link?: string) {
+  try {
+    const devices = await PushToken.find({ userId }).select("token").lean();
+    if (!devices.length) return;
+    const response = await fetch("https://exp.host/--/api/v2/push/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(devices.map((device) => ({ to: device.token, title, body: message, data: link ? { link } : {}, sound: "default" }))),
+    });
+    if (!response.ok) return;
+    const body = await response.json().catch(() => null) as { data?: Array<{ status?: string; details?: { error?: string } }> } | null;
+    const invalid = (body?.data ?? []).flatMap((ticket, index) => ticket.status === "error" && ticket.details?.error === "DeviceNotRegistered" ? [devices[index]?.token].filter((token): token is string => Boolean(token)) : []);
+    if (invalid.length) await PushToken.deleteMany({ token: { $in: invalid } });
+  } catch (error) {
+    console.warn("Push notification delivery failed", error instanceof Error ? error.message : "unknown error");
+  }
+}
 
 export async function createUserNotification(input: {
   userId: string;
@@ -17,7 +36,7 @@ export async function createUserNotification(input: {
 }) {
   const safeLink = input.link?.startsWith("/") && !input.link.startsWith("//") ? input.link.slice(0, 500) : undefined;
   await connectMongo();
-  return Notification.create({
+  const notification = await Notification.create({
     userId: input.userId,
     type: input.type,
     title: input.title.trim().slice(0, 160),
@@ -28,6 +47,8 @@ export async function createUserNotification(input: {
     ...(input.bookingId ? { bookingId: input.bookingId } : {}),
     ...(input.complaintId ? { complaintId: input.complaintId } : {}),
   });
+  await sendPush(input.userId, input.title, input.message, safeLink);
+  return notification;
 }
 
 export async function notifyMainAdmins(input: Omit<Parameters<typeof createUserNotification>[0], "userId">) {

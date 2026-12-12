@@ -15,7 +15,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
       userId: user.id,
       paymentStatus: "PAID",
       payment: { is: { status: "PAID" } },
-      status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] },
+      status: { in: ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"] },
       bookingCode: { not: null },
     },
     include: {

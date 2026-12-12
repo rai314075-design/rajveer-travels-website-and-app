@@ -139,6 +139,9 @@ export const paymentUserHourlyLimiter = new RateLimiter({ requests: 10, windowMs
 export const paymentConfirmLimiter = new RateLimiter({ requests: 3, windowMs: 60_000, prefix: "rl:payment:confirm" });
 export const couponLimiter = new RateLimiter({ requests: 20, windowMs: 60_000, prefix: "rl:coupon" });
 export const adminLimiter = new RateLimiter({ requests: 200, windowMs: 60_000, prefix: "rl:admin" });
+export const cancellationUserLimiter = new RateLimiter({ requests: 5, windowMs: 60 * 60_000, prefix: "rl:cancellation:user" });
+export const cancellationIpLimiter = new RateLimiter({ requests: 20, windowMs: 60 * 60_000, prefix: "rl:cancellation:ip" });
+export const cancellationApprovalLimiter = new RateLimiter({ requests: 20, windowMs: 60 * 60_000, prefix: "rl:cancellation:admin" });
 
 export async function withRateLimit(limiter: RateLimiter, handler: () => Promise<Response>): Promise<Response> {
   const result = await limiter.limit();

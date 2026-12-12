@@ -84,6 +84,8 @@ export interface Notice {
   _id: string;
   type: string;
   message: string;
+  link?: string;
+  bookingId?: string;
   read: boolean;
   createdAt: string;
 }

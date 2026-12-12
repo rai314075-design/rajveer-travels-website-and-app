@@ -56,6 +56,7 @@ export async function GET(req: Request) {
         bookingCode: true,
         holdExpiresAt: true,
         payment: { select: { status: true } },
+        refundRequest: { select: { status: true } },
         totalAmount: true,
         createdAt: true,
         passengerInfo: true,
@@ -71,7 +72,7 @@ export async function GET(req: Request) {
     });
     const jsonRows = toJsonRow(rows).map((booking) => {
       const { bookingCode, ...safeBooking } = booking;
-      return booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "BOARDED", "COMPLETED"].includes(booking.status) && bookingCode
+      return booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status) && bookingCode
         ? { ...safeBooking, bookingCode }
         : safeBooking;
     });

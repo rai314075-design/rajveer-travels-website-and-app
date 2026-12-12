@@ -20,7 +20,7 @@ async function writeCachedTickets(tickets: PassengerTicket[]) {
   }
 }
 
-export type TicketStatus = 'PENDING' | 'CONFIRMED' | 'BOARDED' | 'COMPLETED' | 'CANCELLED' | 'REFUNDED' | 'EXPIRED';
+export type TicketStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLATION_REQUESTED' | 'REFUND_PROCESSING' | 'BOARDED' | 'COMPLETED' | 'CANCELLED' | 'REFUNDED' | 'EXPIRED';
 
 export interface PassengerTicket {
   id: string;

@@ -20,7 +20,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   });
   if (!booking) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
 
-  const paidAndConfirmed = booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "BOARDED", "COMPLETED"].includes(booking.status);
+  const paidAndConfirmed = booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status);
   return NextResponse.json(BookingPaymentStateSchema.parse({
     status: booking.status,
     paymentStatus: booking.paymentStatus,

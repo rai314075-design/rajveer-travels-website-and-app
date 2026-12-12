@@ -67,7 +67,7 @@ async function getTickets(userId: string) {
       userId,
       paymentStatus: "PAID",
       payment: { is: { status: "PAID" } },
-      status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] },
+      status: { in: ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"] },
       bookingCode: { not: null },
     },
     orderBy: { trip: { departureTime: "asc" } },

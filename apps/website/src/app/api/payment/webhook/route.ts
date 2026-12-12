@@ -4,6 +4,7 @@ import { verifyRazorpayWebhookSignature } from "@/lib/razorpay";
 import { confirmRazorpayPayment, PaymentConfirmationError, recordRazorpayFailure } from "@/lib/bookingPayment";
 import { invalidateSeatCache } from "@/lib/redis";
 import { fetchRazorpayOrderPayments } from "@/lib/razorpay";
+import { createUserNotification, notifyMainAdmins } from "@/lib/userNotifications";
 
 export const dynamic = "force-dynamic";
 
@@ -70,9 +71,10 @@ export async function POST(req: NextRequest) {
         if (!paymentId) throw new Error("Refund event is missing payment id");
         const existing = await prisma.payment.findUnique({ where: { razorpayPaymentId: paymentId } });
         if (existing) {
-          await prisma.$transaction(async (tx) => {
+          const transition = await prisma.$transaction(async (tx) => {
             const refundRequest = await tx.refundRequest.findUnique({ where: { bookingId: existing.bookingId } });
-            if (refundRequest) await tx.refundRequest.update({ where: { id: refundRequest.id }, data: { status: "PAID", processedAt: new Date(), adminMessage: `Razorpay refund ${refund?.id ?? "processed"} completed.` } });
+            const updatedRequest = refundRequest ? await tx.refundRequest.updateMany({ where: { id: refundRequest.id, status: { in: ["APPROVED", "PROCESSING"] } }, data: { status: "PAID", processedAt: new Date(), adminMessage: `Razorpay refund ${refund?.id ?? "processed"} completed.`, refundedAmount: refundRequest.amount } }) : { count: 0 };
+            await tx.booking.updateMany({ where: { id: existing.bookingId, refundStatus: "INITIATED" }, data: { refundStatus: "REFUNDED", refundedAmount: refundRequest?.amount ?? existing.amount } });
             const fullRefund = typeof refund?.amount === "number" && refund.amount >= Math.round(Number(existing.amount) * 100);
             if (fullRefund) {
               await tx.payment.update({ where: { id: existing.id }, data: { status: "REFUNDED" } });
@@ -80,8 +82,44 @@ export async function POST(req: NextRequest) {
             } else if (existing.status === "REFUND_PENDING") {
               await tx.payment.update({ where: { id: existing.id }, data: { status: "PAID" } });
             }
-            await tx.bookingAuditLog.create({ data: { bookingId: existing.bookingId, action: "RAZORPAY_REFUND_PROCESSED", metadata: { paymentId, refundId: refund?.id ?? null, amountPaise: refund?.amount ?? null } } });
+            if (updatedRequest.count) await tx.bookingAuditLog.create({ data: { bookingId: existing.bookingId, action: "RAZORPAY_REFUND_PROCESSED", metadata: { paymentId, refundId: refund?.id ?? null, amountPaise: refund?.amount ?? null } } });
+            return { notified: updatedRequest.count === 1, refundRequest };
           }, { isolationLevel: "Serializable" });
+          if (transition.notified) {
+            const booking = await prisma.booking.findUnique({ where: { id: existing.bookingId }, include: { user: { select: { name: true } }, trip: { include: { bus: { select: { id: true, ownerId: true, busNumber: true } }, route: { select: { source: true, destination: true } } } } } });
+            if (booking) {
+              const reasonLabels: Record<string, string> = { CHANGE_OF_PLANS: "Change of plans", WRONG_DATE_ROUTE: "Wrong date or route", EMERGENCY: "Emergency", FOUND_ALTERNATIVE: "Found another option", OTHER: "Other" };
+              const reason = transition.refundRequest?.reason ?? "OTHER";
+              const reasonText = `${reasonLabels[reason] ?? reason}${transition.refundRequest?.note ? ` — ${transition.refundRequest.note}` : ""}`;
+              const refundedAmount = typeof refund?.amount === "number" ? (refund.amount / 100).toFixed(2) : transition.refundRequest?.amount.toFixed(2) ?? "0.00";
+              const message = `Refund of INR ${refundedAmount} was processed for ${booking.user.name}'s booking ${booking.id} (${booking.trip.bus.busNumber}, ${booking.trip.route.source} to ${booking.trip.route.destination}). Cancellation reason: ${reasonText}.`;
+              await Promise.all([
+                createUserNotification({ userId: booking.trip.bus.ownerId, type: "refund_processed", title: "Passenger refund processed", message, bookingId: booking.id, tripId: booking.tripId, busId: booking.trip.bus.id, link: "/admin/cancellations" }).catch((error) => console.error("Unable to notify bus owner about completed refund", error)),
+                notifyMainAdmins({ type: "refund_processed", title: "Passenger refund processed", message, bookingId: booking.id, tripId: booking.tripId, busId: booking.trip.bus.id, link: "/super-admin/cancellations" }).catch((error) => console.error("Unable to notify main admins about completed refund", error)),
+                createUserNotification({ userId: booking.userId, type: "refund_processed", title: "Refund processed", message: "Your ticket refund has been processed by the payment provider.", bookingId: booking.id, tripId: booking.tripId, link: `/ticket/${encodeURIComponent(booking.id)}` }).catch((error) => console.error("Unable to notify passenger about completed refund", error)),
+              ]);
+            }
+          }
+        }
+        break;
+      }
+      case "refund.failed": {
+        const refund = payload.payload?.refund?.entity;
+        const paymentId = refund?.payment_id;
+        if (!paymentId) throw new Error("Failed refund event is missing payment id");
+        const existing = await prisma.payment.findUnique({ where: { razorpayPaymentId: paymentId } });
+        if (existing) {
+          const booking = await prisma.booking.findUnique({ where: { id: existing.bookingId }, select: { userId: true, tripId: true, trip: { select: { bus: { select: { ownerId: true } } } } } });
+          await prisma.$transaction(async (tx) => {
+          const request = await tx.refundRequest.findUnique({ where: { bookingId: existing.bookingId } });
+          if (request && request.status === "APPROVED") await tx.refundRequest.update({ where: { id: request.id }, data: { status: "FAILED", refundError: "Razorpay reported that the refund failed." } });
+          await tx.booking.updateMany({ where: { id: existing.bookingId, refundStatus: "INITIATED" }, data: { refundStatus: "FAILED", refundError: "Razorpay reported that the refund failed." } });
+          await tx.bookingAuditLog.create({ data: { bookingId: existing.bookingId, action: "RAZORPAY_REFUND_FAILED", metadata: { paymentId, refundId: refund?.id ?? null } } });
+          }, { isolationLevel: "Serializable" });
+          if (booking) await Promise.all([
+            createUserNotification({ userId: booking.trip.bus.ownerId, type: "refund_failed", title: "Refund failed", message: "A ticket refund failed at the payment provider. Review the cancellation request.", bookingId: existing.bookingId, tripId: booking.tripId, link: "/admin/cancellations" }).catch((error) => console.error("Unable to notify bus owner about refund failure", error)),
+            notifyMainAdmins({ type: "refund_failed", title: "Refund failed", message: "A ticket refund failed at the payment provider. Review the cancellation request.", bookingId: existing.bookingId, tripId: booking.tripId, link: "/super-admin/cancellations" }).catch((error) => console.error("Unable to notify main admins about refund failure", error)),
+          ]);
         }
         break;
       }

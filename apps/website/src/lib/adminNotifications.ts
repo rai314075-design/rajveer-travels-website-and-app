@@ -80,23 +80,23 @@ export async function notifyAdminsByEmailAndSms(subject: string, body: string) {
 }
 
 export async function notifyCancellationRequest({
+  busOwnerAdminId,
   busOwnerPhone,
   bookingId,
   customerName,
   customerEmail,
   customerPhone,
-  otp,
   busNumber,
   source,
   destination,
   departureTime,
 }: {
+  busOwnerAdminId: string;
   busOwnerPhone: string | null;
   bookingId: string;
   customerName: string;
   customerEmail: string;
   customerPhone: string | null;
-  otp: string;
   busNumber: string;
   source: string;
   destination: string;
@@ -110,18 +110,17 @@ export async function notifyCancellationRequest({
     `Bus: ${busNumber}`,
     `Route: ${source} to ${destination}`,
     `Departure: ${departureTime.toLocaleString()}`,
-    `Cancellation OTP: ${otp}`,
-    "Enter this OTP in the admin dashboard to complete cancellation.",
+    "Please call the passenger to verify before approving the cancellation.",
   ].join("\n");
 
-  const admins = await prisma.user.findMany({ where: { role: "ADMIN" }, select: { id: true, email: true, phone: true } });
-  const sms = `Cancellation OTP: ${otp}\nBooking: ${bookingId}\nCustomer: ${customerName}\nPhone: ${customerPhone || "Not provided"}`;
+  const [busOwner, mainAdmins] = await Promise.all([
+    prisma.user.findUnique({ where: { id: busOwnerAdminId }, select: { email: true } }),
+    prisma.user.findMany({ where: { role: "SUPER_ADMIN", isActive: true }, select: { id: true, email: true } }),
+  ]);
   await Promise.all([
-    ...admins.flatMap((admin) => [
-      sendEmail(admin.email, body),
-      admin.phone ? sendSms(admin.phone, sms) : Promise.resolve(false),
-    ]),
-    busOwnerPhone ? sendSms(busOwnerPhone, sms) : Promise.resolve(false),
+    busOwner ? sendEmail(busOwner.email, body) : Promise.resolve(false),
+    ...mainAdmins.map((admin) => sendEmail(admin.email, body)),
+    busOwnerPhone ? sendSms(busOwnerPhone, `Cancellation request ${bookingId}. Please call ${customerName} at ${customerPhone || "the phone number in your admin queue"} to verify.`) : Promise.resolve(false),
   ]);
 }
 
@@ -130,6 +129,10 @@ export async function sendRefundEmail(to: string, customerName: string, amount: 
     to,
     `Dear ${customerName},\n\nWe are sorry for the inconvenience. ${message}\n\nRefund amount: INR ${amount}\n\nRajveer Travels`,
   );
+}
+
+export async function sendCancellationReceivedEmail(to: string, customerName: string, bookingId: string) {
+  return sendEmail(to, `Dear ${customerName},\n\nWe received your cancellation request for booking ${bookingId}. An admin will call to verify it. Your selected seats remain booked while the request is reviewed.\n\nRajveer Travels`);
 }
 
 export async function notifyUserAdminCancellation({

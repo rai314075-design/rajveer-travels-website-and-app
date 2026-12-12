@@ -8,7 +8,7 @@ const NotificationSchema = new Schema(
     userId: { type: String, required: true, index: true },
     type: {
       type: String,
-      enum: ["BOOKING_CONFIRMED", "BOOKING_CANCELLED", "PAYMENT_FAILED", "TRIP_REMINDER", "OTHER", "ticket_sold", "ticket_cancelled", "new_complaint", "complaint_update", "role_changed", "conductor_assigned", "trip_departing_soon"],
+      enum: ["BOOKING_CONFIRMED", "BOOKING_CANCELLED", "PAYMENT_FAILED", "TRIP_REMINDER", "OTHER", "ticket_sold", "ticket_cancelled", "new_complaint", "complaint_update", "role_changed", "conductor_assigned", "trip_departing_soon", "cancellation_requested", "cancellation_rejected", "refund_initiated", "refund_processed", "refund_failed"],
       required: true,
     },
     title: { type: String, default: "", maxlength: 160 },

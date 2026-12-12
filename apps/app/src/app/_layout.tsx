@@ -1,4 +1,4 @@
-import { Redirect, Stack } from 'expo-router';
+import { Redirect, Stack, router } from 'expo-router';
 import { useEffect } from 'react';
 import { ActivityIndicator, AppState, View } from 'react-native';
 import * as Linking from 'expo-linking';
@@ -11,6 +11,7 @@ import { colors } from '@/lib/theme';
 import { Provider } from 'react-redux';
 import { store } from '@/lib/store';
 import * as WebBrowser from 'expo-web-browser';
+import * as Notifications from 'expo-notifications';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -37,6 +38,23 @@ function RefreshOnFocus() {
       if (state === 'active') void queryClient.invalidateQueries({ queryKey: ['tickets'] });
     });
     return () => subscription.remove();
+  }, []);
+  return null;
+}
+
+function CancellationPushNavigation() {
+  useEffect(() => {
+    const received = Notifications.addNotificationReceivedListener(() => {
+      void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['tickets'] });
+    });
+    const tapped = Notifications.addNotificationResponseReceivedListener((response) => {
+      const link = response.notification.request.content.data?.link;
+      if (typeof link === 'string' && link.startsWith('/ticket/')) router.push(link as '/ticket/[id]');
+      void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['tickets'] });
+    });
+    return () => { received.remove(); tapped.remove(); };
   }, []);
   return null;
 }
@@ -106,6 +124,7 @@ export default function RootLayout() {
     <Provider store={store}>
       <QueryClientProvider client={queryClient}>
         <RefreshOnFocus />
+        <CancellationPushNavigation />
         <AuthDeepLinkDiagnostics />
         <AuthProvider>
           <StatusBar style="light" />

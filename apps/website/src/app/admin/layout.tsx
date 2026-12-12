@@ -43,9 +43,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           {user.role === "SUPER_ADMIN" && <a href="/admin/expired-buses" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Expired Buses</a>}
         </nav>
         <p className="mb-2 mt-6 text-xs font-semibold uppercase tracking-[0.16em] text-gray-500">Support</p>
+        <nav className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
+          <a href="/admin/cancellations" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Cancellation Requests</a>
+        </nav>
         {user.role === "SUPER_ADMIN" && <nav className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
           <a href="/admin/notifications" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Notifications</a>
           <a href="/admin/support" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Complaints & Refunds</a>
+          <a href="/super-admin/cancellations" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">All Cancellation Requests</a>
         </nav>}
       </aside>
       <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">{children}</div>

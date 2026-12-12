@@ -69,7 +69,7 @@ export default function TicketsScreen() {
             <Text style={{ flex: 1, fontSize: 16, fontWeight: '700', color: colors.gray950 }}>
               {ticket.trip.route.source} → {ticket.trip.route.destination}
             </Text>
-            <Badge label={ticket.status === 'CONFIRMED' ? 'Confirmed' : ticket.status === 'BOARDED' ? 'Boarded' : ticket.status === 'EXPIRED' ? 'Expired' : 'Cancelled'} tone={ticket.status === 'CONFIRMED' ? 'green' : isCancelled(ticket) ? 'danger' : 'blue'} />
+            <Badge label={ticket.status === 'CONFIRMED' ? 'Confirmed' : ticket.status === 'CANCELLATION_REQUESTED' ? 'Cancellation requested' : ticket.status === 'BOARDED' ? 'Boarded' : ticket.status === 'EXPIRED' ? 'Expired' : 'Cancelled'} tone={ticket.status === 'CONFIRMED' ? 'green' : isCancelled(ticket) ? 'danger' : 'blue'} />
           </View>
           <Text style={{ color: colors.gray500 }}>{ticket.trip.bus.busNumber} · {formatDateTime(ticket.trip.departureTime)}</Text>
           <Text style={{ color: colors.gray500 }}>Seats: {ticket.seatNumbers.join(', ')} · {formatINR(ticket.totalAmount)}</Text>

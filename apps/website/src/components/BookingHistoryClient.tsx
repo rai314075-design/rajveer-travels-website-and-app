@@ -17,6 +17,7 @@ type Booking = {
   totalAmount: number | string;
   passengerInfo: unknown;
   payment?: { status: string } | null;
+  refundRequest?: { status: string } | null;
   createdAt: string;
   trip: {
     departureTime: string;
@@ -38,6 +39,10 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
   const [cancelSeats, setCancelSeats] = useState<string[]>([]);
   const [upiId, setUpiId] = useState("");
+  const [cancelReason, setCancelReason] = useState("CHANGE_OF_PLANS");
+  const [cancelNote, setCancelNote] = useState("");
+  const [acceptedCancelTerms, setAcceptedCancelTerms] = useState(false);
+  const [refundEstimate, setRefundEstimate] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [paymentMessage, setPaymentMessage] = useState<{ bookingId: string; text: string } | null>(null);
@@ -55,6 +60,17 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
     staleTime: 30_000,
   });
   const journeyByBookingId = new Map((journeyDetails.data ?? []).map((item) => [item.bookingId, item]));
+
+  useEffect(() => {
+    if (!selectedBooking || cancelSeats.length === 0) { setRefundEstimate(null); return; }
+    const controller = new AbortController();
+    const query = new URLSearchParams({ seats: cancelSeats.join(",") });
+    fetch(`/api/bookings/${encodeURIComponent(selectedBooking)}/cancel?${query}`, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => response.ok ? response.json() : null)
+      .then((data) => setRefundEstimate(typeof data?.estimatedRefund === "number" ? data.estimatedRefund : null))
+      .catch(() => setRefundEstimate(null));
+    return () => controller.abort();
+  }, [selectedBooking, cancelSeats]);
 
   useEffect(() => {
     if (initialBookings) return;
@@ -80,7 +96,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
     const response = await fetch(`/api/bookings/${selectedBooking}/cancel`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ upiId: upiId || undefined, seatNumbers: cancelSeats.length ? cancelSeats : undefined }),
+      body: JSON.stringify({ upiId: upiId || undefined, seatNumbers: cancelSeats.length ? cancelSeats : undefined, reason: cancelReason, note: cancelNote || undefined, acceptedTerms: acceptedCancelTerms }),
     });
     const data = await response.json().catch(() => ({}));
     setMessage(response.ok ? (hindi ? "रद्दीकरण अनुरोध भेज दिया गया है।" : "Cancellation request sent for admin review.") : data.error || "Could not request cancellation.");
@@ -126,8 +142,9 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
       {bookings.length === 0 ? <p className="text-sm text-gray-500">{hindi ? "अभी कोई बुकिंग नहीं है।" : "No bookings yet."}</p> : (
         <div className="space-y-4">
           {bookings.map((booking) => {
-            const canCancel = booking.status === "CONFIRMED" && booking.payment?.status === "PAID";
+            const canCancel = booking.status === "CONFIRMED" && booking.payment?.status === "PAID" && !booking.refundRequest;
             const canDelete = ["CANCELLED", "REFUNDED"].includes(booking.status);
+            const cancellationStep = ({ REQUESTED: 1, PROCESSING: 2, APPROVED: 3, PAID: 4 } as Record<string, number>)[booking.refundRequest?.status ?? ""];
             const seats = booking.passengerInfo && typeof booking.passengerInfo === "object" && "seatNumbers" in booking.passengerInfo
               ? String((booking.passengerInfo as { seatNumbers?: string[] }).seatNumbers?.join(", ") || "-")
               : "-";
@@ -138,7 +155,9 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
                     <h3 className="font-semibold text-gray-900">{booking.trip.route.source} <span className="text-gray-400">to</span> {booking.trip.route.destination}</h3>
                     <p className="mt-1 text-sm text-gray-500">{booking.trip.bus.busNumber} · {formatBookingDate(booking.trip.departureTime)}</p>
                     <p className="mt-1 text-sm text-gray-500">{hindi ? "सीटें" : "Seats"}: {seats} · INR {Number(booking.totalAmount).toFixed(2)}</p>
-                    {booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "BOARDED", "COMPLETED"].includes(booking.status) && booking.bookingCode && <p className="mt-1 text-sm font-semibold text-emerald-700">Booking ID: {booking.bookingCode}</p>}
+                    {booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status) && booking.bookingCode && <p className="mt-1 text-sm font-semibold text-emerald-700">Booking ID: {booking.bookingCode}</p>}
+                    {booking.status === "CANCELLATION_REQUESTED" && <p className="mt-2 text-sm font-semibold text-amber-700">Cancellation requested · Your selected seats remain booked while an admin verifies the request.</p>}
+                    {cancellationStep !== undefined && <p className="mt-2 text-xs text-gray-600">Cancellation timeline: {(["Confirmed", "Request received", "Verified", "Refund initiated", "Refunded"] as const).map((step, index) => <span key={step} className={index <= cancellationStep ? "font-semibold text-brand-700" : "text-gray-400"}>{index ? " · " : ""}{step}</span>)}</p>}
                     {booking.status === "PENDING" && booking.paymentStatus === "UNPAID" && <p className="mt-2 text-sm font-semibold text-amber-700">{hindi ? "भुगतान लंबित" : "Payment pending"}{booking.holdExpiresAt ? Date.parse(booking.holdExpiresAt) > now ? ` · ${hindi ? "होल्ड समाप्त" : "Hold expires in"} ${Math.floor((Date.parse(booking.holdExpiresAt) - now) / 60000)}:${String(Math.floor(((Date.parse(booking.holdExpiresAt) - now) % 60000) / 1000)).padStart(2, "0")}` : ` · ${hindi ? "सीट होल्ड समाप्त" : "Seat hold expired; no ticket was issued"}` : ""}</p>}
                     <p className="mt-2 text-sm text-gray-600">{hindi ? "बस मालिक" : "Bus owner"}: {booking.trip.bus.ownerPhone ? <a href={`tel:${booking.trip.bus.ownerPhone}`} className="font-semibold text-brand-700 hover:text-brand-900">{booking.trip.bus.ownerPhone}</a> : (hindi ? "नंबर उपलब्ध नहीं" : "Phone not available")}</p>
                   </div>
@@ -154,9 +173,9 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
                       ? (hindi ? "यात्रा विवरण छिपाएं" : "Hide trip details")
                       : (hindi ? "ऑपरेटर और यात्रा विवरण" : "Operator and trip details")}
                   </button>
-                  {canCancel && <button type="button" onClick={() => { setSelectedBooking(booking.id); setCancelSeats(seatsFor(booking.id)); setMessage(""); }} className="rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60" disabled={busy}>{hindi ? "रद्द करने का अनुरोध" : "Request cancellation"}</button>}
+                  {canCancel && <button type="button" onClick={() => { setSelectedBooking(booking.id); setCancelSeats(seatsFor(booking.id)); setCancelReason("CHANGE_OF_PLANS"); setCancelNote(""); setAcceptedCancelTerms(false); setMessage(""); }} className="rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60" disabled={busy}>{hindi ? "रद्द करने का अनुरोध" : "Request cancellation"}</button>}
                   {booking.status === "PENDING" && booking.paymentStatus === "UNPAID" && booking.holdExpiresAt && Date.parse(booking.holdExpiresAt) > now && <RazorpayCheckoutButton bookingId={booking.id} idempotencyKey={`history-pay-${booking.id}`} onSuccess={() => { setPaymentMessage(null); void refreshBookings(); }} onError={(text) => { setPaymentMessage({ bookingId: booking.id, text }); void refreshBookings(); }} />}
-                  {["CONFIRMED", "BOARDED", "COMPLETED"].includes(booking.status) && booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && <a href={`/ticket/${encodeURIComponent(booking.id)}`} className="rounded-lg border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50">{hindi ? "टिकट देखें" : "View ticket"}</a>}
+                  {["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status) && booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && <a href={`/ticket/${encodeURIComponent(booking.id)}`} className="rounded-lg border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50">{hindi ? "टिकट देखें" : "View ticket"}</a>}
                   {canDelete && <button type="button" onClick={() => deleteBooking(booking.id)} className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60" disabled={busy}>{booking.status === "PENDING" ? (hindi ? "रद्द करें और हटाएं" : "Cancel & delete") : (hindi ? "इतिहास से हटाएं" : "Delete from history")}</button>}
                 </div>
                 {paymentMessage?.bookingId === booking.id && <p className="mt-3 text-sm text-red-700">{paymentMessage.text}</p>}
@@ -177,8 +196,16 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
           <div><h3 className="font-semibold text-amber-900">{hindi ? "रिफंड के लिए UPI ID" : "UPI ID for refund"}</h3><p className="mt-1 text-sm text-amber-800">{hindi ? "एडमिन अनुरोध की समीक्षा करेगा।" : "An admin will review the cancellation request."}</p></div>
           <button type="button" onClick={() => setSelectedBooking(null)} className="text-sm font-semibold text-amber-900">{hindi ? "बंद करें" : "Close"}</button>
         </div>
+        <label className="mt-3 block text-sm font-medium text-amber-950">Reason for cancellation
+          <select value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} className="mt-1 block w-full rounded-lg border border-amber-300 bg-white px-3 py-2">
+            <option value="CHANGE_OF_PLANS">Change of plans</option><option value="WRONG_DATE_ROUTE">Wrong date or route</option><option value="EMERGENCY">Emergency</option><option value="FOUND_ALTERNATIVE">Found another option</option><option value="OTHER">Other</option>
+          </select>
+        </label>
+        {cancelReason === "OTHER" && <textarea value={cancelNote} onChange={(event) => setCancelNote(event.target.value.slice(0, 300))} maxLength={300} placeholder="Please tell us why (up to 300 characters)" className="mt-2 w-full rounded-lg border border-amber-300 bg-white px-3 py-2" />}
         <div className="mt-3 flex flex-wrap gap-2">{seatsFor(selectedBooking).map((seat) => <label key={seat} className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm"><input type="checkbox" checked={cancelSeats.includes(seat)} onChange={() => setCancelSeats((current) => current.includes(seat) ? current.filter((item) => item !== seat) : [...current, seat])} />Seat {seat}</label>)}</div>
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row"><input value={upiId} onChange={(event) => setUpiId(event.target.value)} placeholder="UPI ID (manual payments only)" className="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-3 py-2" /><button type="submit" disabled={busy || cancelSeats.length === 0} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">{hindi ? "भेजें" : "Submit"}</button></div>
+        <p className="text-sm font-semibold text-amber-900">Estimated refund: {refundEstimate === null ? "Calculating…" : `INR ${refundEstimate.toFixed(2)}`}. The final amount is calculated by the server and confirmed by an admin.</p>
+        <label className="mt-3 flex items-start gap-2 text-sm text-amber-950"><input type="checkbox" checked={acceptedCancelTerms} onChange={(event) => setAcceptedCancelTerms(event.target.checked)} />I understand this is a cancellation request. The selected seats remain booked until an admin verifies and processes it.</label>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row"><input value={upiId} onChange={(event) => setUpiId(event.target.value)} placeholder="UPI ID (manual payments only)" className="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-3 py-2" /><button type="submit" disabled={busy || cancelSeats.length === 0 || !acceptedCancelTerms || (cancelReason === "OTHER" && !cancelNote.trim())} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">{hindi ? "भेजें" : "Submit request"}</button></div>
       </form>}
       {message && <p className="mt-4 text-sm text-gray-700">{message}</p>}
     </section>

@@ -1,4 +1,5 @@
 import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoginPrompt } from '@/components/LoginPrompt';
 import { Button, Notice, Spinner } from '@/components/ui';
@@ -49,7 +50,10 @@ export default function Notifications() {
       }
       renderItem={({ item }) => (
         <Pressable
-          onPress={() => !item.read && markRead.mutate({ id: item._id })}
+          onPress={() => {
+            if (!item.read) markRead.mutate({ id: item._id });
+            if (item.link?.startsWith('/ticket/')) router.push(item.link as '/ticket/[id]');
+          }}
           style={{
             backgroundColor: item.read ? colors.white : colors.brand50, borderRadius: 12, padding: 14, gap: 4,
             borderWidth: 1, borderColor: colors.gray200, borderLeftWidth: item.read ? 1 : 4, borderLeftColor: item.read ? colors.gray200 : colors.brand600,

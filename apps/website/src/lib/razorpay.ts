@@ -79,12 +79,16 @@ export async function createRazorpayRefund(input: { paymentId: string; amount: n
   return request<{ id: string; status: string; amount: number }>(`/payments/${encodeURIComponent(input.paymentId)}/refund`, {
     method: "POST",
     headers: { "X-Refund-Idempotency": input.idempotencyKey },
-    body: JSON.stringify({ amount: input.amount, notes: input.notes }),
+    body: JSON.stringify({ amount: input.amount, speed: "normal", notes: input.notes }),
   });
 }
 
 export async function fetchRazorpayPayment(paymentId: string) {
-  return request<{ id: string; order_id: string; amount: number; currency: string; status: string }>(`/payments/${encodeURIComponent(paymentId)}`, { method: "GET" });
+  return request<{ id: string; order_id: string; amount: number; amount_refunded: number; currency: string; status: string }>(`/payments/${encodeURIComponent(paymentId)}`, { method: "GET" });
+}
+
+export async function fetchRazorpayRefund(refundId: string) {
+  return request<{ id: string; payment_id: string; amount: number; status: string }>(`/refunds/${encodeURIComponent(refundId)}`, { method: "GET" });
 }
 
 export async function fetchRazorpayOrderPayments(orderId: string) {

@@ -262,6 +262,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [completeAuthCallback]);
 
   const signOut = useCallback(async () => {
+    try {
+      if (Constants.appOwnership !== AppOwnership.Expo && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient) {
+        const Notifications = await import("expo-notifications");
+        const token = (await Notifications.getExpoPushTokenAsync({ projectId: Constants.expoConfig?.extra?.eas?.projectId })).data;
+        await api("/api/notifications/push-token", { method: "DELETE", body: { token } });
+      }
+    } catch {
+      // Push-token cleanup is best effort; local sign-out must continue.
+    }
     await clearSession();
     try {
       const logoutUri = await createMobileReturnUrl("auth/logout");
