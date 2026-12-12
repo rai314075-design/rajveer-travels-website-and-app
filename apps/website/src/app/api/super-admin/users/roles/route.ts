@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/requireAdmin";
 import { writeAuditLog } from "@/lib/auditLog";
+import { createUserNotification } from "@/lib/userNotifications";
 
 const schema = z.object({
   userIds: z.array(z.string().min(1)).min(1),
@@ -55,6 +56,13 @@ export async function PATCH(request: NextRequest) {
       const rows = await Promise.all(targets.map(async (target) => {
         const user = await tx.user.update({ where: { id: target.id }, data: { role: parsed.data.role }, select: { id: true, name: true, email: true, phone: true, role: true, isActive: true, createdAt: true } });
         await writeAuditLog(tx, { actorId: guard.user.id, action: "USER_ROLE_CHANGED", targetId: user.id, before: { role: target.role }, after: { role: user.role } });
+        await createUserNotification({
+          userId: user.id,
+          type: "role_changed",
+          title: "Account role changed",
+          message: `Your account role is now ${user.role === "ADMIN" ? "Secondary Admin" : user.role === "CONDUCTOR" ? "Conductor" : "User"}.`,
+          link: "/profile",
+        });
         return user;
       }));
       return rows;

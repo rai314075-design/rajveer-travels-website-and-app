@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/requireAdmin";
 import { writeAuditLog } from "@/lib/auditLog";
+import { createUserNotification } from "@/lib/userNotifications";
 
 const roleSchema = z.object({
   role: z.enum(["USER", "CONDUCTOR", "ADMIN", "user", "conductor", "admin"])
@@ -77,6 +78,13 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         targetId: target.id,
         before: { role: target.role },
         after: { role: user.role },
+      });
+      await createUserNotification({
+        userId: target.id,
+        type: "role_changed",
+        title: "Account role changed",
+        message: `Your account role is now ${user.role === "ADMIN" ? "Secondary Admin" : user.role === "CONDUCTOR" ? "Conductor" : "User"}.`,
+        link: "/profile",
       });
       return { kind: "updated" as const, user };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

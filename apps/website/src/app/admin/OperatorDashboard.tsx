@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 
-export default async function OperatorDashboard({ ownerId }: { ownerId: string }) {
-  const [buses, trips, bookings, conductors] = await Promise.all([
+export default async function OperatorDashboard({ ownerId, showRevenue = false }: { ownerId: string; showRevenue?: boolean }) {
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+  const [buses, trips, bookings, conductors, revenue, monthRevenue] = await Promise.all([
     prisma.bus.count({ where: { ownerId, isActive: true } }),
     prisma.trip.count({ where: { isActive: true, bus: { ownerId } } }),
     prisma.booking.count({ where: { trip: { bus: { ownerId } } } }),
@@ -12,6 +15,8 @@ export default async function OperatorDashboard({ ownerId }: { ownerId: string }
       select: { conductor: { select: { id: true, name: true, email: true } } },
       take: 10,
     }),
+    showRevenue ? prisma.payment.aggregate({ where: { status: "PAID", booking: { is: { trip: { bus: { ownerId } } } } }, _sum: { amount: true }, _count: { _all: true } }) : Promise.resolve(null),
+    showRevenue ? prisma.payment.aggregate({ where: { status: "PAID", createdAt: { gte: monthStart }, booking: { is: { trip: { bus: { ownerId } } } } }, _sum: { amount: true } }) : Promise.resolve(null),
   ]);
   const cards = [
     ["My Buses", buses, "/admin/buses"],
@@ -35,6 +40,10 @@ export default async function OperatorDashboard({ ownerId }: { ownerId: string }
           </Link>
         ))}
       </section>
+      {showRevenue && <section className="grid gap-3 sm:grid-cols-2">
+        <article className="rounded-xl border bg-white p-4 shadow-sm sm:p-5"><p className="text-sm text-gray-500">Total paid revenue</p><p className="mt-1 text-2xl font-bold">₹{Number(revenue?._sum.amount ?? 0).toLocaleString("en-IN")}</p><p className="mt-1 text-xs text-gray-500">{revenue?._count._all ?? 0} paid payments</p></article>
+        <article className="rounded-xl border bg-white p-4 shadow-sm sm:p-5"><p className="text-sm text-gray-500">Revenue this month</p><p className="mt-1 text-2xl font-bold">₹{Number(monthRevenue?._sum.amount ?? 0).toLocaleString("en-IN")}</p></article>
+      </section>}
       <section className="min-w-0 rounded-xl border bg-white p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-semibold">My Conductors</h2>

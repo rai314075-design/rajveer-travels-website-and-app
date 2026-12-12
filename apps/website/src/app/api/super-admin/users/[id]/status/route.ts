@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/requireAdmin";
 import { writeAuditLog } from "@/lib/auditLog";
+import { createUserNotification } from "@/lib/userNotifications";
 
 const schema = z.object({ isActive: z.boolean() });
 
@@ -19,6 +20,15 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     if (!current) return null;
     const user = await tx.user.update({ where: { id: current.id }, data: { isActive: parsed.data.isActive }, select: { id: true, name: true, email: true, phone: true, role: true, isActive: true, createdAt: true } });
     await writeAuditLog(tx, { actorId: guard.user.id, action: parsed.data.isActive ? "USER_UNBLOCKED" : "USER_BLOCKED", targetId: user.id, before: { isActive: current.isActive }, after: { isActive: user.isActive } });
+    if (parsed.data.isActive) {
+      await createUserNotification({
+        userId: user.id,
+        type: "role_changed",
+        title: "Account restored",
+        message: "Your account has been restored and is active again.",
+        link: "/profile",
+      });
+    }
     return user;
   });
   return result ? NextResponse.json({ user: result }) : NextResponse.json({ error: "User not found." }, { status: 404 });

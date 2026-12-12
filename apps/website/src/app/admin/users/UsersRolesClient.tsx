@@ -38,11 +38,11 @@ async function loadUsers(search: string, role: string, page: number): Promise<Us
   return data as UserList;
 }
 
-export default function AdminUsersPage() {
+export default function AdminUsersPage({ initialSearch = "", initialRole = "", initialPage = 1 }: { initialSearch?: string; initialRole?: string; initialPage?: number }) {
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState("");
-  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState(initialSearch);
+  const [roleFilter, setRoleFilter] = useState(initialRole);
+  const [page, setPage] = useState(initialPage);
   const [pendingChange, setPendingChange] = useState<PendingRoleChange | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkRole, setBulkRole] = useState<Exclude<Role, "SUPER_ADMIN">>("CONDUCTOR");
@@ -169,7 +169,16 @@ export default function AdminUsersPage() {
                 return (
                   <tr key={user.id}>
                     <td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${user.name}`} disabled={isCurrentUser} checked={selectedIds.includes(user.id)} onChange={(event) => setSelectedIds((ids) => event.target.checked ? [...new Set([...ids, user.id])] : ids.filter((id) => id !== user.id))} /></td>
-                    <td className="px-4 py-3 font-medium text-gray-900">{user.name}</td>
+                    <td className="px-4 py-3 font-medium text-gray-900">
+                      {user.role === "ADMIN" ? (
+                        <a
+                          href={`/super-admin/admins/${encodeURIComponent(user.id)}/dashboard?tab=overview&search=${encodeURIComponent(search)}&role=${encodeURIComponent(roleFilter)}&page=${page}`}
+                          className="text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900"
+                        >
+                          View {user.name}'s dashboard
+                        </a>
+                      ) : user.name}
+                    </td>
                     <td className="px-4 py-3 text-gray-600">{user.email}</td>
                     <td className="px-4 py-3 text-gray-600">{user.phone || "—"}</td>
                     <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${roleBadge[user.role]}`}>{roleNames[user.role]}</span></td>
