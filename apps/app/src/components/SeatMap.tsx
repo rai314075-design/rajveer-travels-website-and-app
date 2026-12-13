@@ -2,19 +2,19 @@ import { useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@/lib/theme';
-import { formatINR } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import type { Deck, SeatState } from '@/lib/types';
 
 const PAD = 12;
 const GAP = 6;
 
-type Visual = 'available' | 'selected' | 'locked' | 'booked';
+type Visual = 'available' | 'selected' | 'locked' | 'booked' | 'partial';
 
 function palette(seat: SeatState, v: Visual) {
   if (v === 'selected') return { bg: colors.brand100, border: colors.brand400, fg: colors.brand900 };
   if (v === 'locked') return { bg: colors.yellow100, border: colors.yellow300, fg: colors.yellow800 };
   if (v === 'booked') return { bg: colors.red600, border: colors.red700, fg: colors.white };
+  if (v === 'partial') return { bg: colors.amber50, border: colors.amber500, fg: colors.gray900 };
   return seat.type === 'SLEEPER'
     ? { bg: colors.amber50, border: colors.amber200, fg: colors.gray900 }
     : { bg: colors.blue50, border: colors.blue200, fg: colors.gray900 };
@@ -26,8 +26,9 @@ export function SeatLegend() {
     { label: t('legendSeat'), bg: colors.blue50, border: colors.blue200 },
     { label: t('legendSleeper'), bg: colors.amber50, border: colors.amber200 },
     { label: t('legendSelected'), bg: colors.brand100, border: colors.brand400 },
-    { label: t('legendLocked'), bg: colors.yellow100, border: colors.yellow300 },
+    { label: 'Held (payment in progress)', bg: colors.yellow100, border: colors.yellow300 },
     { label: t('legendBooked'), bg: colors.red600, border: colors.red700 },
+    { label: 'Partially available', bg: colors.amber50, border: colors.amber500 },
   ];
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
@@ -46,11 +47,12 @@ export function SeatLegend() {
  * uses, scaled to the phone's width. Column 2 is drawn as the aisle, like the web seat map.
  */
 export function SeatMap({
-  seats, selected, onToggle,
+  seats, selected, onToggle, onInspect,
 }: {
   seats: SeatState[];
   selected: string[];
   onToggle: (seat: SeatState) => void;
+  onInspect?: (seat: SeatState) => void;
 }) {
   const t = useT();
   const [width, setWidth] = useState(0);
@@ -69,6 +71,8 @@ export function SeatMap({
 
   const visual = (seat: SeatState): Visual => {
     if (selected.includes(seat.seatTemplateId)) return 'selected';
+    if (seat.availabilityState === 'HELD') return 'locked';
+    if (seat.availabilityState === 'PARTIAL') return 'partial';
     if (seat.status === 'BOOKED') return 'booked';
     if (seat.status === 'LOCKED' || seat.status === 'PAYMENT_PENDING') return 'locked';
     return 'available';
@@ -102,12 +106,12 @@ export function SeatMap({
             {active.map((seat) => {
               const v = visual(seat);
               const c = palette(seat, v);
-              const disabled = v === 'booked' || v === 'locked';
+              const disabled = false;
               return (
                 <Pressable
                   key={seat.seatTemplateId}
                   disabled={disabled}
-                  onPress={() => onToggle(seat)}
+                  onPress={() => { if (v === 'booked' || v === 'locked' || v === 'partial') onInspect?.(seat); else onToggle(seat); }}
                   accessibilityLabel={`${seat.seatNumber} ${v}`}
                   style={{
                     position: 'absolute',
@@ -121,7 +125,8 @@ export function SeatMap({
                 >
                   <Text style={{ fontSize: 12, fontWeight: '700', color: c.fg }}>{seat.seatNumber}</Text>
                   {seat.type === 'SLEEPER' && <Ionicons name="bed-outline" size={12} color={c.fg} />}
-                  {seat.amount !== undefined ? <Text style={{ fontSize: 9, fontWeight: '600', color: c.fg }}>{formatINR(seat.amount)}</Text> : null}
+                  {v === 'partial' && <Ionicons name="time-outline" size={12} color={c.fg} accessibilityLabel="Partially available" />}
+                  {v === 'locked' && <Ionicons name="lock-closed-outline" size={12} color={c.fg} accessibilityLabel="Held" />}
                   {v === 'locked' && <Ionicons name="lock-closed" size={11} color={c.fg} style={{ position: 'absolute', top: 2, right: 2 }} />}
                 </Pressable>
               );

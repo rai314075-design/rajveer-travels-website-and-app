@@ -263,6 +263,7 @@ export default function AdminTripsPage() {
                 {nextStatuses.map((status) => <option key={status} value={status}>{status.replace(/_/g, " ")}</option>)}
               </select>
             </label>
+            <a href={`/admin/trips/${encodeURIComponent(t.id)}/occupancy`} className="rounded-lg border border-brand-200 px-3 py-1 font-medium text-brand-700 hover:bg-brand-50">Seat occupancy</a>
             <button
               type="button"
               onClick={() => confirmDeleteTrip(t)}

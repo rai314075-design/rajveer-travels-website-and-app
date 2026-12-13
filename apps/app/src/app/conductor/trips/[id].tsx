@@ -25,6 +25,8 @@ type Booking = {
   boardingStatus: string;
 };
 type Response = { trip: Trip; bookings: Booking[] };
+type Stop = { id: string; name: string; city: string; time: string | null; distanceFromStartKm: number; boards: { passengerName: string; seatNumber: string; dropPoint: string }[]; getsOff: { passengerName: string; seatNumber: string; pickupPoint: string }[]; freeSeats: string[] };
+type ResponseWithStops = Response & { trip: Trip & { stops: Stop[] } };
 
 export default function ConductorTripBookingsScreen() {
   const { id, date } = useLocalSearchParams<{ id: string; date?: string }>();
@@ -37,7 +39,7 @@ export default function ConductorTripBookingsScreen() {
   const [search, setSearch] = useState("");
   const query = useQuery({
     queryKey: ["conductor-trip-bookings", id, date],
-    queryFn: () => api<Response>(`/api/conductor/trips/${encodeURIComponent(id)}/bookings?date=${encodeURIComponent(date || new Date().toISOString().slice(0, 10))}`),
+    queryFn: () => api<ResponseWithStops>(`/api/conductor/trips/${encodeURIComponent(id)}/bookings?date=${encodeURIComponent(date || new Date().toISOString().slice(0, 10))}`),
     enabled: ready && user?.role === "CONDUCTOR" && Boolean(id),
   });
   const filtered = useMemo(() => {
@@ -59,6 +61,7 @@ export default function ConductorTripBookingsScreen() {
       <Heading>{query.data.trip.bus.busNumber} · {query.data.trip.route.source} → {query.data.trip.route.destination}</Heading>
       <Text style={{ color: colors.gray600 }}>{formatDateTime(query.data.trip.departureTime)} · Pickup {query.data.trip.route.pickupPoint || query.data.trip.route.source} · Drop {query.data.trip.route.dropPoint || query.data.trip.route.destination}</Text>
       <Field label="Search by name, phone, booking ID" value={search} onChangeText={setSearch} autoCapitalize="none" />
+      {query.data.trip.stops.map(stop => <Card key={stop.id} style={{ gap: 5 }}><Text style={{ color: colors.gray950, fontWeight: "700" }}>{stop.name} · {stop.city}{stop.time ? ` · ${stop.time}` : ""}</Text>{stop.boards.map(item => <Text key={`b-${item.seatNumber}-${item.passengerName}`} style={{ color: colors.gray700 }}>Boards: {item.passengerName} · Seat {item.seatNumber} · off at {item.dropPoint}</Text>)}{stop.getsOff.map(item => <Text key={`o-${item.seatNumber}-${item.passengerName}`} style={{ color: colors.gray700 }}>Gets off: {item.passengerName} · Seat {item.seatNumber}</Text>)}{stop.freeSeats.length ? <Text style={{ color: colors.green700, fontWeight: "700" }}>{stop.freeSeats.map(seat => `Seat ${seat} free after ${stop.name}`).join(" · ")}</Text> : null}</Card>)}
       {filtered.map((booking) => (
         <Card key={booking.bookingId} style={{ gap: 6 }}>
           <Text style={{ color: colors.gray950, fontWeight: "700" }}>{booking.passengerName}</Text>

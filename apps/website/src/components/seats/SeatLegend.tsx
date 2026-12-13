@@ -24,6 +24,10 @@ export function SeatLegend() {
         <div className="w-5 h-5 rounded border border-red-700 bg-red-600"></div>
         <span>Booked</span>
       </div>
+      <div className="flex items-center gap-2">
+        <div className="relative w-5 h-5 rounded border border-amber-500 bg-amber-100"><span className="absolute right-0 top-0 text-[8px]">◷</span></div>
+        <span>Partially available</span>
+      </div>
     </div>
   );
 }

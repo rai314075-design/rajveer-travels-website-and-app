@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     select: {
       id: true,
       departureTime: true,
-      bus: { select: { busNumber: true } },
+      bus: { select: { busNumber: true, routePoints: { orderBy: { order: "asc" }, select: { id: true, type: true, name: true, city: true, distanceFromStartKm: true, time: true } } } },
       route: { select: { source: true, destination: true, pickupPoint: true, dropPoint: true } },
       bookings: {
         where: { status: { in: ["CONFIRMED", "BOARDED"] }, paymentStatus: "PAID", payment: { is: { status: "PAID" } }, bookingCode: { not: null } },
@@ -40,15 +40,26 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
           status: true,
           boardedAt: true,
           totalAmount: true,
+          pickupSnapshot: true,
+          dropSnapshot: true,
           passengerInfo: true,
           user: { select: { name: true, phone: true } },
           seats: { select: { seatNumber: true } },
-          priceBreakdown: { select: { seatNumber: true, seatType: true, baseFare: true, addOn: true, total: true } },
+          priceBreakdown: { select: { seatNumber: true, seatType: true, baseFare: true, addOn: true, total: true, fromKm: true, toKm: true } },
         },
       },
     },
   });
   if (!trip) return NextResponse.json({ error: "Trip not found or not assigned to this conductor." }, { status: 404 });
+
+  const stopEvents = trip.bus.routePoints.map((stop) => {
+    const distance = Number(stop.distanceFromStartKm);
+    const rows = trip.bookings.flatMap((booking) => booking.priceBreakdown.map((seat) => ({ booking, seat, from: seat.fromKm === null ? 0 : Number(seat.fromKm), to: seat.toKm === null ? 1_000_000_000 : Number(seat.toKm) })));
+    const boards = rows.filter((row) => row.from === distance).map(({ booking, seat }) => ({ passengerName: booking.user.name, seatNumber: seat.seatNumber, dropPoint: (booking.dropSnapshot as { name?: string } | null)?.name ?? "Route end" }));
+    const getsOff = rows.filter((row) => row.to === distance).map(({ booking, seat }) => ({ passengerName: booking.user.name, seatNumber: seat.seatNumber, pickupPoint: (booking.pickupSnapshot as { name?: string } | null)?.name ?? "Route start" }));
+    const freeSeats = [...new Set(rows.filter((row) => row.to === distance && !rows.some((other) => other.seat.seatNumber === row.seat.seatNumber && other.from <= distance && other.to > distance)).map((row) => row.seat.seatNumber))];
+    return { id: stop.id, name: stop.name, city: stop.city, time: stop.time, distanceFromStartKm: distance, boards, getsOff, freeSeats };
+  });
 
   return NextResponse.json({
     trip: {
@@ -56,6 +67,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       departureTime: trip.departureTime,
       bus: trip.bus,
       route: trip.route,
+      stops: stopEvents,
     },
     bookings: trip.bookings.map((booking) => {
       const saved = booking.passengerInfo as { seatNumbers?: unknown } | null;

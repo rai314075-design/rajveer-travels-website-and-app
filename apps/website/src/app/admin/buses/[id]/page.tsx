@@ -2,8 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { formatDate, formatDateTime } from "@/lib/formatDate";
+import { getCustomSession } from "@/lib/session";
+import { RoutePricingEditor } from "./RoutePricingEditor";
 
 export default async function AdminBusDetailsPage({ params }: { params: { id: string } }) {
+  const session = await getCustomSession();
   const bus = await prisma.bus.findUnique({
     where: { id: params.id },
     include: {
@@ -25,7 +28,7 @@ export default async function AdminBusDetailsPage({ params }: { params: { id: st
     },
   });
 
-  if (!bus || !bus.isActive) notFound();
+  if (!bus || !bus.isActive || !session || (session.role !== "SUPER_ADMIN" && bus.ownerId !== session.id)) notFound();
 
   const layout = await prisma.vehicle.findFirst({
     where: { name: { equals: bus.busNumber, mode: "insensitive" }, isActive: true },
@@ -57,6 +60,8 @@ export default async function AdminBusDetailsPage({ params }: { params: { id: st
           </div>
         </div>
       </section>
+
+      <RoutePricingEditor busId={bus.id} canEditFees={session.role === "SUPER_ADMIN"} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">

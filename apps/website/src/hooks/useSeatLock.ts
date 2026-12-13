@@ -6,7 +6,7 @@ const LOCK_MINUTES = 2;
 
 export function useSeatLock(
   tripId: string,
-  options: { onExpired?: () => void; cleanupOnUnmount?: boolean } = {},
+  options: { onExpired?: () => void; cleanupOnUnmount?: boolean; fromKm?: number; toKm?: number } = {},
 ) {
   const [seats, setSeats] = useState<SeatState[]>([]);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
@@ -14,10 +14,12 @@ export function useSeatLock(
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const selectedRef = useRef<string[]>([]);
+  const pointsRef = useRef<{ pickupId?: string; dropId?: string }>({});
 
   const fetchSeatStatus = useCallback(async () => {
     try {
-      const res = await fetch(`/api/seats/status?tripId=${tripId}`, { cache: "no-store" });
+      const stretch = options.fromKm !== undefined && options.toKm !== undefined ? `&fromKm=${options.fromKm}&toKm=${options.toKm}` : "";
+      const res = await fetch(`/api/seats/status?tripId=${tripId}${stretch}`, { cache: "no-store" });
       if (!res.ok) throw new Error("Failed to fetch seat status");
       const data = await res.json();
       setSeats(data.seats ?? []);
@@ -26,14 +28,14 @@ export function useSeatLock(
     } finally {
       setLoading(false);
     }
-  }, [tripId]);
+  }, [tripId, options.fromKm, options.toKm]);
 
   const unlockSeats = useCallback(async (seatTemplateIds = selectedRef.current) => {
     if (!seatTemplateIds.length) return;
     const res = await fetch("/api/seats/unlock", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tripId, seatTemplateIds }),
+      body: JSON.stringify({ tripId, seatTemplateIds, ...pointsRef.current }),
     });
     if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Failed to unlock seats");
     selectedRef.current = [];
@@ -42,16 +44,17 @@ export function useSeatLock(
     await fetchSeatStatus();
   }, [fetchSeatStatus, tripId]);
 
-  const lockSeats = useCallback(async (seatTemplateIds: string[]) => {
+  const lockSeats = useCallback(async (seatTemplateIds: string[], pickupId?: string, dropId?: string) => {
     setError(null);
     const res = await fetch("/api/seats/lock", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tripId, seatTemplateIds }),
+      body: JSON.stringify({ tripId, seatTemplateIds, pickupId, dropId }),
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error(data?.error || "Failed to lock seats");
     selectedRef.current = seatTemplateIds;
+    pointsRef.current = { pickupId, dropId };
     setExpiresAt(data.expiresAt);
     setSecondsRemaining(Math.max(0, Math.ceil((Date.parse(data.expiresAt) - Date.now()) / 1000)));
     await fetchSeatStatus();

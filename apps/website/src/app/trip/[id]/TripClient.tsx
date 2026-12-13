@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useDispatch, useSelector } from "react-redux";
 import { BookingJourneyDetailsResponseSchema, BookingPaymentStateSchema, CreateBookingResponseSchema, clearSeatCart, toggleSeat } from "@rajveer/shared";
 import type { RootState } from "@rajveer/shared";
+import type { SeatState } from "@/types/seat";
 import { SeatMap } from "@/components/seats/SeatMap";
 import { RazorpayCheckoutButton } from "@/components/RazorpayCheckoutButton";
 import BookingJourneyInfo from "@/components/BookingJourneyInfo";
@@ -21,6 +22,7 @@ interface TripData {
     amenities: string[];
     hasWifi: boolean;
     hasChargingPoints: boolean;
+    routePoints: Array<{ id: string; type: string; name: string; city: string; address: string | null; distanceFromStartKm: number; time: string | null }>;
   };
   route: {
     source: string;
@@ -42,7 +44,6 @@ interface TripData {
     seatNumber: string;
     status: string;
     seatTemplateId: string;
-    addOn: number;
     deck?: "LOWER" | "UPPER";
     type?: "SEAT" | "SLEEPER";
     rowSpan?: number;
@@ -50,6 +51,10 @@ interface TripData {
     xPosition?: number;
     yPosition?: number;
   }>;
+  searchedFromKm: number;
+  searchedToKm: number;
+  searchedFromCity: string;
+  searchedToCity: string;
 }
 
 interface TripClientProps {
@@ -69,6 +74,20 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
   } | null>(null);
   const [bookingError, setBookingError] = useState("");
   const [bookingLoading, setBookingLoading] = useState(false);
+  const [pickupId, setPickupId] = useState("");
+  const [dropId, setDropId] = useState("");
+  const [fareQuote, setFareQuote] = useState<{ distanceKm: number; farePerSeat: number; feeAmount: number; totalAmount: number } | null>(null);
+  const [activeStretch, setActiveStretch] = useState<{ fromKm: number; toKm: number; fromCity: string; toCity: string } | null>(null);
+  const [inspectedSeat, setInspectedSeat] = useState<SeatState | null>(null);
+  const activeFromKm = activeStretch?.fromKm ?? trip.searchedFromKm;
+  const activeToKm = activeStretch?.toKm ?? trip.searchedToKm;
+  const activeFromCity = activeStretch?.fromCity ?? trip.searchedFromCity;
+  const activeToCity = activeStretch?.toCity ?? trip.searchedToCity;
+  const availability = useQuery({
+    queryKey: ["trip-availability", tripId],
+    queryFn: async () => { const response = await fetch(`/api/trips/${encodeURIComponent(tripId)}/availability`, { cache: "no-store" }); const body = await response.json(); if (!response.ok) throw new Error(body.error || "Could not load route availability"); return body as { stretches: { from: { city: string; name: string }; to: { city: string; name: string }; fromKm: number; toKm: number; freeSeatNumbers: string[] }[] }; },
+    refetchInterval: 20_000,
+  });
   const [paymentComplete, setPaymentComplete] = useState(false);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -120,8 +139,23 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
   };
   const seatLock = useSeatLock(tripId, {
     cleanupOnUnmount: true,
+    fromKm: activeFromKm,
+    toKm: activeToKm,
     onExpired: () => setBookingError("Your seat hold expired. Select the seats again."),
   });
+
+  useEffect(() => {
+    setFareQuote(null);
+    if (!pickupId || !dropId || selectedSeats.length === 0) return;
+    const controller = new AbortController();
+    fetch(`/api/trips/${encodeURIComponent(tripId)}/fare?pickupId=${encodeURIComponent(pickupId)}&dropId=${encodeURIComponent(dropId)}&seatCount=${selectedSeats.length}`, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || "Could not calculate fare");
+        setFareQuote(body);
+      }).catch((error) => { if (error.name !== "AbortError") setBookingError(error.message); });
+    return () => controller.abort();
+  }, [tripId, pickupId, dropId, selectedSeats.length]);
 
   const handleSeatSelect = (seatIds: string[]) => {
     seatIds.forEach((seatTemplateId) => dispatch(toggleSeat({ tripId, seatTemplateId })));
@@ -131,12 +165,16 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
     seatIds.forEach((seatTemplateId) => dispatch(toggleSeat({ tripId, seatTemplateId })));
   };
 
-  const calculateTotal = () => {
-    if (selectedSeats.length === 0) return 0;
-    return selectedSeats.reduce((total, seatId) => {
-      const seat = trip.seats.find((item) => item.seatTemplateId === seatId);
-      return total + Number(trip.baseFare) + Number(seat?.addOn ?? 0);
-    }, 0);
+  const chooseStretch = (stretch: { from: { city: string }; to: { city: string }; fromKm: number; toKm: number }) => {
+    setActiveStretch({ fromKm: stretch.fromKm, toKm: stretch.toKm, fromCity: stretch.from.city, toCity: stretch.to.city });
+    setPickupId(trip.bus.routePoints.find((point) => point.type === "PICKUP" && point.city.toLowerCase() === stretch.from.city.toLowerCase())?.id ?? "");
+    setDropId(trip.bus.routePoints.find((point) => point.type === "DROP" && point.city.toLowerCase() === stretch.to.city.toLowerCase())?.id ?? "");
+    setInspectedSeat(null);
+    dispatch(clearSeatCart());
+    const url = new URL(window.location.href);
+    url.searchParams.set("source", stretch.from.city);
+    url.searchParams.set("destination", stretch.to.city);
+    window.history.replaceState({}, "", url.toString());
   };
 
   const selectedPricing = selectedSeats.flatMap((seatId) => {
@@ -144,9 +182,9 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
     return seat ? [{
       seatNumber: seat.seatNumber,
       seatType: seat.type === "SLEEPER" ? "Sleeper" : "Seater",
-      baseFare: Number(trip.baseFare),
-      addOn: Number(seat.addOn || 0),
-      total: Number(trip.baseFare) + Number(seat.addOn || 0),
+      baseFare: 0,
+      addOn: 0,
+      total: 0,
     }] : [];
   });
 
@@ -154,11 +192,11 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
     setBookingLoading(true);
     setBookingError("");
     try {
-      await seatLock.lockSeats(selectedSeats);
+      await seatLock.lockSeats(selectedSeats, pickupId, dropId);
       const response = await fetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": getIdempotencyKey() },
-        body: JSON.stringify({ tripId, seatTemplateIds: selectedSeats }),
+        body: JSON.stringify({ tripId, seatTemplateIds: selectedSeats, pickupId, dropId }),
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) {
@@ -197,7 +235,7 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
             <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm text-gray-300">
               <span>{trip.travelDate}</span>
               <span>{trip.departureTime} - {trip.arrivalTime}</span>
-              <span>Starting fare ₹{trip.baseFare} per seat</span>
+              <span>Starting from ₹{trip.baseFare} per seat</span>
               <span>{trip.seats.length} seats</span>
             </div>
           </div>
@@ -255,7 +293,6 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
               {isConfirmed && bookingStatus.data?.bookingCode && <div><span className="text-gray-500">Booking ID</span><p className="font-semibold text-gray-950">{bookingStatus.data.bookingCode}</p></div>}
               <div><span className="text-gray-500">Seats</span><p className="font-semibold text-gray-950">{booking.seats.map((seat) => seat.seatNumber).join(", ")}</p></div>
               <div><span className="text-gray-500">Total fare</span><p className="font-semibold text-gray-950">₹{booking.total}</p></div>
-              <div className="sm:col-span-2">{booking.seats.map((seat) => <p key={seat.seatNumber} className="text-gray-700">{seat.seatNumber} · {seat.seatType}: ₹{seat.baseFare} base + ₹{seat.addOn} extra = ₹{seat.total}</p>)}</div>
             </div>
             {bookingStatus.isError && <p className="mt-3 text-sm text-amber-800">Payment verification is still processing. We are checking the booking status.</p>}
             {paymentComplete && !isConfirmed && <p className="mt-3 text-sm text-amber-800">Payment received. Waiting for server confirmation…</p>}
@@ -278,17 +315,30 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
           </div>
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
-            <SeatMap
-              tripId={tripId}
-              onSeatSelect={handleSeatSelect}
-              onSeatDeselect={handleSeatDeselect}
-              initialSelection={selectedSeats}
-            />
+            <div className="space-y-4">
+              <section className="rounded-xl border bg-white p-4"><p className="mb-3 text-sm font-semibold">Seats free between stops</p><div className="flex gap-2 overflow-x-auto pb-1">{availability.data?.stretches.map((stretch) => <button key={`${stretch.fromKm}-${stretch.toKm}`} type="button" onClick={() => chooseStretch(stretch)} className={`min-w-40 rounded-lg border p-3 text-left text-sm ${activeFromKm === stretch.fromKm && activeToKm === stretch.toKm ? "border-brand-500 bg-brand-50" : "border-gray-200"}`}><span className="block font-semibold">{stretch.from.city} → {stretch.to.city}</span><span className="text-gray-600">{stretch.freeSeatNumbers.length} free</span></button>)}</div>{availability.isError && <p className="mt-2 text-sm text-amber-700">Route availability is temporarily unavailable.</p>}</section>
+              <p className="text-sm text-gray-600">Showing seats for {activeFromCity} → {activeToCity}</p>
+              <SeatMap
+                key={`${activeFromKm}-${activeToKm}`}
+                tripId={tripId}
+                fromKm={activeFromKm}
+                toKm={activeToKm}
+                onSeatSelect={handleSeatSelect}
+                onSeatDeselect={handleSeatDeselect}
+                onInspectSeat={setInspectedSeat}
+                initialSelection={selectedSeats}
+              />
+              {inspectedSeat && <section className="rounded-xl border bg-white p-4 shadow-sm"><div className="flex items-start justify-between"><h3 className="font-semibold">Seat {inspectedSeat.seatNumber} route timeline</h3><button type="button" aria-label="Close seat details" onClick={() => setInspectedSeat(null)}>×</button></div><div className="mt-3 space-y-2 text-sm">{(inspectedSeat.blockedSegments ?? []).map((segment, index) => { const next = trip.bus.routePoints.find((point) => Number(point.distanceFromStartKm) > segment.toKm && Number(point.distanceFromStartKm) < activeToKm); return segment.kind === "HELD" ? <p key={index}>Temporarily held on {segment.fromName} → {segment.toName}.</p> : <p key={index}>Booked {segment.fromName} → {segment.toName}.{segment.toKm < activeToKm ? ` Free ${segment.toName} → ${next?.name ?? activeToCity}.` : ""}</p>; })}</div>{(inspectedSeat.blockedSegments ?? []).flatMap((segment, index) => { if (segment.kind !== "BOOKED") return []; const actions = []; if (segment.fromKm <= activeFromKm && segment.toKm > activeFromKm && segment.toKm < activeToKm) { const point = trip.bus.routePoints.find((item) => Number(item.distanceFromStartKm) === segment.toKm); if (point) actions.push({ label: `Choose ${point.city} as your pickup`, from: point.city, to: activeToCity, fromKm: segment.toKm, toKm: activeToKm }); } if (segment.fromKm > activeFromKm && segment.fromKm < activeToKm) { const point = trip.bus.routePoints.find((item) => Number(item.distanceFromStartKm) === segment.fromKm); if (point) actions.push({ label: `Choose ${point.city} as your drop`, from: activeFromCity, to: point.city, fromKm: activeFromKm, toKm: segment.fromKm }); } return actions.map((action, actionIndex) => <button key={`${index}-${actionIndex}`} type="button" onClick={() => chooseStretch({ from: { city: action.from }, to: { city: action.to }, fromKm: action.fromKm, toKm: action.toKm })} className="mt-3 mr-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white">{action.label}</button>); })}</section>}
+            </div>
 
             {selectedSeats.length > 0 && (
               <aside className="sticky top-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">Your selection</p>
                 <h2 className="mt-2 text-xl font-bold text-gray-950">{selectedSeats.length} seat{selectedSeats.length > 1 ? "s" : ""}</h2>
+                <div className="mt-4 grid gap-3">
+                  <label className="text-sm font-medium">Pickup point<select className="mt-1 w-full rounded-lg border p-2" value={pickupId} onChange={(event) => setPickupId(event.target.value)}><option value="">Choose pickup</option>{trip.bus.routePoints.filter((p) => p.type === "PICKUP").map((p) => <option key={p.id} value={p.id}>{p.name} · {p.city}{p.time ? ` · ${p.time}` : ""}</option>)}</select></label>
+                  <label className="text-sm font-medium">Drop point<select className="mt-1 w-full rounded-lg border p-2" value={dropId} onChange={(event) => setDropId(event.target.value)}><option value="">Choose drop</option>{trip.bus.routePoints.filter((p) => p.type === "DROP").map((p) => <option key={p.id} value={p.id} disabled={Boolean(pickupId) && Number(p.distanceFromStartKm) <= Number(trip.bus.routePoints.find((point) => point.id === pickupId)?.distanceFromStartKm)}>{p.name} · {p.city}{p.time ? ` · ${p.time}` : ""}</option>)}</select></label>
+                </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                       {selectedSeats.map((seatId) => {
                         const seat = trip.seats.find(
@@ -300,7 +350,7 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
                             key={seatId}
                             className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800"
                           >
-                            {seat.seatNumber} · ₹{Number(trip.baseFare) + Number(seat.addOn || 0)}
+                            {seat.seatNumber}
                           </span>
                         );
                       })}
@@ -309,13 +359,12 @@ export function TripClient({ trip, userId, tripId }: TripClientProps) {
                   <div className="space-y-2 text-sm text-gray-600">
                     {selectedPricing.map((line) => (
                       <div key={line.seatNumber} className="flex items-center justify-between gap-2">
-                        <span>{line.seatNumber} · {line.seatType} · ₹{line.baseFare} + ₹{line.addOn}</span>
-                        <span className="font-medium">₹{line.total}</span>
+                        <span>{line.seatNumber} · {line.seatType}</span>
                       </div>
                     ))}
                   </div>
-                  <div className="mt-2 flex items-center justify-between"><span className="font-semibold text-gray-900">Total</span><span className="text-2xl font-bold text-brand-700">₹{calculateTotal()}</span></div>
-                  <button onClick={bookTicket} disabled={bookingLoading} className="mt-5 w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700 disabled:opacity-50">{bookingLoading ? "Holding seats..." : "Continue to payment"}</button>
+                  {fareQuote && <div className="mt-2 space-y-1 text-sm"><p>Distance: {fareQuote.distanceKm} km · ₹{fareQuote.farePerSeat} per seat</p><p>Fees: ₹{fareQuote.feeAmount}</p><div className="flex justify-between font-bold"><span>Total</span><span className="text-xl text-brand-700">₹{fareQuote.totalAmount}</span></div></div>}
+                  <button onClick={bookTicket} disabled={bookingLoading || !pickupId || !dropId || !fareQuote} className="mt-5 w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700 disabled:opacity-50">{bookingLoading ? "Holding seats..." : "Continue to payment"}</button>
                   {bookingError && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{bookingError}</p>}
                 </div>
               </aside>

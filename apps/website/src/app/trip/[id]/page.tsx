@@ -14,6 +14,7 @@ interface TripData {
     amenities: string[];
     hasWifi: boolean;
     hasChargingPoints: boolean;
+    routePoints: Array<{ id: string; type: string; name: string; city: string; address: string | null; distanceFromStartKm: number; time: string | null }>;
   };
   route: {
     source: string;
@@ -36,8 +37,11 @@ interface TripData {
     status: string;
     seatTemplateId: string;
     type?: "SEAT" | "SLEEPER";
-    addOn: number;
   }>;
+  searchedFromKm: number;
+  searchedToKm: number;
+  searchedFromCity: string;
+  searchedToCity: string;
 }
 
 /**
@@ -69,14 +73,14 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   };
 }
 
-export default async function TripPage({ params }: { params: { id: string } }) {
+export default async function TripPage({ params, searchParams }: { params: { id: string }; searchParams: { source?: string; destination?: string } }) {
   const tripId = params.id;
 
   // Fetch trip data
   const trip = await prisma.trip.findUnique({
     where: { id: tripId },
     include: {
-      bus: true,
+      bus: { include: { routePoints: { orderBy: [{ type: "asc" }, { order: "asc" }] } } },
       route: true,
       vehicle: { include: { seatTemplates: true } },
       seats: {
@@ -106,6 +110,9 @@ export default async function TripPage({ params }: { params: { id: string } }) {
   const sessionUser = await getCustomSession();
   const userId = sessionUser?.id ?? null;
 
+  const routePoints = trip.bus.routePoints;
+  const sourceAnchor = routePoints.find((point) => searchParams.source && point.city.toLowerCase() === searchParams.source.toLowerCase());
+  const destinationAnchor = routePoints.find((point) => searchParams.destination && point.city.toLowerCase() === searchParams.destination.toLowerCase());
   const tripData: TripData = {
     id: trip.id,
     bus: {
@@ -117,6 +124,7 @@ export default async function TripPage({ params }: { params: { id: string } }) {
       amenities: trip.bus.amenities,
       hasWifi: trip.bus.hasWifi,
       hasChargingPoints: trip.bus.hasChargingPoints,
+      routePoints: routePoints.map((point) => ({ ...point, distanceFromStartKm: Number(point.distanceFromStartKm) })),
     },
     route: {
       source: trip.route.source,
@@ -132,7 +140,11 @@ export default async function TripPage({ params }: { params: { id: string } }) {
     departureTime: formatTime(trip.departureTime),
     arrivalTime: formatTime(trip.arrivalTime),
     fare: Number(trip.fare),
-    baseFare: Number(trip.fare),
+    baseFare: Number(trip.minPrice ?? trip.bus.minimumFare ?? trip.fare),
+    searchedFromKm: sourceAnchor ? Number(sourceAnchor.distanceFromStartKm) : 0,
+    searchedToKm: destinationAnchor ? Number(destinationAnchor.distanceFromStartKm) : Math.max(1, ...routePoints.map((point) => Number(point.distanceFromStartKm))),
+    searchedFromCity: searchParams.source || trip.route.source,
+    searchedToCity: searchParams.destination || trip.route.destination,
     seats: trip.vehicle?.seatTemplates.length
       ? trip.vehicle.seatTemplates.map((template) => ({
           id: template.id,
@@ -140,7 +152,6 @@ export default async function TripPage({ params }: { params: { id: string } }) {
           status: trip.seats.find((seat) => seat.seatNumber === template.seatNumber)?.status || "AVAILABLE",
           seatTemplateId: template.id,
           type: template.type,
-          addOn: Number(template.addOn),
         }))
       : trip.seats.map((s) => ({
           id: s.id,
@@ -148,7 +159,6 @@ export default async function TripPage({ params }: { params: { id: string } }) {
           status: s.status,
           seatTemplateId: s.id,
           type: "SEAT",
-          addOn: 0,
         })),
   };
 

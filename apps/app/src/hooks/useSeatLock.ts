@@ -8,6 +8,7 @@ export function useSeatLock(
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [secondsRemaining, setSecondsRemaining] = useState(0);
   const seatIds = useRef<string[]>([]);
+  const points = useRef<{ pickupId?: string; dropId?: string }>({});
   const onExpiredRef = useRef(options.onExpired);
   const cleanupOnUnmountRef = useRef(options.cleanupOnUnmount);
   useEffect(() => { onExpiredRef.current = options.onExpired; }, [options.onExpired]);
@@ -15,18 +16,19 @@ export function useSeatLock(
 
   const unlockSeats = useCallback(async (ids = seatIds.current) => {
     if (!ids.length) return;
-    await api("/api/seats/unlock", { method: "POST", body: { tripId, seatTemplateIds: ids } });
+    await api("/api/seats/unlock", { method: "POST", body: { tripId, seatTemplateIds: ids, ...points.current } });
     seatIds.current = [];
     setExpiresAt(null);
     setSecondsRemaining(0);
   }, [tripId]);
 
-  const lockSeats = useCallback(async (ids: string[]) => {
+  const lockSeats = useCallback(async (ids: string[], pickupId?: string, dropId?: string) => {
     const data = await api<{ expiresAt: string }>("/api/seats/lock", {
       method: "POST",
-      body: { tripId, seatTemplateIds: ids },
+      body: { tripId, seatTemplateIds: ids, pickupId, dropId },
     });
     seatIds.current = ids;
+    points.current = { pickupId, dropId };
     setExpiresAt(data.expiresAt);
     setSecondsRemaining(Math.max(0, Math.ceil((Date.parse(data.expiresAt) - Date.now()) / 1000)));
     return data;

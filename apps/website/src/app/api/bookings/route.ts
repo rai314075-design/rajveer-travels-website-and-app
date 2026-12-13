@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCustomSession } from "@/lib/session";
 import { BookingListSchema, CreateBookingResponseSchema, CreateBookingSchema, toJsonRow } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
-import { getRedis, getSeatLocks, invalidateSeatCache } from "@/lib/redis";
+import { invalidateSeatCache } from "@/lib/redis";
 import { bookingCreateLimiter, paymentLimiter, paymentUserHourlyLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { BookingStatus } from "@prisma/client";
 import { Prisma } from "@prisma/client";
@@ -10,6 +10,9 @@ import { createBookingPaymentOrder, BookingPaymentOrderError } from "@/lib/creat
 import { isRazorpayConfigured } from "@/lib/razorpay";
 import { getRequestOrigin } from "@/lib/requestOrigin";
 import { expireBookingHold } from "@/lib/bookingPayment";
+import { calculateFare } from "@/lib/calculateFare";
+import { randomBytes } from "crypto";
+import { isSeatAvailable } from "@/lib/isSeatAvailable";
 
 export const dynamic = "force-dynamic";
 
@@ -147,17 +150,13 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json(response, { status: 200, headers: { "Cache-Control": "no-store" } });
     }
-    const redisLocks = await getSeatLocks(parsed.data.tripId, parsed.data.seatTemplateIds);
-    if (getRedis() && parsed.data.seatTemplateIds.some((seatTemplateId) => redisLocks.get(seatTemplateId)?.owner !== sessionUser.id)) {
-      return NextResponse.json({ error: "Your seat lock has expired. Select the seats again." }, { status: 409 });
-    }
-
     const result = await client.$transaction(async (tx) => {
       const trip = await tx.trip.findUnique({
         where: { id: parsed.data.tripId },
-        include: { bus: true, route: true, vehicle: { include: { seatTemplates: true } } },
+        include: { bus: { include: { routePoints: true, specialFares: true } }, route: true, vehicle: { include: { seatTemplates: true } }, journeyState: true },
       });
       if (!trip) throw new BookingRequestError("Trip not found", 404);
+      if (trip.departureTime <= new Date() || trip.journeyState?.status === "COMPLETED") throw new BookingRequestError("This trip has ended and is read-only", 409);
 
       if (new Set(parsed.data.seatTemplateIds).size !== parsed.data.seatTemplateIds.length) {
         throw new BookingRequestError("Seat selections must be unique", 400);
@@ -167,11 +166,25 @@ export async function POST(req: NextRequest) {
       const seatNumbers = selectedSeats.map((seat) => seat?.seatNumber).filter((seat): seat is string => Boolean(seat));
       if (seatNumbers.length !== parsed.data.seatTemplateIds.length) throw new BookingRequestError("One or more selected seats are invalid", 400);
 
+      const points = trip.bus.routePoints;
+      const pickup = points.find((point) => point.id === parsed.data.pickupId && point.type === "PICKUP");
+      const drop = points.find((point) => point.id === parsed.data.dropId && point.type === "DROP");
+      if (points.length && (!pickup || !drop)) throw new BookingRequestError("Choose a valid pickup and drop point", 400);
+      const fromKm = pickup ? Number(pickup.distanceFromStartKm) : 0;
+      const toKm = drop ? Number(drop.distanceFromStartKm) : 1_000_000_000;
+      if (toKm <= fromKm) throw new BookingRequestError("Drop point must be after pickup point", 400);
+      const now = new Date();
+      for (const seatNumber of [...seatNumbers].sort((a, b) => a.localeCompare(b))) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${trip.id}), hashtext(${seatNumber}))`;
+        if (!(await isSeatAvailable(trip.id, seatNumber, fromKm, toKm, { db: tx, ignoreUserId: sessionUser.id, now }))) {
+          throw new BookingRequestError("This seat is not available for this stretch, please choose another seat", 409);
+        }
+      }
+
       const reservations = await tx.seatReservation.findMany({
-        where: { scheduleId: trip.id, seatTemplateId: { in: parsed.data.seatTemplateIds } },
+        where: { scheduleId: trip.id, seatTemplateId: { in: parsed.data.seatTemplateIds }, status: "LOCKED", lockedByUserId: sessionUser.id, fromKm, toKm, lockedUntil: { gt: now } },
         select: { seatTemplateId: true, status: true, lockedUntil: true, lockedByUserId: true },
       });
-      const now = new Date();
       if (
         reservations.length !== parsed.data.seatTemplateIds.length ||
         reservations.some((reservation) =>
@@ -188,14 +201,26 @@ export async function POST(req: NextRequest) {
       if (seats.length !== seatNumbers.length) {
         throw new BookingRequestError("One or more selected seats are not configured for this trip", 409);
       }
-      if (seats.some((seat) => seat.status !== "AVAILABLE")) {
-        throw new BookingRequestError("One or more selected seats are no longer available", 409);
-      }
 
-      const baseFarePerSeat = new Prisma.Decimal(trip.fare);
+      let farePerSeat = Number(trip.fare);
+      let distanceKm: number | null = null;
+      let feeAmount = 0;
+      let fareSnapshot: ReturnType<typeof calculateFare> | null = null;
+      if (trip.bus.routePoints.length) {
+        if (!parsed.data.pickupId || !parsed.data.dropId) throw new BookingRequestError("Choose a pickup and drop point before booking", 400);
+        try {
+          fareSnapshot = calculateFare(trip, parsed.data.pickupId, parsed.data.dropId, selectedSeats.length);
+          farePerSeat = fareSnapshot.farePerSeat;
+          distanceKm = fareSnapshot.distanceKm;
+          feeAmount = fareSnapshot.feeAmount;
+        } catch (error) {
+          throw new BookingRequestError(error instanceof Error ? error.message : "Invalid pickup/drop selection", 400);
+        }
+      }
+      const baseFarePerSeat = new Prisma.Decimal(farePerSeat);
       const priceLines = selectedSeats.map((seat) => {
         if (!seat) throw new BookingRequestError("One or more selected seats are invalid", 400);
-        const addOn = new Prisma.Decimal(seat.addOn);
+        const addOn = new Prisma.Decimal(0);
         return {
           seatTemplateId: seat.id,
           seatNumber: seat.seatNumber,
@@ -207,8 +232,8 @@ export async function POST(req: NextRequest) {
       });
       const totalBaseFare = baseFarePerSeat.mul(priceLines.length);
       const totalAddOn = priceLines.reduce((sum, line) => sum.add(line.addOn), new Prisma.Decimal(0));
-      const totalAmount = priceLines.reduce((sum, line) => sum.add(line.total), new Prisma.Decimal(0));
-      const holdExpiresAt = new Date(now.getTime() + 5 * 60 * 1000);
+      const totalAmount = fareSnapshot ? new Prisma.Decimal(fareSnapshot.totalAmount) : priceLines.reduce((sum, line) => sum.add(line.total), new Prisma.Decimal(0));
+      const holdExpiresAt = new Date(now.getTime() + 10 * 60 * 1000);
 
       const booking = await tx.booking.create({
         data: {
@@ -228,6 +253,14 @@ export async function POST(req: NextRequest) {
           baseFare: totalBaseFare,
           addOn: totalAddOn,
           totalAmount,
+          ...(fareSnapshot ? {
+            farePerSeat: baseFarePerSeat,
+            distanceKm: new Prisma.Decimal(distanceKm!),
+            feeAmount: new Prisma.Decimal(feeAmount),
+            pickupSnapshot: { id: fareSnapshot.pickup.id, name: fareSnapshot.pickup.name, city: fareSnapshot.pickup.city, address: fareSnapshot.pickup.address, time: fareSnapshot.pickup.time },
+            dropSnapshot: { id: fareSnapshot.drop.id, name: fareSnapshot.drop.name, city: fareSnapshot.drop.city, address: fareSnapshot.drop.address, time: fareSnapshot.drop.time },
+          } : {}),
+          ticketToken: randomBytes(32).toString("base64url"),
           status: "PENDING",
           paymentStatus: "UNPAID",
           holdExpiresAt,
@@ -238,6 +271,9 @@ export async function POST(req: NextRequest) {
           bookingId: booking.id,
           seatTemplateId: line.seatTemplateId,
           seatNumber: line.seatNumber,
+          tripId: trip.id,
+          fromKm,
+          toKm,
           seatType: line.seatType,
           baseFare: line.baseFare,
           addOn: line.addOn,
@@ -250,6 +286,8 @@ export async function POST(req: NextRequest) {
           seatTemplateId: { in: parsed.data.seatTemplateIds },
           status: "LOCKED",
           lockedByUserId: sessionUser.id,
+          fromKm,
+          toKm,
           lockedUntil: { gt: now },
         },
         data: { status: "PAYMENT_PENDING", bookingId: booking.id, lockedUntil: holdExpiresAt },

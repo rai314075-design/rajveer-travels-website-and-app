@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { isConductor } from "@/lib/isConductor";
 import { conductorBusinessDate } from "@/lib/conductorDate";
 
-const boardSchema = z.object({ bookingId: z.string().trim().min(1).max(100) });
+const boardSchema = z.object({ bookingId: z.string().trim().min(1).max(100), stopDistanceKm: z.number().nonnegative() });
 
 export async function POST(req: NextRequest) {
   const guard = await isConductor(req);
@@ -19,6 +19,7 @@ export async function POST(req: NextRequest) {
       payment: { select: { status: true } },
       trip: { select: { id: true, busId: true, travelDate: true, journeyState: true } },
       seats: { select: { seatNumber: true } },
+      priceBreakdown: { select: { seatNumber: true, fromKm: true, toKm: true } },
     },
   });
   if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
@@ -31,6 +32,7 @@ export async function POST(req: NextRequest) {
   if (booking.paymentStatus !== "PAID" || booking.payment?.status !== "PAID") return NextResponse.json({ error: "Ticket is unpaid." }, { status: 409 });
   if (!booking.bookingCode) return NextResponse.json({ error: "Ticket code is unavailable." }, { status: 409 });
   if (booking.status !== "CONFIRMED" || booking.boardedAt) return NextResponse.json({ error: "Ticket has already been used or is not confirmed." }, { status: 409 });
+  if (booking.priceBreakdown.some((seat) => parsed.data.stopDistanceKm < (seat.fromKm === null ? 0 : Number(seat.fromKm)) || parsed.data.stopDistanceKm > (seat.toKm === null ? 1_000_000_000 : Number(seat.toKm)))) return NextResponse.json({ error: "Current stop is outside the ticket's pickup-to-drop stretch." }, { status: 409 });
   const savedSeatNumbers = booking.passengerInfo as { seatNumbers?: unknown } | null;
   const seatNumbers = booking.seats.length
     ? booking.seats.map((seat) => seat.seatNumber)

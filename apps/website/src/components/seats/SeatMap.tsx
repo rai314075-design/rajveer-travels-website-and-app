@@ -12,16 +12,22 @@ import { SeatLegend } from "./SeatLegend";
 
 interface SeatMapProps {
   tripId: string;
+  fromKm: number;
+  toKm: number;
   onSeatSelect: (seatIds: string[]) => void;
   onSeatDeselect: (seatIds: string[]) => void;
   initialSelection?: string[];
+  onInspectSeat?: (seat: SeatState) => void;
 }
 
 export function SeatMap({
   tripId,
+  fromKm,
+  toKm,
   onSeatSelect,
   onSeatDeselect,
   initialSelection = [],
+  onInspectSeat,
 }: SeatMapProps) {
   const [seats, setSeats] = useState<SeatState[]>([]);
   const [remainingSeats, setRemainingSeats] = useState<number | null>(null);
@@ -30,10 +36,12 @@ export function SeatMap({
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [activeDeck, setActiveDeck] = useState<Deck>("LOWER");
 
+  useEffect(() => setSelectedSeats(initialSelection), [initialSelection.join("|")]);
+
   // Fetch seat status
   useEffect(() => {
     async function loadSeats() {
-      const res = await fetch(`/api/seats/status?tripId=${tripId}`);
+      const res = await fetch(`/api/seats/status?tripId=${tripId}&fromKm=${fromKm}&toKm=${toKm}`);
       if (res.ok) {
         const data = await res.json();
         setSeats(data.seats);
@@ -42,22 +50,34 @@ export function SeatMap({
       setLoading(false);
     }
     loadSeats();
-  }, [tripId]);
+  }, [tripId, fromKm, toKm]);
+
+  useEffect(() => {
+    const unavailable = selectedSeats.filter((seatId) => seats.some((seat) => seat.seatTemplateId === seatId && seat.status !== "AVAILABLE"));
+    if (!unavailable.length) return;
+    setSelectedSeats((current) => current.filter((id) => !unavailable.includes(id)));
+    onSeatDeselect(unavailable);
+    const labels = unavailable.map((id) => seats.find((seat) => seat.seatTemplateId === id)?.seatNumber).filter(Boolean);
+    showMessage("error", `Seat ${labels.join(", ")} was just booked for this stretch. Please choose another seat.`);
+  }, [seats]);
 
   // Poll for lock expiration / seat status updates
   useEffect(() => {
     const interval = setInterval(() => {
-      fetch(`/api/seats/status?tripId=${tripId}`)
+      fetch(`/api/seats/status?tripId=${tripId}&fromKm=${fromKm}&toKm=${toKm}`)
         .then((res) => res.json())
         .then((data) => {
           setSeats(data.seats);
           setRemainingSeats(data.remainingSeats);
         })
         .catch(console.error);
-    }, 5000); // Keep availability responsive during checkout
+    }, 20_000);
 
-    return () => clearInterval(interval);
-  }, [tripId]);
+    const refreshOnFocus = () => { if (document.visibilityState === "visible") void fetch(`/api/seats/status?tripId=${tripId}&fromKm=${fromKm}&toKm=${toKm}`).then((res) => res.json()).then((data) => { setSeats(data.seats); setRemainingSeats(data.remainingSeats); }).catch(console.error); };
+    document.addEventListener("visibilitychange", refreshOnFocus);
+
+    return () => { clearInterval(interval); document.removeEventListener("visibilitychange", refreshOnFocus); };
+  }, [tripId, fromKm, toKm]);
 
   // --- Seat selection actions ------------------------------------------
 
@@ -111,8 +131,10 @@ export function SeatMap({
 
   // --- Helper functions ------------------------------------------------
 
-  const getSeatState = (seat: SeatState): "available" | "locked" | "booked" | "selected" => {
+  const getSeatState = (seat: SeatState): "available" | "locked" | "booked" | "partial" | "selected" => {
     if (selectedSeats.includes(seat.seatTemplateId)) return "selected";
+    if (seat.availabilityState === "HELD") return "locked";
+    if (seat.availabilityState === "PARTIAL") return "partial";
     switch (seat.status) {
       case "AVAILABLE": return "available";
       case "LOCKED": return "locked";
@@ -142,8 +164,6 @@ export function SeatMap({
         <h2 className="text-xl font-bold">Select Your Seats</h2>
         <span className="text-sm text-gray-500">{remainingSeats === null ? "Loading availability..." : `${remainingSeats} remaining · ${selectedSeats.length} selected`}</span>
       </div>
-      <p className="text-xs text-gray-500">Seat price includes the base fare and any sleeper/seater extra charge.</p>
-
       <SeatLegend />
 
       {/* Deck Tabs */}
@@ -204,7 +224,12 @@ export function SeatMap({
             key={seat.seatTemplateId}
             seat={seat}
             state={getSeatState(seat)}
-            onClick={toggleSeat}
+            onClick={(seatId) => {
+              const seat = activeSeats.find((item) => item.seatTemplateId === seatId);
+              const state = seat ? getSeatState(seat) : "booked";
+              if (state === "booked" || state === "locked" || state === "partial") { if (seat) onInspectSeat?.(seat); return; }
+              toggleSeat(seatId);
+            }}
           />
         ))}
       </div>

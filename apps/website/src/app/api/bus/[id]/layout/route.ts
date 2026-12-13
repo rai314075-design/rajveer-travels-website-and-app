@@ -23,7 +23,7 @@ export async function GET(
 
   const layout = await BusLayout.findOne({ busId: mongoBus._id }).lean();
   if (!layout) return NextResponse.json({ error: "Bus layout not configured" }, { status: 404 });
-  const mongoLayout = layout as unknown as { _id: unknown; rows: number; cols: number; decks: string[]; seats: Array<{ addOn?: number }> };
+  const mongoLayout = layout as unknown as { _id: unknown; rows: number; cols: number; decks: string[]; seats: Array<Record<string, unknown>> };
 
   return NextResponse.json({
     bus: { id: String(mongoBus._id), busNumber: mongoBus.busNumber, operator: mongoBus.operator, description: mongoBus.description || "" },
@@ -32,7 +32,7 @@ export async function GET(
       rows: mongoLayout.rows,
       cols: mongoLayout.cols,
       decks: mongoLayout.decks,
-      seats: mongoLayout.seats.map((seat) => ({ ...seat, addOn: seat.addOn ?? 0 })),
+      seats: mongoLayout.seats.map(({ addOn: _addOn, price: _price, ...seat }) => seat),
     },
   });
 }

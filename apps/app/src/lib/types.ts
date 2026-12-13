@@ -9,8 +9,10 @@ export interface TripSummary {
   fare: number;
   baseFare?: number;
   totalSeats: number;
+  availableSeats?: number;
   takenSeats: number;
   soldOut: boolean;
+  availableFromSuggestion?: string | null;
   bus: {
     operator: string;
     busNumber: string;
@@ -45,6 +47,7 @@ export interface TripDetail {
     type?: string;
     hasWifi?: boolean;
     hasChargingPoints?: boolean;
+    routePoints?: { id: string; type: string; name: string; city: string; address: string | null; distanceFromStartKm: number; time: string | null }[];
   };
   route: {
     source: string;
@@ -67,11 +70,10 @@ export interface SeatState {
   seatTemplateId: string;
   seatNumber: string;
   type: SeatType;
-  baseFare?: number;
-  addOn?: number;
-  amount?: number;
   deck: Deck;
   status: SeatStatus;
+  availabilityState?: 'AVAILABLE' | 'BOOKED' | 'SELECTED' | 'HELD' | 'PARTIAL';
+  blockedSegments?: { fromKm: number; toKm: number; fromName: string; toName: string; kind: 'BOOKED' | 'HELD'; expiresAt: string | null }[];
   lockedUntil: string | null;
   rowSpan: number;
   colSpan: number;

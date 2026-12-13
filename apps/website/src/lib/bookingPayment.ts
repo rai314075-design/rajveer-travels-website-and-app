@@ -6,6 +6,7 @@ import Notification from "@/models/Notification";
 import { publishBookingEvent } from "@/lib/bookingEvents";
 import { invalidateSeatCache, releaseSeatLocks, seatLockKey } from "@/lib/redis";
 import { nanoid } from "nanoid";
+import { isSeatAvailable } from "@/lib/isSeatAvailable";
 
 export class PaymentConfirmationError extends Error {}
 
@@ -79,7 +80,7 @@ export async function confirmRazorpayPayment(input: {
         booking: {
           include: {
             trip: {
-              include: { bus: true, route: true, vehicle: { include: { seatTemplates: true } } },
+              include: { bus: true, route: true, vehicle: { include: { seatTemplates: true } }, journeyState: true },
             },
           },
         },
@@ -101,6 +102,7 @@ export async function confirmRazorpayPayment(input: {
     const booking = payment.booking;
     const now = new Date();
     if (booking.status !== "PENDING" || booking.paymentStatus !== "UNPAID") throw new PaymentConfirmationError("Booking is not awaiting payment");
+    if (booking.trip.departureTime <= now || booking.trip.journeyState?.status === "COMPLETED") throw new PaymentConfirmationError("Trip has ended; payment must be refunded");
     if (!booking.holdExpiresAt || booking.holdExpiresAt <= now) throw new PaymentConfirmationError("Seat hold expired; payment must be refunded");
     const hold = await tx.seatReservation.findMany({
       where: { scheduleId: booking.tripId, bookingId: booking.id, status: "PAYMENT_PENDING", lockedByUserId: booking.userId, lockedUntil: { gt: now } },
@@ -113,19 +115,24 @@ export async function confirmRazorpayPayment(input: {
       throw new PaymentConfirmationError("Booking seat data is invalid");
     }
     const seatNumberList = seatNumbers as string[];
-    const seats = await tx.seat.findMany({ where: { tripId: booking.tripId, seatNumber: { in: seatNumberList }, status: "AVAILABLE" } });
+    const seats = await tx.seat.findMany({ where: { tripId: booking.tripId, seatNumber: { in: seatNumberList } } });
     if (seats.length !== seatNumberList.length) throw new PaymentConfirmationError("One or more seats are no longer available");
+
+    const bookingSeatRows = await tx.bookingSeat.findMany({ where: { bookingId: booking.id }, select: { seatNumber: true, fromKm: true, toKm: true } });
+    for (const seat of bookingSeatRows.sort((a, b) => a.seatNumber.localeCompare(b.seatNumber))) {
+      const fromKm = seat.fromKm === null ? 0 : Number(seat.fromKm);
+      const toKm = seat.toKm === null ? 1_000_000_000 : Number(seat.toKm);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${booking.tripId}), hashtext(${seat.seatNumber}))`;
+      if (!(await isSeatAvailable(booking.tripId, seat.seatNumber, fromKm, toKm, { db: tx, ignoreUserId: booking.userId, ignoreBookingId: booking.id, now }))) {
+        throw new PaymentConfirmationError("Seat stretch conflict; payment must be refunded");
+      }
+    }
 
     const claimed = await tx.seatReservation.updateMany({
       where: { scheduleId: booking.tripId, bookingId: booking.id, status: "PAYMENT_PENDING", lockedByUserId: booking.userId, lockedUntil: { gt: now } },
       data: { status: "BOOKED", lockedByUserId: null, lockedAt: null, lockedUntil: null },
     });
     if (claimed.count !== hold.length) throw new PaymentConfirmationError("Seat hold changed during payment confirmation");
-    const booked = await tx.seat.updateMany({
-      where: { id: { in: seats.map((seat) => seat.id) }, status: "AVAILABLE", bookingId: null },
-      data: { status: "BOOKED", bookingId: booking.id },
-    });
-    if (booked.count !== seats.length) throw new PaymentConfirmationError("Seat booking conflict; payment must be refunded");
 
     const bookingCode = nanoid(12);
     await tx.booking.update({
@@ -175,13 +182,6 @@ export async function confirmRazorpayPayment(input: {
       },
     });
     await tx.bookingAuditLog.create({ data: { bookingId: booking.id, userId: booking.userId, action: "PAYMENT_CONFIRMED", metadata: { orderId: input.orderId, paymentId: input.paymentId } } });
-    const totalSeats = booking.trip.vehicle?.seatTemplates.length ?? 0;
-    if (totalSeats > 0) {
-      const bookedCount = await tx.seat.count({ where: { tripId: booking.tripId, status: "BOOKED" } });
-      if (bookedCount >= totalSeats && !booking.trip.bus.isSoldOut) {
-        await tx.bus.update({ where: { id: booking.trip.busId }, data: { isSoldOut: true, soldOutAt: now } });
-      }
-    }
     return { bookingId: booking.id, bookingCode, alreadyProcessed: false };
   }, { isolationLevel: "Serializable" });
   if (!result.alreadyProcessed) {

@@ -5,7 +5,7 @@ import { isConductor } from "@/lib/isConductor";
 import { verifyTicketQr } from "@/lib/ticket";
 import { conductorBusinessDate } from "@/lib/conductorDate";
 
-const scanSchema = z.object({ token: z.string().trim().min(1).max(4096) });
+const scanSchema = z.object({ token: z.string().trim().min(1).max(4096), stopDistanceKm: z.number().nonnegative() });
 
 function isToday(date: Date) {
   return conductorBusinessDate(date) === conductorBusinessDate();
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
       payment: { select: { status: true } },
       trip: { include: { bus: true, route: true } },
       seats: { select: { seatNumber: true } },
-      priceBreakdown: { select: { seatNumber: true, seatType: true } },
+      priceBreakdown: { select: { seatNumber: true, seatType: true, fromKm: true, toKm: true } },
     },
   });
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
@@ -63,6 +63,11 @@ export async function POST(req: NextRequest) {
     : booking && (booking.paymentStatus !== "PAID" || booking.payment?.status !== "PAID") ? "Ticket is unpaid"
     : booking && !booking.bookingCode ? "Ticket code is unavailable"
     : booking && (booking.status === "BOARDED" || booking.boardedAt) ? "Ticket has already been boarded"
+    : booking && booking.priceBreakdown.some((line) => {
+      const from = line.fromKm === null ? 0 : Number(line.fromKm);
+      const to = line.toKm === null ? 1_000_000_000 : Number(line.toKm);
+      return parsed.data.stopDistanceKm < from || parsed.data.stopDistanceKm > to;
+    }) ? "Current stop is outside the ticket's pickup-to-drop stretch"
     : booking && booking.status !== "CONFIRMED" ? `Ticket is ${booking.status.toLowerCase()}`
     : null;
 
@@ -99,6 +104,8 @@ export async function POST(req: NextRequest) {
     })),
     amountPaid: Number(booking.totalAmount),
     paymentStatus: booking.paymentStatus,
+    pickup: booking.pickupSnapshot,
+    drop: booking.dropSnapshot,
   }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("Could not validate conductor ticket", error);

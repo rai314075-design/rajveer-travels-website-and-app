@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { io } from 'socket.io-client';
-import { Linking, Text, View } from 'react-native';
+import { AppState, Linking, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoginPrompt } from '@/components/LoginPrompt';
@@ -32,7 +32,7 @@ const MAX_SEATS = 6; // same cap the booking API enforces
 const EMPTY_SEATS: SeatState[] = [];
 
 export default function TripScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, source = '', destination = '' } = useLocalSearchParams<{ id: string; source?: string; destination?: string }>();
   const t = useT();
   const { user, canBook } = useAuth();
   const queryClient = useQueryClient();
@@ -40,12 +40,26 @@ export default function TripScreen() {
   const [now, setNow] = useState(0);
 
   const trip = useQuery({ queryKey: ['trip', id], queryFn: () => api<TripDetail>(`/api/trips/${id}`) });
+  const routePoints = trip.data?.bus.routePoints ?? [];
+  const fromKm = source ? Number(routePoints.find(point => point.city.toLowerCase() === source.toLowerCase())?.distanceFromStartKm ?? 0) : 0;
+  const toKm = destination ? Number(routePoints.find(point => point.city.toLowerCase() === destination.toLowerCase())?.distanceFromStartKm ?? Math.max(1, ...routePoints.map(point => point.distanceFromStartKm))) : Math.max(1, ...routePoints.map(point => point.distanceFromStartKm));
+  const [activeStretch, setActiveStretch] = useState<{ fromKm: number; toKm: number; fromCity: string; toCity: string } | null>(null);
+  const activeFromKm = activeStretch?.fromKm ?? fromKm;
+  const activeToKm = activeStretch?.toKm ?? toKm;
+  const activeFromCity = activeStretch?.fromCity ?? source;
+  const activeToCity = activeStretch?.toCity ?? destination;
+  const [inspectedSeat, setInspectedSeat] = useState<SeatState | null>(null);
   const publicInfo = useQuery({
     queryKey: ['trip-public-info', id],
     queryFn: () => api(`/api/trips/${encodeURIComponent(id)}/info`, { schema: TripPublicInfoSchema }),
     enabled: Boolean(id),
     staleTime: 60_000,
     retry: false,
+  });
+  const availability = useQuery({
+    queryKey: ['trip-availability', id],
+    queryFn: () => api<{ stretches: { from: { city: string; name: string }; to: { city: string; name: string }; fromKm: number; toKm: number; freeSeatNumbers: string[] }[] }>(`/api/trips/${encodeURIComponent(id)}/availability`),
+    enabled: Boolean(id), refetchInterval: 20_000,
   });
   const [result, setResult] = useState<CreateBookingResponse | null>(null);
   useEffect(() => {
@@ -84,10 +98,19 @@ export default function TripScreen() {
     retry: false,
   });
   const seatQuery = useQuery({
-    queryKey: ['seats', id],
-    queryFn: () => api<{ seats: SeatState[]; remainingSeats: number }>(`/api/seats/status?tripId=${id}`),
-    refetchInterval: 5_000,
+    queryKey: ['seats', id, activeFromKm, activeToKm],
+    queryFn: () => api<{ seats: SeatState[]; remainingSeats: number }>(`/api/seats/status?tripId=${id}&fromKm=${activeFromKm}&toKm=${activeToKm}`),
+    refetchInterval: 20_000,
   });
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void seatQuery.refetch();
+        void availability.refetch();
+      }
+    });
+    return () => subscription.remove();
+  }, [seatQuery.refetch, availability.refetch]);
   useEffect(() => {
     const realtimeUrl = process.env.EXPO_PUBLIC_REALTIME_URL;
     if (!realtimeUrl || !id) return;
@@ -109,10 +132,33 @@ export default function TripScreen() {
 
   const dispatch = useDispatch();
   const selectedIds = useSelector((state: RootState) => state.seatCart.tripId === id ? state.seatCart.seatTemplateIds : []);
+  const chooseStretch = (stretch: { from: { city: string }; to: { city: string }; fromKm: number; toKm: number }) => {
+    setActiveStretch({ fromKm: stretch.fromKm, toKm: stretch.toKm, fromCity: stretch.from.city, toCity: stretch.to.city });
+    setPickupId(routePoints.find((point) => point.city.toLowerCase() === stretch.from.city.toLowerCase() && point.type === 'PICKUP')?.id ?? '');
+    setDropId(routePoints.find((point) => point.city.toLowerCase() === stretch.to.city.toLowerCase() && point.type === 'DROP')?.id ?? '');
+    setInspectedSeat(null);
+    setError('');
+    dispatch(clearSeatCart());
+  };
+  useEffect(() => {
+    if (!seatQuery.data) return;
+    const unavailable = selectedIds.filter((seatId) => !seatQuery.data.seats.some((seat) => seat.seatTemplateId === seatId && seat.status === 'AVAILABLE'));
+    if (!unavailable.length) return;
+    unavailable.forEach((seatId) => dispatch(toggleSeat({ tripId: id, seatTemplateId: seatId })));
+    const names = unavailable.map((seatId) => seatQuery.data!.seats.find((seat) => seat.seatTemplateId === seatId)?.seatNumber ?? seatId);
+    setError(`${names.map((name) => `Seat ${name}`).join(', ')} ${names.length === 1 ? 'was' : 'were'} just booked or held. Choose another seat.`);
+  }, [dispatch, id, seatQuery.data, selectedIds]);
   const selected = seats.length
     ? selectedIds.filter((sid) => seats.some((seat) => seat.seatTemplateId === sid && seat.status === 'AVAILABLE'))
     : selectedIds;
   const [error, setError] = useState('');
+  const [pickupId, setPickupId] = useState('');
+  const [dropId, setDropId] = useState('');
+  const fareQuote = useQuery({
+    queryKey: ['trip-fare', id, pickupId, dropId, selected.length],
+    queryFn: () => api<{ distanceKm: number; farePerSeat: number; feeAmount: number; totalAmount: number }>(`/api/trips/${encodeURIComponent(id)}/fare?pickupId=${encodeURIComponent(pickupId)}&dropId=${encodeURIComponent(dropId)}&seatCount=${selected.length}`),
+    enabled: Boolean(pickupId && dropId && selected.length), retry: false,
+  });
   const idempotencyKey = useRef<string | null>(null);
   const getIdempotencyKey = () => {
     if (!idempotencyKey.current) idempotencyKey.current = `booking-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -122,10 +168,10 @@ export default function TripScreen() {
 
   const book = useMutation({
     mutationFn: async () => {
-      await seatLock.lockSeats(selected);
+      await seatLock.lockSeats(selected, pickupId, dropId);
       return api('/api/bookings', {
       method: 'POST',
-      body: CreateBookingSchema.parse({ tripId: id, seatTemplateIds: selected }),
+      body: CreateBookingSchema.parse({ tripId: id, seatTemplateIds: selected, pickupId, dropId }),
       schema: CreateBookingResponseSchema,
       headers: { 'Idempotency-Key': getIdempotencyKey() },
       });
@@ -187,12 +233,12 @@ export default function TripScreen() {
     return seat ? [{
       seatNumber: seat.seatNumber,
       seatType: seat.type === 'SLEEPER' ? 'Sleeper' : 'Seater',
-      baseFare: seat.baseFare ?? fare,
-      addOn: seat.addOn ?? 0,
-      total: seat.amount ?? fare + (seat.addOn ?? 0),
+      baseFare: 0,
+      addOn: 0,
+      total: 0,
     }] : [];
   });
-  const selectedTotal = selectedPricing.reduce((sum, item) => sum + item.total, 0);
+  const selectedTotal = fareQuote.data?.totalAmount ?? 0;
 
   const footer =
     selected.length > 0 && !result ? (
@@ -201,18 +247,12 @@ export default function TripScreen() {
           <View style={{ flex: 1 }}>
             <Text style={{ color: colors.gray500, fontSize: 13 }}>{names.join(', ')}</Text>
             {seatLock.secondsRemaining > 0 ? <Text style={{ color: colors.brand700, fontSize: 13 }}>Seat hold: {seatLock.formatCountdown}</Text> : null}
-            <Text style={{ color: colors.gray950, fontSize: 13 }}>{t('total')}</Text>
+            <Text style={{ color: colors.gray950, fontSize: 13 }}>{fareQuote.data ? `${activeFromCity} → ${activeToCity} · ${formatINR(fareQuote.data.farePerSeat)} per seat` : 'Choose pickup and drop'}</Text>
           </View>
           <Text style={{ fontSize: 26, fontWeight: '800', color: colors.brand700 }}>{formatINR(selectedTotal)}</Text>
         </View>
-        <View style={{ gap: 4 }}>
-          {selectedPricing.map((line) => (
-            <Text key={line.seatNumber} style={{ color: colors.gray600, fontSize: 12 }}>
-              {line.seatNumber} · {line.seatType}: {formatINR(line.baseFare)} base + {formatINR(line.addOn)} extra = {formatINR(line.total)}
-            </Text>
-          ))}
-        </View>
-        <Button title={book.isPending ? t('booking') : t('bookTicket')} loading={book.isPending} onPress={() => { setError(''); book.mutate(); }} />
+        {fareQuote.data ? <Text style={{ color: colors.gray600, fontSize: 12 }}>Fees: {formatINR(fareQuote.data.feeAmount)}</Text> : null}
+        <Button title={book.isPending ? t('booking') : t('bookTicket')} loading={book.isPending} disabled={!fareQuote.data || fareQuote.isFetching} onPress={() => { setError(''); book.mutate(); }} />
       </View>
     ) : null;
 
@@ -258,7 +298,6 @@ export default function TripScreen() {
             {isConfirmed && bookingStatus.data?.bookingCode ? <Row label={t('bookingId')} value={bookingStatus.data.bookingCode} /> : null}
             <Row label={t('seatsLabel')} value={heldPricing.map((seat) => seat.seatNumber).join(', ') || '-'} />
             <Row label={t('totalFare')} value={formatINR(result.total)} />
-            {heldPricing.map((seat) => <Row key={seat.seatNumber} label={`${seat.seatNumber} · ${seat.seatType}`} value={`${formatINR(seat.baseFare)} + ${formatINR(seat.addOn)} = ${formatINR(seat.total)}`} />)}
           </Card>
           {paymentComplete && !isConfirmed ? <Notice tone="info">Payment received. Waiting for server confirmation…</Notice> : null}
           {bookingStatus.isError ? <Notice tone="warn">Payment verification is still processing. We are checking the booking status.</Notice> : null}
@@ -272,6 +311,18 @@ export default function TripScreen() {
         </Card>
       ) : (
         <Card style={{ gap: 12 }}>
+          <Heading style={{ fontSize: 18 }}>Pickup and drop points</Heading>
+          <Text style={{ color: colors.gray700, fontWeight: '700' }}>Seats free between stops</Text>
+          <View style={{ gap: 8 }}>
+            {availability.data?.stretches.map((stretch) => (
+              <Pressable key={`${stretch.fromKm}-${stretch.toKm}`} onPress={() => chooseStretch(stretch)} accessibilityRole="button" style={{ padding: 14, borderRadius: 10, borderWidth: 1, borderColor: activeFromKm === stretch.fromKm && activeToKm === stretch.toKm ? colors.brand400 : colors.gray200, backgroundColor: activeFromKm === stretch.fromKm && activeToKm === stretch.toKm ? colors.brand50 : colors.white }}>
+                <Text style={{ color: colors.gray950, fontWeight: '700' }}>{stretch.from.city} → {stretch.to.city}</Text>
+                <Text style={{ color: colors.gray600 }}>{stretch.freeSeatNumbers.length} free</Text>
+              </Pressable>
+            ))}
+          </View>
+          {(data.bus.routePoints ?? []).filter(point => point.type === 'PICKUP').map(point => <Text key={point.id} onPress={() => { setPickupId(point.id); setDropId(''); }} style={{ padding: 10, borderRadius: 8, backgroundColor: pickupId === point.id ? colors.brand100 : colors.gray100, color: colors.gray950 }}>{point.name} · {point.city}{point.time ? ` · ${point.time}` : ''}</Text>)}
+          {(data.bus.routePoints ?? []).filter(point => point.type === 'DROP').map(point => <Text key={point.id} onPress={() => { const pickup = data.bus.routePoints?.find(item => item.id === pickupId); if (!pickup || point.distanceFromStartKm <= pickup.distanceFromStartKm) return; setDropId(point.id); }} style={{ padding: 10, borderRadius: 8, backgroundColor: dropId === point.id ? colors.brand100 : colors.gray100, opacity: pickupId && point.distanceFromStartKm <= (data.bus.routePoints?.find(item => item.id === pickupId)?.distanceFromStartKm ?? -1) ? 0.4 : 1, color: colors.gray950 }}>{point.name} · {point.city}{point.time ? ` · ${point.time}` : ''}</Text>)}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <Heading style={{ fontSize: 20 }}>{t('selectYourSeats')}</Heading>
             <Text style={{ color: colors.gray500, fontSize: 13 }}>{selected.length ? `${selected.length} ${t('selectedCount')}` : t('tapSeat')}</Text>
@@ -281,8 +332,31 @@ export default function TripScreen() {
           ) : seats.length === 0 ? (
             <Notice tone="info">{t('layoutUnavailable')}</Notice>
           ) : (
-            <SeatMap seats={seats} selected={selected} onToggle={toggle} />
+            <SeatMap seats={seats} selected={selected} onToggle={toggle} onInspect={setInspectedSeat} />
           )}
+          {inspectedSeat ? (
+            <Card style={{ gap: 10 }}>
+              <Text style={{ color: colors.gray950, fontWeight: '700' }}>Seat {inspectedSeat.seatNumber} route timeline</Text>
+              {(inspectedSeat.blockedSegments ?? []).map((segment, index) => (
+                <Text key={`${segment.fromKm}-${segment.toKm}-${index}`} style={{ color: colors.gray700 }}>
+                  {segment.kind === 'HELD' ? `Temporarily held ${segment.fromName} → ${segment.toName}.` : `Booked ${segment.fromName} → ${segment.toName}.${segment.toKm < activeToKm ? ` Free after ${segment.toName}.` : ''}`}
+                </Text>
+              ))}
+              {(inspectedSeat.blockedSegments ?? []).flatMap((segment, index) => {
+                if (segment.kind !== 'BOOKED') return [];
+                const options: { label: string; from: { city: string }; to: { city: string }; fromKm: number; toKm: number }[] = [];
+                if (segment.fromKm <= activeFromKm && segment.toKm > activeFromKm && segment.toKm < activeToKm) {
+                  const stop = routePoints.find((point) => point.distanceFromStartKm === segment.toKm);
+                  if (stop) options.push({ label: `Choose ${stop.city} as your pickup`, from: { city: stop.city }, to: { city: activeToCity }, fromKm: segment.toKm, toKm: activeToKm });
+                }
+                if (segment.fromKm > activeFromKm && segment.fromKm < activeToKm) {
+                  const stop = routePoints.find((point) => point.distanceFromStartKm === segment.fromKm);
+                  if (stop) options.push({ label: `Choose ${stop.city} as your drop`, from: { city: activeFromCity }, to: { city: stop.city }, fromKm: activeFromKm, toKm: segment.fromKm });
+                }
+                return options.map((option, optionIndex) => <Button key={`${index}-${optionIndex}`} title={option.label} onPress={() => chooseStretch(option)} />);
+              })}
+            </Card>
+          ) : null}
           {error ? <Notice tone="error">{error}</Notice> : null}
         </Card>
       )}

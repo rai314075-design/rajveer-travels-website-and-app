@@ -212,6 +212,12 @@ model Bus {
   owner               User                 @relation("BusOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   conductors          BusConductor[]
   operatorInformation OperatorInformation?
+  routePoints         RoutePoint[]
+  specialFares        SpecialFare[]
+  pricePerKm          Decimal?             @db.Decimal(10, 2)
+  minimumFare         Decimal?             @db.Decimal(10, 2)
+  roundingRule        String               @default("1")
+  feeConfig           Json?
 
   @@index([routeId])
   @@index([ownerId])
@@ -265,10 +271,16 @@ model Trip {
   createdAt     DateTime            @default(now())
   seats         Seat[]
   bookings      Booking[]
+  bookingSeats  BookingSeat[]
   vehicleId     String?
   vehicle       Vehicle?            @relation(fields: [vehicleId], references: [id])
   journeyState  TripJourneyState?
   journeyEvents TripStatusHistory[]
+  minPrice      Decimal?            @db.Decimal(10, 2)
+  pricePerKm    Decimal?            @db.Decimal(10, 2)
+  minimumFare   Decimal?            @db.Decimal(10, 2)
+  roundingRule  String?
+  feeConfig     Json?
 
   @@index([travelDate])
   @@index([routeId, travelDate])
@@ -288,52 +300,60 @@ model Seat {
 }
 
 model Booking {
-  id               String               @id @default(cuid())
-  userId           String
-  user             User                 @relation(fields: [userId], references: [id])
-  tripId           String
-  trip             Trip                 @relation(fields: [tripId], references: [id])
-  seats            Seat[]
-  seatReservations SeatReservation[]
-  passengerInfo    Json
-  totalAmount      Decimal              @db.Decimal(10, 2)
-  baseFare         Decimal              @default(0) @db.Decimal(10, 2)
-  addOn            Decimal              @default(0) @db.Decimal(10, 2)
-  paymentStatus    BookingPaymentStatus @default(UNPAID)
-  holdExpiresAt    DateTime?
-  bookingCode      String?              @unique
-  paymentId        String?              @unique
-  gatewayOrderId   String?              @unique
-  status           BookingStatus        @default(PENDING)
-  idempotencyKey   String?              @unique
-  cancelledAt      DateTime?
-  cancelledByAdmin Boolean              @default(false)
-  cancellationReason String?
-  cancellationNote String?
+  id                      String               @id @default(cuid())
+  userId                  String
+  user                    User                 @relation(fields: [userId], references: [id])
+  tripId                  String
+  trip                    Trip                 @relation(fields: [tripId], references: [id])
+  seats                   Seat[]
+  seatReservations        SeatReservation[]
+  passengerInfo           Json
+  totalAmount             Decimal              @db.Decimal(10, 2)
+  baseFare                Decimal              @default(0) @db.Decimal(10, 2)
+  addOn                   Decimal              @default(0) @db.Decimal(10, 2)
+  paymentStatus           BookingPaymentStatus @default(UNPAID)
+  holdExpiresAt           DateTime?
+  bookingCode             String?              @unique
+  paymentId               String?              @unique
+  gatewayOrderId          String?              @unique
+  status                  BookingStatus        @default(PENDING)
+  idempotencyKey          String?              @unique
+  cancelledAt             DateTime?
+  cancelledByAdmin        Boolean              @default(false)
+  cancellationReason      String?
+  cancellationNote        String?
   cancellationRequestedAt DateTime?
-  refundAmount     Decimal?             @db.Decimal(10, 2)
-  refundedAmount   Decimal?             @db.Decimal(10, 2)
-  refundStatus     String                @default("NONE")
-  razorpayRefundId String?              @unique
-  refundError      String?
-  verifiedByAdminId String?
-  verifiedAt       DateTime?
-  verificationNote String?
-  callAttempts     Int                   @default(0)
-  ticketCode       String?              @unique
-  boardedAt        DateTime?
-  boardedBy        String?
-  scannedById      String?
-  scannedBy        User?                @relation("BookingScannedBy", fields: [scannedById], references: [id], onDelete: SetNull)
-  completedAt      DateTime?
-  createdAt        DateTime             @default(now())
-  payment          Payment?
-  ticket           Ticket?
-  complaints       Complaint[]
-  refundRequest    RefundRequest?
-  boardingRecords  BoardingRecord[]
-  scanLogs         ScanLog[]
-  priceBreakdown   BookingSeat[]
+  refundAmount            Decimal?             @db.Decimal(10, 2)
+  refundedAmount          Decimal?             @db.Decimal(10, 2)
+  refundStatus            String               @default("NONE")
+  razorpayRefundId        String?              @unique
+  refundError             String?
+  verifiedByAdminId       String?
+  verifiedAt              DateTime?
+  verificationNote        String?
+  callAttempts            Int                  @default(0)
+  ticketCode              String?              @unique
+  boardedAt               DateTime?
+  boardedBy               String?
+  scannedById             String?
+  scannedBy               User?                @relation("BookingScannedBy", fields: [scannedById], references: [id], onDelete: SetNull)
+  completedAt             DateTime?
+  createdAt               DateTime             @default(now())
+  payment                 Payment?
+  ticket                  Ticket?
+  complaints              Complaint[]
+  refundRequest           RefundRequest?
+  boardingRecords         BoardingRecord[]
+  scanLogs                ScanLog[]
+  priceBreakdown          BookingSeat[]
+  pickupSnapshot          Json?
+  dropSnapshot            Json?
+  distanceKm              Decimal?             @db.Decimal(10, 2)
+  farePerSeat             Decimal?             @db.Decimal(10, 2)
+  feeAmount               Decimal              @default(0) @db.Decimal(10, 2)
+  contactPhone            String?
+  contactEmail            String?
+  ticketToken             String?              @unique
 
   @@index([status, cancelledAt])
   @@index([status, createdAt])
@@ -348,6 +368,10 @@ model BookingSeat {
   seatTemplateId String?
   seatTemplate   SeatTemplate? @relation(fields: [seatTemplateId], references: [id], onDelete: SetNull)
   seatNumber     String
+  tripId         String
+  trip           Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  fromKm         Decimal?      @db.Decimal(10, 2)
+  toKm           Decimal?      @db.Decimal(10, 2)
   seatType       SeatType
   baseFare       Decimal       @db.Decimal(10, 2)
   addOn          Decimal       @default(0) @db.Decimal(10, 2)
@@ -492,29 +516,29 @@ model Complaint {
 }
 
 model RefundRequest {
-  id              String       @id @default(cuid())
-  userId          String
-  user            User         @relation(fields: [userId], references: [id])
-  bookingId       String       @unique
-  booking         Booking      @relation(fields: [bookingId], references: [id])
-  upiId           String
-  amount          Decimal      @db.Decimal(10, 2)
-  cancellationOtp String?
-  seatNumbers     Json?
-  status          RefundStatus @default(REQUESTED)
-  adminMessage    String?
-  reason          String?
-  note            String?
-  acceptedTermsAt DateTime?
-  verificationNote String?
-  verifiedByAdminId String?
-  verifiedAt      DateTime?
-  callAttempts    Int          @default(0)
-  refundError     String?
-  refundedAmount  Decimal?     @db.Decimal(10, 2)
+  id                 String       @id @default(cuid())
+  userId             String
+  user               User         @relation(fields: [userId], references: [id])
+  bookingId          String       @unique
+  booking            Booking      @relation(fields: [bookingId], references: [id])
+  upiId              String
+  amount             Decimal      @db.Decimal(10, 2)
+  cancellationOtp    String?
+  seatNumbers        Json?
+  status             RefundStatus @default(REQUESTED)
+  adminMessage       String?
+  reason             String?
+  note               String?
+  acceptedTermsAt    DateTime?
+  verificationNote   String?
+  verifiedByAdminId  String?
+  verifiedAt         DateTime?
+  callAttempts       Int          @default(0)
+  refundError        String?
+  refundedAmount     Decimal?     @db.Decimal(10, 2)
   reminderNotifiedAt DateTime?
-  createdAt       DateTime     @default(now())
-  processedAt     DateTime?
+  createdAt          DateTime     @default(now())
+  processedAt        DateTime?
 }
 
 model Vehicle {
@@ -537,13 +561,47 @@ model SeatTemplate {
   seatNumber    String
   deck          Deck
   type          SeatType
-  addOn         Decimal           @default(0) @db.Decimal(10, 2)
   rowSpan       Int               @default(1)
   colSpan       Int               @default(1)
   xPosition     Int
   yPosition     Int
   reservations  SeatReservation[]
   bookingPrices BookingSeat[]
+}
+
+model RoutePoint {
+  id                  String        @id @default(cuid())
+  busId               String
+  bus                 Bus           @relation(fields: [busId], references: [id], onDelete: Cascade)
+  type                String
+  name                String
+  city                String
+  address             String?
+  distanceFromStartKm Decimal       @db.Decimal(10, 2)
+  time                String?
+  phone               String?
+  order               Int           @default(0)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+  pickupFares         SpecialFare[] @relation("SpecialFarePickup")
+  dropFares           SpecialFare[] @relation("SpecialFareDrop")
+
+  @@index([busId, type, order])
+  @@index([city])
+}
+
+model SpecialFare {
+  id            String     @id @default(cuid())
+  busId         String
+  bus           Bus        @relation(fields: [busId], references: [id], onDelete: Cascade)
+  pickupPointId String
+  pickupPoint   RoutePoint @relation("SpecialFarePickup", fields: [pickupPointId], references: [id], onDelete: Cascade)
+  dropPointId   String
+  dropPoint     RoutePoint @relation("SpecialFareDrop", fields: [dropPointId], references: [id], onDelete: Cascade)
+  price         Decimal    @db.Decimal(10, 2)
+
+  @@unique([busId, pickupPointId, dropPointId])
+  @@index([busId])
 }
 
 model SeatReservation {
@@ -557,8 +615,10 @@ model SeatReservation {
   lockedAt       DateTime?
   lockedUntil    DateTime?
   lockedByUserId String?
+  fromKm         Decimal?          @db.Decimal(10, 2)
+  toKm           Decimal?          @db.Decimal(10, 2)
 
-  @@unique([scheduleId, seatTemplateId])
+  @@index([scheduleId, seatTemplateId, fromKm, toKm])
   @@index([scheduleId, status])
   @@index([lockedUntil])
 }

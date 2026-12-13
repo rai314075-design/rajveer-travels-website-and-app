@@ -34,7 +34,7 @@ export function BusListings() {
   const onPressTrip = (trip: TripSummary) => {
     if (trip.soldOut) return; // hide the press affordance entirely when fully sold out
     void queryClient.invalidateQueries({ queryKey: ['seatStatus', trip.id] });
-    if (canBook) router.push(`/trip/${trip.id}`);
+    if (canBook) router.push(`/trip/${trip.id}?source=${encodeURIComponent(source)}&destination=${encodeURIComponent(destination)}`);
     else if (user) router.push('/settings/profile');
     else router.push('/login');
   };
@@ -77,7 +77,7 @@ export function BusListings() {
               ) : (
                 <>
                   <Badge label={t('available')} />
-                  <Text style={{ fontSize: 11, color: colors.gray400 }}>{trip.totalSeats - trip.takenSeats}/{trip.totalSeats}</Text>
+                  <Text style={{ fontSize: 11, color: colors.gray400 }}>{trip.availableSeats ?? trip.totalSeats - trip.takenSeats}/{trip.totalSeats} seats for this stretch</Text>
                 </>
               )}
             </View>
@@ -95,6 +95,7 @@ export function BusListings() {
           </Text>
           {trip.bus.upiId ? <Text style={{ color: colors.gray700, fontSize: 12 }}>{t('upi')}: {trip.bus.upiId}</Text> : null}
           {trip.bus.paymentQrUrl ? <Image source={{ uri: trip.bus.paymentQrUrl }} style={{ width: 64, height: 64, borderRadius: 6 }} /> : null}
+          {trip.soldOut && trip.availableFromSuggestion ? <Text onPress={() => router.push(`/search?source=${encodeURIComponent(trip.availableFromSuggestion!)}&destination=${encodeURIComponent(destination)}${date ? `&date=${encodeURIComponent(date)}` : ''}`)} accessibilityRole="link" style={{ color: colors.brand700, fontWeight: '600', paddingVertical: 10 }}>Sold out for {source} → {destination}. Seats free from {trip.availableFromSuggestion}. Tap to search from {trip.availableFromSuggestion}.</Text> : null}
           <Button
             title={trip.soldOut ? t('soldOut') : actionLabel}
             disabled={trip.soldOut}

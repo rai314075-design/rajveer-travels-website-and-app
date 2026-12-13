@@ -2,18 +2,21 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { getCustomSession } from "@/lib/session";
-import { acquireSeatLocks, invalidateSeatCache, releaseSeatLocks } from "@/lib/redis";
+import { invalidateSeatCache } from "@/lib/redis";
 import { seatHoldIpLimiter, seatHoldUserLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { publishBookingEvent } from "@/lib/bookingEvents";
+import { isSeatAvailable } from "@/lib/isSeatAvailable";
 
 export const dynamic = "force-dynamic";
 
-const LOCK_DURATION_MINUTES = 5;
+const LOCK_DURATION_MINUTES = 10;
 
 const lockSchema = z.object({
   tripId: z.string(),
   seatTemplateIds: z.array(z.string()).min(1).max(6).optional(),
   seatNo: z.string().min(1).optional(),
+  pickupId: z.string().optional(),
+  dropId: z.string().optional(),
 }).refine((value) => value.seatTemplateIds?.length || value.seatNo, {
   message: "seatTemplateIds or seatNo is required",
 });
@@ -21,7 +24,7 @@ const lockSchema = z.object({
 /**
  * POST /api/seats/lock
  *
- * Locks the requested seats for 5 minutes so the user can proceed to
+ * Locks the requested seats for 10 minutes so the user can proceed to
  * payment without someone else grabbing them.
  *
  * Concurrency safety:
@@ -66,82 +69,55 @@ export async function POST(req: NextRequest) {
     where: { id: tripId },
     select: {
       id: true,
+      departureTime: true,
+      journeyState: { select: { status: true } },
+      bus: { include: { routePoints: true } },
       vehicle: { select: { seatTemplates: { select: { id: true, seatNumber: true } } } },
     },
   });
   if (!trip) {
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   }
+  if (trip.departureTime <= new Date() || trip.journeyState?.status === "COMPLETED") return NextResponse.json({ error: "This trip has ended and is read-only" }, { status: 409 });
   const seatTemplateIds = parsed.data.seatTemplateIds ?? trip.vehicle?.seatTemplates
     .filter((template) => template.seatNumber === parsed.data.seatNo)
     .map((template) => template.id) ?? [];
   if (!seatTemplateIds.length) {
     return NextResponse.json({ error: "Seat not found on this trip" }, { status: 404 });
   }
+  if (new Set(seatTemplateIds).size !== seatTemplateIds.length) return NextResponse.json({ error: "Seat selections must be unique" }, { status: 400 });
 
   // Use a Prisma transaction to atomically check + lock the seats.
   // This prevents race conditions when multiple users target the same seats.
   const now = new Date();
   const lockedUntil = new Date(now.getTime() + LOCK_DURATION_MINUTES * 60 * 1000);
   const lockOwner = sessionUser.id;
-  const redisLocks = await acquireSeatLocks(tripId, seatTemplateIds, lockOwner, LOCK_DURATION_MINUTES * 60 * 1000);
-  if (!redisLocks.acquired) {
-    return NextResponse.json({ error: "One or more seats are currently being selected by another user" }, { status: 409 });
-  }
-
   let result: { lockedUntil: string };
   try {
     result = await prisma.$transaction(async (tx) => {
-    const templates = await tx.seatTemplate.findMany({
+    const templates = (await tx.seatTemplate.findMany({
       where: {
         id: { in: seatTemplateIds },
         vehicle: { trips: { some: { id: tripId } } },
       },
       select: { id: true, seatNumber: true },
-    });
+    })).sort((a, b) => a.seatNumber.localeCompare(b.seatNumber));
     if (templates.length !== new Set(seatTemplateIds).size) {
       throw new Error("One or more selected seats are invalid");
     }
-    const bookedSeats = await tx.seat.findMany({
-      where: {
-        tripId,
-        seatNumber: { in: templates.map((template) => template.seatNumber) },
-        OR: [
-          { status: "BOOKED" },
-          { status: "LOCKED", lockedUntil: { gt: now } },
-        ],
-      },
-      select: { seatNumber: true },
-    });
-    if (bookedSeats.length > 0) {
-      throw new Error("One or more seats are no longer available");
-    }
-
-    await tx.seatReservation.createMany({
-      data: seatTemplateIds.map((seatTemplateId) => ({
-        seatTemplateId,
-        scheduleId: tripId,
-        status: "AVAILABLE" as const,
-      })),
-      skipDuplicates: true,
-    });
-
-    // The conditional update is the concurrency guard: only one transaction
-    // can change an AVAILABLE (or expired LOCKED) row to LOCKED.
-    const locked = await tx.seatReservation.updateMany({
-      where: {
-        scheduleId: tripId,
-        seatTemplateId: { in: seatTemplateIds },
-        OR: [
-          { status: "AVAILABLE" },
-          { status: "LOCKED", lockedUntil: { lt: now } },
-          { status: "PAYMENT_PENDING", lockedUntil: { lt: now } },
-        ],
-      },
-      data: { status: "LOCKED", lockedAt: now, lockedUntil, lockedByUserId: sessionUser.id },
-    });
-    if (locked.count !== new Set(seatTemplateIds).size) {
-      throw new Error("One or more seats are no longer available");
+    const points = trip.bus.routePoints;
+    if (points.length && (!parsed.data.pickupId || !parsed.data.dropId)) throw new Error("Choose a pickup and drop point first");
+    const pickup = points.find((point) => point.id === parsed.data.pickupId && point.type === "PICKUP");
+    const drop = points.find((point) => point.id === parsed.data.dropId && point.type === "DROP");
+    if (points.length && (!pickup || !drop)) throw new Error("Invalid pickup or drop point");
+    const fromKm = pickup ? Number(pickup.distanceFromStartKm) : 0;
+    const toKm = drop ? Number(drop.distanceFromStartKm) : 1_000_000_000;
+    if (toKm <= fromKm) throw new Error("Drop point must be after pickup point");
+    for (const template of templates) {
+      // Serialize all competing interval writes for this trip and seat; the interval query below then decides conflicts.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${tripId}), hashtext(${template.seatNumber}))`;
+      if (!(await isSeatAvailable(tripId, template.seatNumber, fromKm, toKm, { db: tx, now }))) throw new Error("This seat is not available for this stretch, please choose another seat");
+      await tx.seatReservation.create({ data: { scheduleId: tripId, seatTemplateId: template.id, status: "LOCKED", lockedAt: now, lockedUntil, lockedByUserId: sessionUser.id, fromKm, toKm } });
     }
 
       return { lockedUntil: lockedUntil.toISOString() };
@@ -149,8 +125,7 @@ export async function POST(req: NextRequest) {
     await invalidateSeatCache(tripId);
     await publishBookingEvent(tripId, "seat_held", { tripId, seatTemplateIds, holdExpiresAt: result.lockedUntil });
   } catch (error) {
-    await releaseSeatLocks(redisLocks.keys, lockOwner);
-    if (error instanceof Error && (error.message.includes("no longer available") || error.message.includes("invalid"))) {
+    if (error instanceof Error && (error.message.includes("not available") || error.message.includes("invalid") || error.message.includes("Choose a") || error.message.includes("Drop point"))) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
     console.error("Unable to lock seats", error);

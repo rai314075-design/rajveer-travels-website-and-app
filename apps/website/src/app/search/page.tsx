@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
+import { isSeatAvailable } from "@/lib/isSeatAvailable";
 
 export default async function SearchPage({
   searchParams,
@@ -14,7 +15,7 @@ export default async function SearchPage({
 
   const now = new Date();
 
-  const trips = await prisma.trip.findMany({
+  const candidateTrips = await prisma.trip.findMany({
     where: {
       ...(date && {
         travelDate: {
@@ -24,9 +25,9 @@ export default async function SearchPage({
       }),
       route: {
         isActive: true,
-        ...(source && { source: { equals: source, mode: "insensitive" } }),
-        ...(destination && { destination: { equals: destination, mode: "insensitive" } }),
       },
+      ...(source ? { OR: [{ route: { source: { equals: source, mode: "insensitive" } } }, { bus: { routePoints: { some: { type: "PICKUP", city: { equals: source, mode: "insensitive" } } } } }] } : {}),
+      ...(destination ? { AND: [{ OR: [{ route: { destination: { equals: destination, mode: "insensitive" } } }, { bus: { routePoints: { some: { type: "DROP", city: { equals: destination, mode: "insensitive" } } } } }] }] } : {}),
       bus: { isActive: true },
       isActive: true,
       departureTime: {
@@ -38,15 +39,19 @@ export default async function SearchPage({
       departureTime: true,
       arrivalTime: true,
       fare: true,
+      minPrice: true,
+      seats: { select: { seatNumber: true } },
       bus: {
         select: {
           operator: true,
           busNumber: true,
           type: true,
+          minimumFare: true,
           isSoldOut: true,
           description: true,
           upiId: true,
           paymentQrUrl: true,
+          routePoints: { select: { city: true, distanceFromStartKm: true, order: true, type: true } },
         },
       },
       route: {
@@ -60,6 +65,21 @@ export default async function SearchPage({
     },
     orderBy: { departureTime: "asc" },
   });
+  const trips = await Promise.all(candidateTrips.map(async (trip) => {
+    const from = source ? trip.bus.routePoints.find((point) => point.city.toLowerCase() === source.toLowerCase()) : null;
+    const to = destination ? trip.bus.routePoints.find((point) => point.city.toLowerCase() === destination.toLowerCase()) : null;
+    const fromKm = from ? Number(from.distanceFromStartKm) : 0;
+    const toKm = to ? Number(to.distanceFromStartKm) : Math.max(1, ...trip.bus.routePoints.map((point) => Number(point.distanceFromStartKm)));
+    const availableSeats = toKm > fromKm ? (await Promise.all([...new Set(trip.seats.map((seat) => seat.seatNumber))].map((seat) => isSeatAvailable(trip.id, seat, fromKm, toKm)))).filter(Boolean).length : 0;
+    let availableFromSuggestion: string | null = null;
+    if (availableSeats === 0 && destination) {
+      for (const point of trip.bus.routePoints.filter((point) => point.type === "PICKUP" && Number(point.distanceFromStartKm) > fromKm && Number(point.distanceFromStartKm) < toKm).sort((a, b) => Number(a.distanceFromStartKm) - Number(b.distanceFromStartKm))) {
+        const count = (await Promise.all([...new Set(trip.seats.map((seat) => seat.seatNumber))].map((seat) => isSeatAvailable(trip.id, seat, Number(point.distanceFromStartKm), toKm)))).filter(Boolean).length;
+        if (count > 0) { availableFromSuggestion = point.city; break; }
+      }
+    }
+    return { ...trip, bus: { ...trip.bus, isSoldOut: availableSeats === 0 }, fare: trip.minPrice ?? trip.bus.minimumFare ?? trip.fare, availableSeats, availableFromSuggestion };
+  }));
 
   return (
     <section className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
@@ -105,8 +125,10 @@ export default async function SearchPage({
             <p className="mt-1 text-xs text-gray-500">
               {trip.route.pickupPoint || trip.route.source} → {trip.route.dropPoint || trip.route.destination}
             </p>
+            <p className="mt-1 text-xs text-gray-600">{trip.availableSeats} seats available for this stretch</p>
+            {trip.availableFromSuggestion && <a className="mt-2 inline-block text-sm font-semibold text-brand-700 underline" href={`/search?${new URLSearchParams({ ...(trip.availableFromSuggestion ? { source: trip.availableFromSuggestion } : {}), ...(destination ? { destination } : {}), ...(date ? { date } : {}) }).toString()}`}>Sold out for {source} → {destination}. Seats free from {trip.availableFromSuggestion}. Search from {trip.availableFromSuggestion}</a>}
             <div className="mt-4 flex flex-wrap items-center gap-3">
-              <a href={canBook ? `/trip/${trip.id}` : user ? "/profile" : "/login"} className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+      <a href={canBook ? `/trip/${trip.id}?${new URLSearchParams({ ...(source ? { source } : {}), ...(destination ? { destination } : {}) }).toString()}` : user ? "/profile" : "/login"} className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
                 {canBook
                   ? (hindi ? "सीट चुनें" : "Select seats")
                   : user

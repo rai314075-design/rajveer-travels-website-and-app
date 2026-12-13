@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { searchIpLimiter, searchLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { getCustomSession } from "@/lib/session";
+import { isSeatAvailable } from "@/lib/isSeatAvailable";
 
 // ISR Configuration - revalidate every 60 seconds for trip searches
 export const revalidate = 60;
@@ -41,35 +42,55 @@ export async function GET(req: NextRequest) {
         }),
         route: {
           isActive: true,
-          ...(source && { source: { equals: source, mode: "insensitive" } }),
-          ...(destination && { destination: { equals: destination, mode: "insensitive" } }),
         },
-        bus: { isActive: true, isSoldOut: false },
+        ...(source ? { OR: [
+          { route: { source: { equals: source, mode: "insensitive" } } },
+          { bus: { routePoints: { some: { type: "PICKUP", city: { equals: source, mode: "insensitive" } } } } },
+        ] } : {}),
+        ...(destination ? { AND: [{ OR: [
+          { route: { destination: { equals: destination, mode: "insensitive" } } },
+          { bus: { routePoints: { some: { type: "DROP", city: { equals: destination, mode: "insensitive" } } } } },
+        ] }] } : {}),
+        bus: { isActive: true },
         isActive: true,
         departureTime: { gt: new Date() },
-        seats: { some: { status: "AVAILABLE" } },
       },
       include: {
-        bus: true,
+        bus: { include: { routePoints: { orderBy: { order: "asc" } } } },
         route: true,
         vehicle: { include: { seatTemplates: true } },
-        seats: { select: { status: true } },
+        seats: { select: { status: true, seatNumber: true } },
       },
       orderBy: { departureTime: "asc" },
     });
 
-    const response = NextResponse.json({
-      trips: trips.map((trip) => ({
+    const result = await Promise.all(trips.map(async (trip) => {
+      const fromPoint = source ? trip.bus.routePoints.find((p) => p.city.toLocaleLowerCase() === source.toLocaleLowerCase()) : null;
+      const toPoint = destination ? trip.bus.routePoints.find((p) => p.city.toLocaleLowerCase() === destination.toLocaleLowerCase()) : null;
+      const fromKm = fromPoint ? Number(fromPoint.distanceFromStartKm) : 0;
+      const toKm = toPoint ? Number(toPoint.distanceFromStartKm) : Math.max(1, ...trip.bus.routePoints.map((point) => Number(point.distanceFromStartKm)));
+      const seatNumbers = [...new Set(trip.seats.map((seat) => seat.seatNumber))];
+      const availableSeats = toKm > fromKm ? (await Promise.all(seatNumbers.map((seatNumber) => isSeatAvailable(trip.id, seatNumber, fromKm, toKm)))).filter(Boolean).length : 0;
+      let availableFromSuggestion: string | null = null;
+      if (availableSeats === 0 && destination) {
+        for (const point of trip.bus.routePoints.filter((item) => item.type === 'PICKUP' && Number(item.distanceFromStartKm) > fromKm && Number(item.distanceFromStartKm) < toKm)) {
+          const count = (await Promise.all(seatNumbers.map((seatNumber) => isSeatAvailable(trip.id, seatNumber, Number(point.distanceFromStartKm), toKm)))).filter(Boolean).length;
+          if (count > 0) { availableFromSuggestion = point.city; break; }
+        }
+      }
+      return {
         id: trip.id,
         departureTime: trip.departureTime,
         arrivalTime: trip.arrivalTime,
         travelDate: trip.travelDate,
         fare: Number(trip.fare),
-        baseFare: Number(trip.fare),
+        baseFare: Number(trip.minPrice ?? trip.bus.minimumFare ?? trip.fare),
+        minPrice: Number(trip.minPrice ?? trip.bus.minimumFare ?? trip.fare),
         totalSeats: trip.seats.length,
-        availableSeats: trip.seats.filter((seat) => seat.status === "AVAILABLE").length,
-        remainingSeats: trip.seats.filter((seat) => seat.status === "AVAILABLE").length,
-        soldOut: Boolean(trip.bus.isSoldOut) || !trip.seats.some((seat) => seat.status === "AVAILABLE"),
+        availableSeats,
+        remainingSeats: availableSeats,
+        soldOut: availableSeats === 0,
+        availableFromSuggestion,
         bus: {
           operator: trip.bus.operator,
           busNumber: trip.bus.busNumber,
@@ -84,10 +105,11 @@ export async function GET(req: NextRequest) {
           pickupPoint: trip.route.pickupPoint,
           dropPoint: trip.route.dropPoint,
         },
-      })),
-    }, {
+      };
+    }));
+    const response = NextResponse.json({ trips: result }, {
       headers: {
-        'Cache-Control': 'public, max-age=60, stale-while-revalidate=120',
+        'Cache-Control': 'no-store',
         'X-Cache-Tag': 'trip-search'
       }
     });

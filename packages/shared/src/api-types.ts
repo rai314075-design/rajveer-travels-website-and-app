@@ -119,9 +119,6 @@ export const SeatInfoSchema = z.object({
   status: z.enum(["AVAILABLE", "LOCKED", "PAYMENT_PENDING", "BOOKED"]),
   deck: z.enum(["LOWER", "UPPER"]).optional(),
   type: z.enum(["SEAT", "SLEEPER"]).optional(),
-  baseFare: z.number().nonnegative().optional(),
-  addOn: z.number().nonnegative().optional(),
-  amount: z.number().nonnegative().optional(),
   rowSpan: z.number().int().positive().optional(),
   colSpan: z.number().int().positive().optional(),
   xPosition: z.number().int().optional(),
@@ -161,6 +158,8 @@ export type BookingPassengerInfo = z.infer<typeof BookingPassengerInfoSchema>;
 export const CreateBookingRequestSchema = z.object({
   tripId: z.string().min(1),
   seatTemplateIds: z.array(z.string().min(1)).min(1).max(6),
+  pickupId: z.string().min(1).optional(),
+  dropId: z.string().min(1).optional(),
 });
 
 export type CreateBookingRequest = z.infer<typeof CreateBookingRequestSchema>;
