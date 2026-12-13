@@ -146,20 +146,38 @@ export const BookingPassengerInfoSchema = z.object({
   passengerDetails: z.array(
     z.object({
       name: z.string(),
+      phone: z.string().optional(),
       age: z.number().int().positive().optional(),
       gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
       seatNumber: z.string(),
+      hasDisability: z.boolean().optional(),
+      disabilityType: z.enum(["MOBILITY", "VISUAL", "HEARING", "OTHER"]).optional(),
+      disabilityNotes: z.string().optional(),
     })
   ).optional(),
 });
 
 export type BookingPassengerInfo = z.infer<typeof BookingPassengerInfoSchema>;
 
+export const BookingPassengerSchema = z.object({
+  seatNumber: z.string().min(1).max(20),
+  name: z.string().trim().min(2).max(120),
+  phone: z.string().regex(/^\d{10}$/, "Enter a valid 10-digit phone number"),
+  gender: z.enum(["MALE", "FEMALE", "OTHER"]),
+  hasDisability: z.boolean().default(false),
+  disabilityType: z.enum(["MOBILITY", "VISUAL", "HEARING", "OTHER"]).optional(),
+  disabilityNotes: z.string().trim().max(500).optional(),
+}).refine((passenger) => passenger.hasDisability || (!passenger.disabilityType && !passenger.disabilityNotes), {
+  message: "Disability details require the disability checkbox.",
+});
+
 export const CreateBookingRequestSchema = z.object({
   tripId: z.string().min(1),
   seatTemplateIds: z.array(z.string().min(1)).min(1).max(6),
   pickupId: z.string().min(1).optional(),
   dropId: z.string().min(1).optional(),
+  passengers: z.array(BookingPassengerSchema).min(1).max(6).optional(),
+  contactEmail: z.string().trim().email().max(254).optional(),
 });
 
 export type CreateBookingRequest = z.infer<typeof CreateBookingRequestSchema>;

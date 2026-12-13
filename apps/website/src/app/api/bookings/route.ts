@@ -165,6 +165,12 @@ export async function POST(req: NextRequest) {
       const selectedSeats = parsed.data.seatTemplateIds.map((id) => selectedTemplates.get(id));
       const seatNumbers = selectedSeats.map((seat) => seat?.seatNumber).filter((seat): seat is string => Boolean(seat));
       if (seatNumbers.length !== parsed.data.seatTemplateIds.length) throw new BookingRequestError("One or more selected seats are invalid", 400);
+      if (parsed.data.passengers) {
+        const passengerSeats = parsed.data.passengers.map((passenger) => passenger.seatNumber).sort();
+        if (passengerSeats.length !== seatNumbers.length || passengerSeats.join("|") !== [...seatNumbers].sort().join("|")) {
+          throw new BookingRequestError("Provide one passenger for each selected seat.", 400);
+        }
+      }
 
       const points = trip.bus.routePoints;
       const pickup = points.find((point) => point.id === parsed.data.pickupId && point.type === "PICKUP");
@@ -209,7 +215,7 @@ export async function POST(req: NextRequest) {
       if (trip.bus.routePoints.length) {
         if (!parsed.data.pickupId || !parsed.data.dropId) throw new BookingRequestError("Choose a pickup and drop point before booking", 400);
         try {
-          fareSnapshot = calculateFare(trip, parsed.data.pickupId, parsed.data.dropId, selectedSeats.length);
+          fareSnapshot = calculateFare(trip, parsed.data.pickupId, parsed.data.dropId, selectedSeats.length, selectedSeats.map((seat) => seat?.type ?? "SEAT"));
           farePerSeat = fareSnapshot.farePerSeat;
           distanceKm = fareSnapshot.distanceKm;
           feeAmount = fareSnapshot.feeAmount;
@@ -218,19 +224,21 @@ export async function POST(req: NextRequest) {
         }
       }
       const baseFarePerSeat = new Prisma.Decimal(farePerSeat);
-      const priceLines = selectedSeats.map((seat) => {
+      const priceLines = selectedSeats.map((seat, index) => {
         if (!seat) throw new BookingRequestError("One or more selected seats are invalid", 400);
-        const addOn = new Prisma.Decimal(0);
+        const fareLine = fareSnapshot?.priceLines[index];
+        const addOn = new Prisma.Decimal(fareLine?.addOn ?? 0);
+        const seatBaseFare = new Prisma.Decimal(fareLine?.baseFare ?? farePerSeat);
         return {
           seatTemplateId: seat.id,
           seatNumber: seat.seatNumber,
           seatType: seat.type,
-          baseFare: baseFarePerSeat,
+          baseFare: seatBaseFare,
           addOn,
-          total: baseFarePerSeat.add(addOn),
+          total: seatBaseFare.add(addOn),
         };
       });
-      const totalBaseFare = baseFarePerSeat.mul(priceLines.length);
+      const totalBaseFare = priceLines.reduce((sum, line) => sum.add(line.baseFare), new Prisma.Decimal(0));
       const totalAddOn = priceLines.reduce((sum, line) => sum.add(line.addOn), new Prisma.Decimal(0));
       const totalAmount = fareSnapshot ? new Prisma.Decimal(fareSnapshot.totalAmount) : priceLines.reduce((sum, line) => sum.add(line.total), new Prisma.Decimal(0));
       const holdExpiresAt = new Date(now.getTime() + 10 * 60 * 1000);
@@ -249,7 +257,10 @@ export async function POST(req: NextRequest) {
               addOn: Number(line.addOn),
               total: Number(line.total),
             })),
+            ...(parsed.data.passengers ? { passengerDetails: parsed.data.passengers.map((passenger) => ({ ...passenger })) } : {}),
           },
+          passengers: (parsed.data.passengers ?? []) as unknown as Prisma.InputJsonValue,
+          contactEmail: parsed.data.contactEmail ?? null,
           baseFare: totalBaseFare,
           addOn: totalAddOn,
           totalAmount,

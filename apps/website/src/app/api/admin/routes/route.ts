@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
 import { ownedRouteWhere } from "@/lib/ownership";
 import { writeAuditLog } from "@/lib/auditLog";
+import { readRouteStops, RouteStopsSchema, syncRoutePointCompatibility, validateRouteStops } from "@/lib/routeStops";
 export const dynamic = "force-dynamic";
 
 
@@ -14,6 +15,7 @@ const routeSchema = z.object({
   dropPoint: z.string().trim().max(200).optional().or(z.literal("")),
   distanceKm: z.number().int().positive(),
   durationMins: z.number().int().positive(),
+  stops: RouteStopsSchema.optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -28,6 +30,7 @@ export async function GET(req: NextRequest) {
       destination: true,
       pickupPoint: true,
       dropPoint: true,
+      stops: true,
       distanceKm: true,
       durationMins: true,
       isActive: true,
@@ -35,7 +38,7 @@ export async function GET(req: NextRequest) {
       _count: { select: { trips: { where: { isActive: true } } } },
     },
   });
-  return NextResponse.json(routes.map(({ _count, ...route }) => ({ ...route, scheduledTripCount: _count.trips })));
+  return NextResponse.json(routes.map(({ _count, stops, ...route }) => ({ ...route, stops: readRouteStops(stops, route.source, route.destination, route.distanceKm, route.pickupPoint, route.dropPoint), scheduledTripCount: _count.trips })));
 }
 
 export async function POST(req: NextRequest) {
@@ -48,9 +51,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
+  const stops = parsed.data.stops ?? [
+    { name: parsed.data.source, point: parsed.data.pickupPoint?.trim() || parsed.data.source, distanceFromSource: 0, order: 0 },
+    { name: parsed.data.destination, point: parsed.data.dropPoint?.trim() || parsed.data.destination, distanceFromSource: parsed.data.distanceKm, order: 1 },
+  ];
+  const stopsError = validateRouteStops(stops, parsed.data.source, parsed.data.destination, parsed.data.distanceKm);
+  if (stopsError) return NextResponse.json({ error: stopsError }, { status: 400 });
+
   const route = await prisma.route.create({
     data: {
       ...parsed.data,
+      stops: stops as unknown as import("@prisma/client").Prisma.InputJsonValue,
       ownerId: guard.user.id,
       pickupPoint: parsed.data.pickupPoint?.trim() || undefined,
       dropPoint: parsed.data.dropPoint?.trim() || undefined,
@@ -67,6 +78,7 @@ export async function POST(req: NextRequest) {
       createdAt: true,
     },
   });
+  await prisma.$transaction((tx) => syncRoutePointCompatibility(tx, route.id, stops));
   return NextResponse.json(route, { status: 201 });
 }
 

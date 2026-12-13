@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
 import { ownedTripWhere } from "@/lib/ownership";
 import { calculateMinPrice } from "@/lib/calculateFare";
+import { readRouteStops, syncBusRoutePoints } from "@/lib/routeStops";
 export const dynamic = "force-dynamic";
 
 
@@ -105,7 +106,7 @@ export async function POST(req: NextRequest) {
   const bus = await prisma.bus.findFirst({ where: { id: parsed.data.busId, isActive: true, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) } });
   if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
 
-  const route = await prisma.route.findFirst({ where: { id: parsed.data.routeId, isActive: true, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) }, select: { id: true, isActive: true } });
+  const route = await prisma.route.findFirst({ where: { id: parsed.data.routeId, isActive: true, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) }, select: { id: true, source: true, destination: true, distanceKm: true, pickupPoint: true, dropPoint: true, stops: true, isActive: true } });
   if (!route || !route.isActive) return NextResponse.json({ error: "The selected route is no longer available. Refresh the page and choose an active route." }, { status: 404 });
 
   const vehicle = await prisma.vehicle.findFirst({
@@ -161,6 +162,8 @@ export async function POST(req: NextRequest) {
 
   try {
     const trip = await prisma.$transaction(async (tx) => {
+      const routeStops = readRouteStops(route.stops, route.source, route.destination, route.distanceKm, route.pickupPoint, route.dropPoint);
+      await syncBusRoutePoints(tx, bus.id, routeStops);
       const createdTrip = await tx.trip.create({
         data: {
           busId: parsed.data.busId,

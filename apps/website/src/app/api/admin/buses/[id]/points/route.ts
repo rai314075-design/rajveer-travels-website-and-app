@@ -6,7 +6,7 @@ import { writeAuditLog } from "@/lib/auditLog";
 import { calculateMinPrice } from "@/lib/calculateFare";
 
 const point = z.object({ id: z.string().optional(), type: z.enum(["PICKUP", "DROP"]), name: z.string().trim().min(1).max(120), city: z.string().trim().min(1).max(120), address: z.string().trim().max(300).nullable().optional(), distanceFromStartKm: z.number().nonnegative(), time: z.string().max(80).nullable().optional(), phone: z.string().trim().max(30).nullable().optional(), order: z.number().int().nonnegative() });
-const schema = z.object({ points: z.array(point), pricePerKm: z.number().positive(), minimumFare: z.number().positive(), roundingRule: z.enum(["1", "5", "10"]), feeConfig: z.object({ percentage: z.number().min(0).optional(), fixed: z.number().min(0).optional() }).optional(), specialFares: z.array(z.object({ pickupPointId: z.string(), dropPointId: z.string(), price: z.number().positive() })) });
+const schema = z.object({ points: z.array(point), pricePerKm: z.number().positive(), minimumFare: z.number().positive(), seaterAddOn: z.number().min(0).default(0), sleeperAddOn: z.number().min(0).default(0), roundingRule: z.enum(["1", "5", "10"]), feeConfig: z.object({ percentage: z.number().min(0).optional(), fixed: z.number().min(0).optional() }).optional(), specialFares: z.array(z.object({ pickupPointId: z.string(), dropPointId: z.string(), price: z.number().positive() })) });
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(req);
@@ -35,7 +35,7 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     }
     await tx.routePoint.deleteMany({ where: { busId: bus.id, id: { notIn: records.map((p) => p.id) } } });
     await tx.specialFare.deleteMany({ where: { busId: bus.id } });
-    await tx.bus.update({ where: { id: bus.id }, data: { pricePerKm: parsed.data.pricePerKm, minimumFare: parsed.data.minimumFare, roundingRule: parsed.data.roundingRule, ...(guard.user.role === "SUPER_ADMIN" ? { feeConfig: parsed.data.feeConfig ?? {} } : {}) } });
+    await tx.bus.update({ where: { id: bus.id }, data: { pricePerKm: parsed.data.pricePerKm, minimumFare: parsed.data.minimumFare, seaterAddOn: parsed.data.seaterAddOn, sleeperAddOn: parsed.data.sleeperAddOn, roundingRule: parsed.data.roundingRule, ...(guard.user.role === "SUPER_ADMIN" ? { feeConfig: parsed.data.feeConfig ?? {} } : {}) } });
     const currentBus = await tx.bus.findUniqueOrThrow({ where: { id: bus.id }, include: { routePoints: true, specialFares: true } });
     for (const f of parsed.data.specialFares) await tx.specialFare.create({ data: { ...f, busId: bus.id } });
     const updatedBus = { ...currentBus, routePoints: records, specialFares: parsed.data.specialFares };

@@ -11,7 +11,10 @@ type RouteRow = {
   distanceKm: number;
   durationMins: number;
   scheduledTripCount: number;
+  stops: RouteStopDraft[];
 };
+
+type RouteStopDraft = { name: string; point: string; distanceFromSource: number; order?: number };
 
 type EditableRouteInfo = {
   id: string;
@@ -25,14 +28,44 @@ type EditableRouteInfo = {
   dropMapsUrl: string;
 };
 
+function StopsEditor({ stops, onChange, source, destination, distanceKm }: { stops: RouteStopDraft[]; onChange: (stops: RouteStopDraft[]) => void; source: string; destination: string; distanceKm: number }) {
+  const [dragged, setDragged] = useState<number | null>(null);
+  const update = (index: number, changes: Partial<RouteStopDraft>) => onChange(stops.map((stop, i) => i === index ? { ...stop, ...changes } : stop));
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= stops.length || from === to) return;
+    const next = [...stops];
+    const [row] = next.splice(from, 1);
+    next.splice(to, 0, row);
+    onChange(next);
+  };
+  return <section className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:col-span-6">
+    <div><h3 className="font-semibold text-gray-900">Intermediate stops</h3><p className="text-xs text-gray-500">Drag a row to reorder. Distances are measured from {source || "the source"}.</p></div>
+    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_8rem_auto] gap-2 text-xs font-semibold text-gray-500"><span>Stop / city</span><span>Pickup / drop point</span><span>Distance (km)</span><span /></div>
+    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_8rem_auto] items-center gap-2 rounded border bg-white px-2 py-2 text-sm"><span>{source || "Source city"}</span><span>{source || "Source point"}</span><span>0 km</span><span>Start</span></div>
+    {stops.map((stop, index) => <div key={`${index}-${stop.name}`} draggable onDragStart={() => setDragged(index)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (dragged !== null) move(dragged, index); setDragged(null); }} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_8rem_auto] items-center gap-2 rounded border bg-white p-2">
+      <input aria-label={`Stop ${index + 1} city`} placeholder="e.g. Agra" value={stop.name} onChange={(event) => update(index, { name: event.target.value })} className="min-w-0 rounded border px-2 py-2" />
+      <input aria-label={`Stop ${index + 1} point`} placeholder="e.g. Agra bypass parking" value={stop.point} onChange={(event) => update(index, { point: event.target.value })} className="min-w-0 rounded border px-2 py-2" />
+      <input aria-label={`Stop ${index + 1} distance`} type="number" min="0" max={distanceKm} step="0.1" value={stop.distanceFromSource} onChange={(event) => update(index, { distanceFromSource: Number(event.target.value) })} className="w-full rounded border px-2 py-2" />
+      <div className="flex gap-1"><button type="button" aria-label="Move stop up" onClick={() => move(index, index - 1)} className="rounded border px-2 py-1">↑</button><button type="button" aria-label="Move stop down" onClick={() => move(index, index + 1)} className="rounded border px-2 py-1">↓</button><button type="button" aria-label="Remove stop" onClick={() => onChange(stops.filter((_, i) => i !== index))} className="rounded border border-red-200 px-2 py-1 text-red-600">×</button></div>
+    </div>)}
+    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_8rem_auto] items-center gap-2 rounded border bg-white px-2 py-2 text-sm"><span>{destination || "Destination city"}</span><span>{destination || "Destination point"}</span><span>{distanceKm || "Total"} km</span><span>End</span></div>
+    <button type="button" onClick={() => { const last = stops[stops.length - 1]?.distanceFromSource ?? 0; const suggested = Math.min(Math.max(last + 1, distanceKm / 2), Math.max(0, distanceKm - 0.1)); onChange([...stops, { name: "", point: "", distanceFromSource: suggested }]); }} className="rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700">+ Add stop</button>
+  </section>;
+}
+
 export default function AdminRoutesPage() {
   const [routes, setRoutes] = useState<RouteRow[]>([]);
-  const [form, setForm] = useState({ source: "", destination: "", pickupPoint: "", dropPoint: "", distanceKm: 0, durationMins: 0 });
+  const emptyForm = { source: "", destination: "", pickupPoint: "", dropPoint: "", distanceKm: 0, durationMins: 0, stops: [] as RouteStopDraft[] };
+  const [form, setForm] = useState(emptyForm);
   const [loading, setLoading] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [editingInfo, setEditingInfo] = useState<EditableRouteInfo | null>(null);
   const [savingInfo, setSavingInfo] = useState(false);
+  const [editingStopsId, setEditingStopsId] = useState<string | null>(null);
+  const [editingStops, setEditingStops] = useState<RouteStopDraft[]>([]);
+  const [editingDistance, setEditingDistance] = useState(0);
+  const [savingStops, setSavingStops] = useState(false);
 
   async function loadRoutes() {
     const res = await fetch("/api/admin/routes");
@@ -54,6 +87,11 @@ export default function AdminRoutesPage() {
         ...form,
         distanceKm: Number(form.distanceKm),
         durationMins: Number(form.durationMins),
+        stops: [
+          { name: form.source.trim(), point: form.pickupPoint.trim() || form.source.trim(), distanceFromSource: 0, order: 0 },
+          ...form.stops.map((stop, index) => ({ ...stop, order: index + 1 })),
+          { name: form.destination.trim(), point: form.dropPoint.trim() || form.destination.trim(), distanceFromSource: Number(form.distanceKm), order: form.stops.length + 1 },
+        ],
       }),
     });
     setLoading(false);
@@ -62,8 +100,26 @@ export default function AdminRoutesPage() {
       setError(data.error?.formErrors?.join(", ") || "Failed to add route");
       return;
     }
-    setForm({ source: "", destination: "", pickupPoint: "", dropPoint: "", distanceKm: 0, durationMins: 0 });
+    setForm(emptyForm);
     loadRoutes();
+  }
+
+  async function saveStops(route: RouteRow) {
+    setSavingStops(true);
+    setError("");
+    const stops = [
+      { name: route.source, point: route.pickupPoint || route.source, distanceFromSource: 0, order: 0 },
+      ...editingStops.map((stop, index) => ({ ...stop, order: index + 1 })),
+      { name: route.destination, point: route.dropPoint || route.destination, distanceFromSource: editingDistance, order: editingStops.length + 1 },
+    ];
+    try {
+      const response = await fetch(`/api/admin/routes/${encodeURIComponent(route.id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ distanceKm: editingDistance, stops }) });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(body?.error || "Could not save stops.");
+      setEditingStopsId(null);
+      await loadRoutes();
+    } catch (saveError) { setError(saveError instanceof Error ? saveError.message : "Could not save stops."); }
+    finally { setSavingStops(false); }
   }
 
   async function handleRemove(route: RouteRow) {
@@ -142,6 +198,7 @@ export default function AdminRoutesPage() {
         <input placeholder="Drop point" value={form.dropPoint} onChange={(e) => setForm({ ...form, dropPoint: e.target.value })} className="border rounded-lg px-3 py-2" />
         <input type="number" placeholder="Distance (km)" value={form.distanceKm || ""} onChange={(e) => setForm({ ...form, distanceKm: Number(e.target.value) })} required className="border rounded-lg px-3 py-2" />
         <input type="number" placeholder="Duration (mins)" value={form.durationMins || ""} onChange={(e) => setForm({ ...form, durationMins: Number(e.target.value) })} required className="border rounded-lg px-3 py-2" />
+        <StopsEditor stops={form.stops} onChange={(stops) => setForm({ ...form, stops })} source={form.source} destination={form.destination} distanceKm={form.distanceKm} />
         <button disabled={loading} className="bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 sm:col-span-6">
           {loading ? "Adding..." : "Add Route"}
         </button>
@@ -151,7 +208,8 @@ export default function AdminRoutesPage() {
 
       <div className="bg-white rounded-xl shadow divide-y">
         {routes.map((r) => (
-          <div key={r.id} className="p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div key={r.id}>
+          <div className="p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <span className="font-medium">{r.source} → {r.destination}</span>
               <div className="text-xs text-gray-500">
@@ -159,6 +217,7 @@ export default function AdminRoutesPage() {
                 {" · "}
                 {r.dropPoint ? `Drop: ${r.dropPoint}` : "Drop: default route end"}
               </div>
+              <p className="text-xs text-gray-600">Stops: {r.stops.map((stop) => stop.name).join(" → ")}</p>
               <a href={`/admin/trips?routeId=${encodeURIComponent(r.id)}`} className="mt-1 inline-block text-xs font-semibold text-brand-700 hover:text-brand-900">
                 {r.scheduledTripCount} scheduled trip{r.scheduledTripCount === 1 ? "" : "s"} · View trips →
               </a>
@@ -169,10 +228,19 @@ export default function AdminRoutesPage() {
               <button type="button" onClick={() => void editRouteInfo(r)} className="rounded-lg border border-brand-200 px-3 py-1 text-sm font-medium text-brand-700 hover:bg-brand-50">
                 Boarding and drop details
               </button>
+              <button type="button" onClick={() => { setEditingStopsId(editingStopsId === r.id ? null : r.id); setEditingStops(r.stops.slice(1, -1).map(({ name, point, distanceFromSource }) => ({ name, point, distanceFromSource }))); setEditingDistance(r.distanceKm); }} className="rounded-lg border border-brand-200 px-3 py-1 text-sm font-medium text-brand-700 hover:bg-brand-50">
+                Edit stops
+              </button>
               <button type="button" onClick={() => handleRemove(r)} disabled={removingId === r.id} className="rounded-lg border border-red-200 px-3 py-1 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
                 {removingId === r.id ? "Removing..." : "Remove"}
               </button>
             </div>
+          </div>
+          {editingStopsId === r.id && <div className="space-y-3 border-t bg-gray-50 p-4">
+            <label className="block max-w-xs text-sm font-medium">Route total distance (km)<input type="number" min="1" step="1" value={editingDistance} onChange={(event) => setEditingDistance(Number(event.target.value))} className="mt-1 w-full rounded border px-3 py-2" /></label>
+            <StopsEditor stops={editingStops} onChange={setEditingStops} source={r.source} destination={r.destination} distanceKm={editingDistance} />
+            <div className="flex gap-2"><button type="button" disabled={savingStops} onClick={() => void saveStops(r)} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{savingStops ? "Saving..." : "Save stops"}</button><button type="button" onClick={() => setEditingStopsId(null)} className="rounded-lg border px-4 py-2">Cancel</button></div>
+          </div>}
           </div>
         ))}
         {routes.length === 0 && <p className="p-4 text-gray-400">No routes added yet.</p>}

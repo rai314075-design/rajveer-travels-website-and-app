@@ -34,11 +34,11 @@ function messageFor(alert: BookingAlert) {
   return lines.join("\n");
 }
 
-async function sendEmail(to: string, body: string) {
+async function sendEmail(to: string, body: string, subject = "New Rajveer Travels booking") {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
   if (!apiKey || !from) return false;
-  const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ from, to: [to], subject: "New Rajveer Travels booking", text: body }) });
+  const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ from, to: [to], subject, text: body }) });
   return response.ok;
 }
 
@@ -50,6 +50,30 @@ async function sendSms(to: string, body: string) {
   const form = new URLSearchParams({ To: to, From: from, Body: body });
   const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, { method: "POST", headers: { Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`, "Content-Type": "application/x-www-form-urlencoded" }, body: form });
   return response.ok;
+}
+
+export async function sendPassengerTickets(input: { bookingId: string; bookingCode: string; accountEmail: string; contactEmail: string | null; passengers: unknown; seats: Array<{ seatNumber: string }>; pickup: string; drop: string; departureTime: Date }) {
+  const origin = (process.env.NEXT_PUBLIC_APP_URL || process.env.AUTH0_BASE_URL || "https://rajveertravels.com").replace(/\/$/, "");
+  const ticketUrl = `${origin}/ticket/${encodeURIComponent(input.bookingId)}`;
+  const message = `Your Rajveer Travels booking ${input.bookingCode} is confirmed. ${input.pickup} to ${input.drop}, ${input.departureTime.toLocaleString()}. Seats: ${input.seats.map((seat) => seat.seatNumber).join(", ")}. View ticket: ${ticketUrl}`;
+  const emails = [...new Set([input.accountEmail, input.contactEmail].filter((email): email is string => Boolean(email?.trim())))];
+  const passengerRows = Array.isArray(input.passengers) ? input.passengers : [];
+  const phoneTickets = new Map<string, string[]>();
+  for (const row of passengerRows) {
+    if (!row || typeof row !== "object" || !("phone" in row) || typeof row.phone !== "string") continue;
+    const digits = row.phone.replace(/\D/g, "");
+    if (digits.length !== 10) continue;
+    const phone = `+91${digits}`;
+    const seat = "seatNumber" in row && typeof row.seatNumber === "string" ? row.seatNumber : "";
+    phoneTickets.set(phone, [...(phoneTickets.get(phone) ?? []), seat]);
+  }
+  await Promise.all([
+    ...emails.map(async (email) => { if (!await sendEmail(email, message, "Your Rajveer Travels ticket")) console.warn("Ticket email delivery failed."); }),
+    ...[...phoneTickets].map(async ([phone, seats]) => {
+      const sms = `Rajveer Travels ticket ${input.bookingCode}. ${input.pickup} to ${input.drop}, ${input.departureTime.toLocaleString()}. Seat${seats.length === 1 ? "" : "s"}: ${seats.filter(Boolean).join(", ") || "see booking"}. Show this ticket code when boarding.`;
+      if (!await sendSms(phone, sms)) console.warn("Passenger ticket SMS delivery failed.");
+    }),
+  ]);
 }
 
 export async function sendAdminBookingAlerts(alert: BookingAlert) {

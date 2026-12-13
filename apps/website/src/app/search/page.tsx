@@ -40,6 +40,7 @@ export default async function SearchPage({
       arrivalTime: true,
       fare: true,
       minPrice: true,
+      pricePerKm: true,
       seats: { select: { seatNumber: true } },
       bus: {
         select: {
@@ -47,6 +48,9 @@ export default async function SearchPage({
           busNumber: true,
           type: true,
           minimumFare: true,
+          pricePerKm: true,
+          seaterAddOn: true,
+          sleeperAddOn: true,
           isSoldOut: true,
           description: true,
           upiId: true,
@@ -78,7 +82,10 @@ export default async function SearchPage({
         if (count > 0) { availableFromSuggestion = point.city; break; }
       }
     }
-    return { ...trip, bus: { ...trip.bus, isSoldOut: availableSeats === 0 }, fare: trip.minPrice ?? trip.bus.minimumFare ?? trip.fare, availableSeats, availableFromSuggestion };
+    const minimumPrice = trip.bus.routePoints.length
+      ? Math.max(0, toKm - fromKm) * Number(trip.pricePerKm ?? trip.bus.pricePerKm ?? 0) + Math.min(Number(trip.bus.seaterAddOn), Number(trip.bus.sleeperAddOn))
+      : Number(trip.minPrice ?? trip.bus.minimumFare ?? trip.fare);
+    return { ...trip, bus: { ...trip.bus, isSoldOut: availableSeats === 0 }, fare: minimumPrice, availableSeats, availableFromSuggestion, searchedFrom: from?.city ?? source ?? trip.route.source, searchedTo: to?.city ?? destination ?? trip.route.destination };
   }));
 
   return (
@@ -123,7 +130,7 @@ export default async function SearchPage({
               {hindi ? "प्रस्थान" : "Departure"} {new Date(trip.departureTime).toLocaleTimeString()} → {hindi ? "आगमन" : "Arrival"} {new Date(trip.arrivalTime).toLocaleTimeString()}
             </p>
             <p className="mt-1 text-xs text-gray-500">
-              {trip.route.pickupPoint || trip.route.source} → {trip.route.dropPoint || trip.route.destination}
+              {trip.searchedFrom} → {trip.searchedTo}
             </p>
             <p className="mt-1 text-xs text-gray-600">{trip.availableSeats} seats available for this stretch</p>
             {trip.availableFromSuggestion && <a className="mt-2 inline-block text-sm font-semibold text-brand-700 underline" href={`/search?${new URLSearchParams({ ...(trip.availableFromSuggestion ? { source: trip.availableFromSuggestion } : {}), ...(destination ? { destination } : {}), ...(date ? { date } : {}) }).toString()}`}>Sold out for {source} → {destination}. Seats free from {trip.availableFromSuggestion}. Search from {trip.availableFromSuggestion}</a>}

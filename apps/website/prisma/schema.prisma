@@ -231,6 +231,8 @@ model Bus {
   specialFares        SpecialFare[]
   pricePerKm          Decimal?             @db.Decimal(10, 2)
   minimumFare         Decimal?             @db.Decimal(10, 2)
+  seaterAddOn         Decimal              @default(0) @db.Decimal(10, 2)
+  sleeperAddOn        Decimal              @default(0) @db.Decimal(10, 2)
   roundingRule        String               @default("1")
   feeConfig           Json?
 
@@ -260,6 +262,7 @@ model Route {
   dropAddress   String?
   dropMapsUrl   String?
   distanceKm    Int
+  stops         Json     @default("[]")
   durationMins  Int
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
@@ -323,6 +326,8 @@ model Booking {
   seats                   Seat[]
   seatReservations        SeatReservation[]
   passengerInfo           Json
+  passengers              Json                 @default("[]")
+  contactEmail            String?
   totalAmount             Decimal              @db.Decimal(10, 2)
   baseFare                Decimal              @default(0) @db.Decimal(10, 2)
   addOn                   Decimal              @default(0) @db.Decimal(10, 2)
@@ -367,7 +372,6 @@ model Booking {
   farePerSeat             Decimal?             @db.Decimal(10, 2)
   feeAmount               Decimal              @default(0) @db.Decimal(10, 2)
   contactPhone            String?
-  contactEmail            String?
   ticketToken             String?              @unique
 
   @@index([status, cancelledAt])

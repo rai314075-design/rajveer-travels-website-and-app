@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { signTicketQr } from "@/lib/ticket";
-import { sendBookingCreatedAlerts } from "@/lib/adminNotifications";
+import { sendBookingCreatedAlerts, sendPassengerTickets } from "@/lib/adminNotifications";
 import { connectMongo } from "@/lib/mongodb";
 import Notification from "@/models/Notification";
 import { publishBookingEvent } from "@/lib/bookingEvents";
@@ -186,7 +186,7 @@ export async function confirmRazorpayPayment(input: {
   }, { isolationLevel: "Serializable" });
   if (!result.alreadyProcessed) {
     try {
-      const booking = await prisma.booking.findUnique({ where: { id: result.bookingId }, include: { user: true, seatReservations: { select: { seatTemplateId: true } }, trip: { include: { bus: true, route: true } } } });
+      const booking = await prisma.booking.findUnique({ where: { id: result.bookingId }, include: { user: true, priceBreakdown: { select: { seatNumber: true } }, seatReservations: { select: { seatTemplateId: true } }, trip: { include: { bus: true, route: true } } } });
       if (booking) {
         await releaseSeatLocks(booking.seatReservations.map((hold) => seatLockKey(booking.tripId, hold.seatTemplateId)), booking.userId);
         await publishBookingEvent(booking.tripId, "payment_success", { bookingId: booking.id });
@@ -204,6 +204,9 @@ export async function confirmRazorpayPayment(input: {
           source: booking.trip.route.source,
           destination: booking.trip.route.destination,
         });
+        const pickupSnapshot = booking.pickupSnapshot && typeof booking.pickupSnapshot === "object" ? booking.pickupSnapshot as { city?: string; name?: string } : null;
+        const dropSnapshot = booking.dropSnapshot && typeof booking.dropSnapshot === "object" ? booking.dropSnapshot as { city?: string; name?: string } : null;
+        await sendPassengerTickets({ bookingId: booking.id, bookingCode: result.bookingCode, accountEmail: booking.user.email, contactEmail: booking.contactEmail, passengers: booking.passengers, seats: booking.priceBreakdown, pickup: pickupSnapshot?.city || pickupSnapshot?.name || booking.trip.route.source, drop: dropSnapshot?.city || dropSnapshot?.name || booking.trip.route.destination, departureTime: booking.trip.departureTime });
         await connectMongo();
         await Notification.create({ userId: booking.userId, type: "BOOKING_CONFIRMED", message: `Your Rajveer Travels ticket ${result.bookingCode} is confirmed.` });
       }
