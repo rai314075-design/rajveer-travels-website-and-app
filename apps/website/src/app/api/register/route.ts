@@ -1,10 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
+import { authLimiter, authUserHourlyLimiter, RateLimiter } from "@/lib/rate-limiter";
 export const dynamic = "force-dynamic";
 
 
 export async function POST(req: NextRequest) {
+  const rate = await authLimiter.limit();
+  if (!rate.success) return RateLimiter.createRateLimitResponse(rate);
   const body = await req.json();
   const { name, email, password, phone } = body as {
     name: string;
@@ -20,6 +23,8 @@ export async function POST(req: NextRequest) {
   // The email is fixed at registration and is stored lowercased so logins and
   // uniqueness checks always agree on the same value.
   const normalizedEmail = email.trim().toLowerCase();
+  const userRate = await authUserHourlyLimiter.limit(normalizedEmail);
+  if (!userRate.success) return RateLimiter.createRateLimitResponse(userRate);
   const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) {
     return NextResponse.json({ error: "Email already in use." }, { status: 409 });
@@ -30,5 +35,8 @@ export async function POST(req: NextRequest) {
     data: { name, email: normalizedEmail, password: hashed, phone, emailVerified: false, role: "USER" },
   });
 
-  return NextResponse.json({ user: { id: user.id, name: user.name, email: user.email } }, { status: 201 });
+  const response = NextResponse.json({ user: { id: user.id, name: user.name, email: user.email } }, { status: 201 });
+  Object.entries(rate.headers).forEach(([key, value]) => response.headers.set(key, value));
+  Object.entries(userRate.headers).forEach(([key, value]) => response.headers.set(key, value));
+  return response;
 }

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { getAllowedWebsiteOrigins } from "@/lib/allowedOrigins";
+const LEGACY_SESSION_COOKIE = "session_token";
 
 // Lightweight middleware guard; endpoint-specific limits use shared Redis.
 const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
@@ -42,29 +44,19 @@ export function rateLimitMiddleware(request: NextRequest) {
  * Allows requests from the React Native mobile app in production
  */
 export function applyCorsHeaders(request: NextRequest, headers: HeadersInit = {}) {
-  const allowedOrigins = [
-    "https://rajveer-travels.vercel.app",
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    // Mobile app origins
-    "capacitor://localhost",
-    "ionic://localhost",
-    "exp://*",
-  ];
-
+  const allowedOrigins = new Set([...getAllowedWebsiteOrigins(), "capacitor://localhost", "ionic://localhost"]);
   const origin = request.headers.get("origin");
-  const isAllowedOrigin = origin && (allowedOrigins.includes(origin) || origin.startsWith("exp://"));
-  const corsOrigin = isAllowedOrigin ? origin : allowedOrigins[0];
-
   const corsHeaders: Record<string, string> = {
-    "Access-Control-Allow-Origin": corsOrigin || "*",
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Allow-Credentials": "true",
     "Access-Control-Max-Age": "86400", // 24 hours
     "Vary": "Origin",
     ...Object.fromEntries(new Headers(headers).entries()),
   };
+  if (origin && allowedOrigins.has(origin)) {
+    corsHeaders["Access-Control-Allow-Origin"] = origin;
+    corsHeaders["Access-Control-Allow-Credentials"] = "true";
+  }
 
   return corsHeaders;
 }
@@ -74,21 +66,35 @@ export function applyCorsHeaders(request: NextRequest, headers: HeadersInit = {}
  * Applied automatically to all routes via Next.js middleware
  */
 export async function middleware(request: NextRequest) {
+  const originHeaders = applyCorsHeaders(request);
+  const hasBearer = request.headers.get("authorization")?.toLowerCase().startsWith("bearer ") ?? false;
+  const changesState = ["POST", "PUT", "PATCH", "DELETE"].includes(request.method.toUpperCase());
+  const hasWebsiteSession = request.cookies.has("rt_session") || request.cookies.has("__Host-rt_session");
+  if (changesState && hasWebsiteSession && !hasBearer) {
+    const suppliedOrigin = request.headers.get("origin");
+    const referer = request.headers.get("referer");
+    let sourceOrigin = suppliedOrigin;
+    if (!sourceOrigin && referer) {
+      try { sourceOrigin = new URL(referer).origin; } catch { sourceOrigin = null; }
+    }
+    if (!sourceOrigin || !getAllowedWebsiteOrigins().has(sourceOrigin)) {
+      const response = NextResponse.json({ error: "Request origin is not allowed." }, { status: 403 });
+      if (request.cookies.has(LEGACY_SESSION_COOKIE)) response.cookies.set(LEGACY_SESSION_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", maxAge: 0, path: "/" });
+      return response;
+    }
+  }
+
   // Handle OPTIONS preflight requests
   if (request.method === "OPTIONS") {
-    return new NextResponse(null, {
-      status: 204,
-      headers: applyCorsHeaders(request),
-    });
+    const response = new NextResponse(null, { status: 204, headers: originHeaders });
+    if (request.cookies.has(LEGACY_SESSION_COOKIE)) response.cookies.set(LEGACY_SESSION_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", maxAge: 0, path: "/" });
+    return response;
   }
 
   // Apply CORS headers to all responses
   const response = NextResponse.next();
-  response.headers.set("Access-Control-Allow-Origin", applyCorsHeaders(request)["Access-Control-Allow-Origin"] || "*");
-  response.headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-  response.headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  response.headers.set("Access-Control-Allow-Credentials", "true");
-  response.headers.set("Vary", "Origin");
+  Object.entries(originHeaders).forEach(([name, value]) => response.headers.set(name, value));
+  if (request.cookies.has(LEGACY_SESSION_COOKIE)) response.cookies.set(LEGACY_SESSION_COOKIE, "", { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", maxAge: 0, path: "/" });
 
   return response;
 }

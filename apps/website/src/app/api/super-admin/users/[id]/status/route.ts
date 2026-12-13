@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/requireAdmin";
 import { writeAuditLog } from "@/lib/auditLog";
 import { createUserNotification } from "@/lib/userNotifications";
+import { revokeAllWebSessions } from "@/lib/webSession";
 
 const schema = z.object({ isActive: z.boolean() });
 
@@ -31,5 +32,6 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     }
     return user;
   });
+  if (result && !result.isActive) await revokeAllWebSessions(result.id);
   return result ? NextResponse.json({ user: result }) : NextResponse.json({ error: "User not found." }, { status: 404 });
 }

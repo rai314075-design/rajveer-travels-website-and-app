@@ -5,6 +5,7 @@ import { isAllowedMobileAuthRedirect, isAllowedMobileLogoutRedirect } from "@/li
 import { getRequestOrigin } from "@/lib/requestOrigin";
 import { safeReturnTo } from "@/lib/safeReturnTo";
 import { authLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { clearWebSessionCookies, createWebSession, revokeWebSession, setWebSessionCookie, WEB_SESSION_COOKIE } from "@/lib/webSession";
 export const dynamic = "force-dynamic";
 
 function getWebsiteLogoutUrl(req: NextRequest): string {
@@ -34,7 +35,8 @@ export const GET = handleAuth({
     if (process.env.NODE_ENV !== "production") {
       console.info("[AUTH] Auth0 callback request received", { path: req.nextUrl.pathname });
     }
-    return handleCallback(req, ctx, {
+    let authenticatedUserId: string | null = null;
+    const response = await handleCallback(req, ctx, {
       // Use the authority that received the callback, so mobile development can
       // use the developer machine's LAN host as well as localhost.
       redirectUri: new URL("/api/auth/callback", getRequestOrigin(req)).toString(),
@@ -56,10 +58,11 @@ export const GET = handleAuth({
                   ...(phone ? { phone, phoneVerified: session.user.phone_number_verified === true } : {}),
                 },
               });
+              authenticatedUserId = existingEmailAccount.id;
               return session;
             }
           }
-          await prisma.user.upsert({
+          const user = await prisma.user.upsert({
             where: { auth0Id: session.user.sub },
             update: {
               name: session.user.name ?? "Traveler",
@@ -76,10 +79,16 @@ export const GET = handleAuth({
               role: "USER",
             },
           });
+          authenticatedUserId = user.id;
         }
         return session;
       },
     });
+    if (authenticatedUserId) {
+      const token = await createWebSession(authenticatedUserId, req.headers.get("user-agent"));
+      setWebSessionCookie(response as NextResponse, token);
+    }
+    return response;
   },
   login: async (req: NextRequest, ctx: any) => {
     const rate = await authLimiter.limit();
@@ -130,18 +139,13 @@ export const GET = handleAuth({
     if (mobileLogout && (!appReturnUri || !isAllowedMobileLogoutRedirect(appReturnUri))) {
       return NextResponse.json({ error: "Invalid mobile logout callback." }, { status: 400 });
     }
+    await revokeWebSession(req.cookies.get(WEB_SESSION_COOKIE)?.value);
     const response = await handleLogout(req, ctx, {
       // The website's post-logout destination remains unchanged. Mobile only
       // differs in returning to its validated app deep link after Auth0 logout.
       returnTo: mobileLogout ? appReturnUri! : getWebsiteLogoutUrl(req),
     }) as NextResponse;
-    response.cookies.set("session_token", "", {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 0,
-      path: "/",
-    });
+    clearWebSessionCookies(response);
     return response;
   },
   // Auth0 authorization codes and the transaction (state) cookie are single-use.

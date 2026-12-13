@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/requireAdmin";
 import { writeAuditLog } from "@/lib/auditLog";
 import { createUserNotification } from "@/lib/userNotifications";
+import { revokeAllWebSessions } from "@/lib/webSession";
 
 const roleSchema = z.object({
   role: z.enum(["USER", "CONDUCTOR", "ADMIN", "user", "conductor", "admin"])
@@ -92,6 +93,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (result.kind === "not-found") return NextResponse.json({ error: "User not found." }, { status: 404 });
     if (result.kind === "asset-disposition-required") return NextResponse.json({ error: "Choose whether to transfer this operator's buses and related records to the main admin or deactivate them before demoting this account." }, { status: 409 });
     if (result.kind === "last-main-admin") return NextResponse.json({ error: "The last main admin cannot be demoted." }, { status: 409 });
+    if (result.kind === "updated") await revokeAllWebSessions(result.user.id);
     return NextResponse.json({ user: result.user });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {

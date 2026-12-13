@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { signMobileToken } from "@/lib/mobileToken";
 import { authLimiter, authUserHourlyLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { getHomeRouteForRole } from "@/lib/homeRoute";
+import { createWebSession, setWebSessionCookie } from "@/lib/webSession";
 export const dynamic = "force-dynamic";
 
 
@@ -45,18 +46,16 @@ export async function POST(req: NextRequest) {
 
   const role = user.role;
 
-  // Create a simple session cookie
-  const sessionToken = Buffer.from(`${user.id}:${Date.now()}`).toString("base64");
+  const isWebsiteJsonLogin = req.headers.get("x-auth-client") === "website";
   const response = isJson
-    ? NextResponse.json({ token: signMobileToken(user.id, role), user: { id: user.id, name: user.name, email: user.email, role } })
+    ? NextResponse.json(isWebsiteJsonLogin
+      ? { user: { id: user.id, name: user.name, email: user.email, role } }
+      : { token: signMobileToken(user.id, role), user: { id: user.id, name: user.name, email: user.email, role } })
     : NextResponse.redirect(new URL(getHomeRouteForRole(role), req.url));
-  response.cookies.set("session_token", sessionToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 7, // 1 week
-    path: "/",
-  });
+  if (!isJson || isWebsiteJsonLogin) {
+    const sessionToken = await createWebSession(user.id, req.headers.get("user-agent"));
+    setWebSessionCookie(response, sessionToken);
+  }
   Object.entries(rateResult.headers).forEach(([key, value]) => response.headers.set(key, value));
   Object.entries(userRate.headers).forEach(([key, value]) => response.headers.set(key, value));
   return response;

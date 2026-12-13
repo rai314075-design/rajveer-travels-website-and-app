@@ -141,6 +141,7 @@ model User {
   complaints          Complaint[]
   refunds             RefundRequest[]
   mobileAuthCodes     MobileAuthCode[]
+  webSessions         WebSession[]
   auth0Identities     Auth0Identity[]
   tripStatusEvents    TripStatusHistory[]  @relation("TripStatusActor")
   scannedBookings     Booking[]            @relation("BookingScannedBy")
@@ -186,6 +187,20 @@ model MobileAuthCode {
 
   @@index([expiresAt])
   @@index([userId])
+}
+
+model WebSession {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceInfo  String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([expiresAt])
 }
 
 model Bus {

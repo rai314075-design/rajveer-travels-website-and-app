@@ -1,9 +1,9 @@
 import { cookies, headers } from "next/headers";
 import { verifyMobileToken } from "@/lib/mobileToken";
 import { prisma } from "@/lib/prisma";
-import { getSession } from "@auth0/nextjs-auth0";
 import { fetchAuth0UserInfo, verifyAuth0AccessToken } from "@/lib/auth0AccessToken";
 import { findAuth0UserBySub, resolveAuth0User } from "@/lib/auth0User";
+import { getWebSessionUser, WEB_SESSION_COOKIE } from "@/lib/webSession";
 
 export interface SessionUser {
   id: string;
@@ -52,33 +52,16 @@ export async function getCustomSession(): Promise<SessionUser | null> {
   }
   // 1Ã¯Â¸ÂÃ¢Æ’Â£ Try our custom session cookie
   const cookieStore = await cookies();
-  const token = cookieStore.get("session_token")?.value;
+  const token = cookieStore.get(WEB_SESSION_COOKIE)?.value;
   if (token) {
     try {
-      const decoded = Buffer.from(token, "base64").toString("utf-8");
-      const [userId] = decoded.split(":");
-      if (userId) {
-        const user = await prisma.user.findUnique({
-          where: { id: userId },
-          select: { id: true, name: true, email: true, phone: true, phoneVerified: true, emailVerified: true, language: true, role: true, isActive: true, bannedUntil: true },
-        });
-        if (user && user.isActive !== false && (!user.bannedUntil || user.bannedUntil <= new Date())) return user;
-      }
+      const user = await getWebSessionUser(token);
+      if (user) return user;
     } catch {
-      // ignore malformed token
+      // Invalid, revoked or expired sessions are treated as signed out.
     }
   }
 
   // 2Ã¯Â¸ÂÃ¢Æ’Â£ Fallback to Auth0 session
-  try {
-    const auth0Session = await getSession();
-    if (auth0Session?.user?.sub) {
-      const user = await findAuth0UserBySub(auth0Session.user.sub);
-      if (user && user.isActive !== false && (!user.bannedUntil || user.bannedUntil <= new Date())) return user;
-    }
-  } catch {
-    // Auth0 not configured or error
-  }
-
   return null;
 }

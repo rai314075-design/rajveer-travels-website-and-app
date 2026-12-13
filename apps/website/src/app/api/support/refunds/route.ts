@@ -1,5 +1,5 @@
-import { getSession } from "@auth0/nextjs-auth0";
 import { NextRequest, NextResponse } from "next/server";
+import { getCustomSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { notifyAdminsByEmailAndSms } from "@/lib/adminNotifications";
 import { z } from "zod";
@@ -9,9 +9,9 @@ export const dynamic = "force-dynamic";
 const schema = z.object({ bookingId: z.string().min(1), upiId: z.string().trim().min(3).max(255) });
 
 export async function POST(req: NextRequest) {
-  const session = await getSession();
-  if (!session?.user?.sub) return NextResponse.json({ error: "Log in to request a refund" }, { status: 401 });
-  const user = await prisma.user.findUnique({ where: { auth0Id: session.user.sub } });
+  const session = await getCustomSession();
+  if (!session) return NextResponse.json({ error: "Log in to request a refund" }, { status: 401 });
+  const user = await prisma.user.findUnique({ where: { id: session.id } });
   if (!user) return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "Booking and UPI ID are required" }, { status: 400 });

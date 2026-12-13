@@ -21,7 +21,7 @@ const inputClassName =
 async function postJson(path: string, body: Record<string, string>): Promise<ApiResponse> {
   const response = await fetch(path, {
     method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    headers: { Accept: "application/json", "Content-Type": "application/json", ...(path === "/api/login" ? { "X-Auth-Client": "website" } : {}) },
     body: JSON.stringify(body),
   });
   const payload = (await response.json().catch(() => null)) as ApiResponse | null;

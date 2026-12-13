@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/requireAdmin";
 import { writeAuditLog } from "@/lib/auditLog";
 import { createUserNotification } from "@/lib/userNotifications";
+import { revokeAllWebSessions } from "@/lib/webSession";
 
 const schema = z.object({
   userIds: z.array(z.string().min(1)).min(1),
@@ -67,6 +68,7 @@ export async function PATCH(request: NextRequest) {
       }));
       return rows;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    await Promise.all(updated.map((user) => revokeAllWebSessions(user.id)));
     return NextResponse.json({ users: updated });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return NextResponse.json({ error: "Roles changed concurrently. Please retry." }, { status: 409 });

@@ -1,16 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRequestOrigin } from "@/lib/requestOrigin";
+import { clearWebSessionCookies, revokeWebSession, WEB_SESSION_COOKIE } from "@/lib/webSession";
 
 export async function GET(req: NextRequest) {
+  await revokeWebSession(req.cookies.get(WEB_SESSION_COOKIE)?.value);
   // Clear the app's email/password session, then let Auth0's own handler clear
   // its session and perform the identity-provider logout.
   const response = NextResponse.redirect(new URL("/api/auth/logout", getRequestOrigin(req)));
-  response.cookies.set("session_token", "", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 0,
-    path: "/",
-  });
+  clearWebSessionCookies(response);
   return response;
 }
