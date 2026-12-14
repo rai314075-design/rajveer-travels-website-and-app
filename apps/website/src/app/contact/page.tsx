@@ -23,7 +23,7 @@ export default function ContactPage() {
         },
         {
           title: "Operational address",
-          content: <address className="not-italic">Surabh Vihar, H Block, near Peer Baba, Gali No. 8, Jaitput, New Delhi, India</address>,
+          content: <address className="not-italic">S O Bipin Ray House No 875 Gali No 1 Meethapur Ext, N Badarpur Ekta Vihar Badarpur Badarpur South Delh, I Delhi, Delhi, DL, IN, 110044</address>,
         },
         {
           title: "When contacting us",
