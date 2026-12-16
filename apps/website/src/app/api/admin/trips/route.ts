@@ -5,6 +5,7 @@ import { z } from "zod";
 import { ownedTripWhere } from "@/lib/ownership";
 import { calculateMinPrice } from "@/lib/calculateFare";
 import { readRouteStops, syncBusRoutePoints } from "@/lib/routeStops";
+import { logRedactedError } from "@rajveer/shared";
 export const dynamic = "force-dynamic";
 
 
@@ -205,7 +206,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "The selected bus, route, or seat layout changed while scheduling. Refresh the page and try again." }, { status: 409 });
     }
     if (error && typeof error === "object" && "code" in error && (error.code === "P2021" || error.code === "P2022")) {
-      console.error("Trip scheduling requires unapplied Prisma migrations", error);
+      logRedactedError("Trip scheduling requires unapplied Prisma migrations", error);
       return NextResponse.json({ error: "Trip scheduling is unavailable because the database is missing required updates. Deploy the latest Prisma migrations, then try again." }, { status: 503 });
     }
     // Check for P2002 duplicate key violation
@@ -232,15 +233,15 @@ export async function POST(req: NextRequest) {
         { status: 409 }
       );
     }
-    console.error("Failed to create trip", error);
+    logRedactedError("Failed to create trip", error);
     return NextResponse.json({ error: "Could not schedule the trip. Please try again." }, { status: 500 });
   }
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && (error.code === "P2021" || error.code === "P2022")) {
-      console.error("Trip scheduling requires unapplied Prisma migrations", error);
+      logRedactedError("Trip scheduling requires unapplied Prisma migrations", error);
       return NextResponse.json({ error: "Trip scheduling is unavailable because the database is missing required updates. Deploy the latest Prisma migrations, then try again." }, { status: 503 });
     }
-    console.error("Failed to prepare trip", error);
+    logRedactedError("Failed to prepare trip", error);
     return NextResponse.json({ error: "Could not prepare the trip. Refresh the page and try again." }, { status: 500 });
   }
 }

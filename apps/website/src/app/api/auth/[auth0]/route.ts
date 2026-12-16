@@ -5,6 +5,7 @@ import { isAllowedMobileAuthRedirect, isAllowedMobileLogoutRedirect } from "@/li
 import { getRequestOrigin } from "@/lib/requestOrigin";
 import { safeReturnTo } from "@/lib/safeReturnTo";
 import { authLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { logRedactedError } from "@rajveer/shared";
 import { clearWebSessionCookies, createWebSession, revokeWebSession, setWebSessionCookie, WEB_SESSION_COOKIE } from "@/lib/webSession";
 export const dynamic = "force-dynamic";
 
@@ -166,7 +167,7 @@ export const GET = handleAuth({
       return NextResponse.redirect(new URL("/", req.url));
     }
 
-    console.error("Auth0 error", error);
+    logRedactedError("Auth0 request failed", error);
     return NextResponse.json({ error: "Authentication failed" }, { status: error?.status || 500 });
   },
 });

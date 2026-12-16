@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createUserNotification, notifyMainAdmins } from "@/lib/userNotifications";
+import { logRedactedError } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +20,8 @@ export async function POST(request: NextRequest) {
     if (!claimed.count) continue;
     const alert = { type: "cancellation_requested" as const, title: "Cancellation request pending", message: "A cancellation request has been waiting for more than 24 hours. Please call the passenger and review it.", bookingId: requestRow.bookingId, tripId: requestRow.booking.tripId, link: "/admin/cancellations" };
     await Promise.all([
-      createUserNotification({ ...alert, userId: requestRow.booking.trip.bus.ownerId }).catch((error) => console.error("Unable to send cancellation reminder to bus owner", error)),
-      notifyMainAdmins({ ...alert, link: "/super-admin/cancellations" }).catch((error) => console.error("Unable to send cancellation reminder to main admins", error)),
+      createUserNotification({ ...alert, userId: requestRow.booking.trip.bus.ownerId }).catch((error) => logRedactedError("Unable to send cancellation reminder to bus owner", error)),
+      notifyMainAdmins({ ...alert, link: "/super-admin/cancellations" }).catch((error) => logRedactedError("Unable to send cancellation reminder to main admins", error)),
     ]);
     notified += 1;
   }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
+import { isValidRecordId } from "@/lib/recordId";
 export const dynamic = "force-dynamic";
 
 
@@ -27,6 +28,7 @@ export async function GET(
 ) {
   const guard = await requireAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid template ID" }, { status: 400 });
   const template = await prisma.seatTemplate.findUnique({
     where: { id: params.id },
     include: { vehicle: { select: { ownerId: true } } },
@@ -46,6 +48,7 @@ export async function PATCH(
   const guard = await requireAdmin(req);
   if (!guard.ok)
     return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid template ID" }, { status: 400 });
 
   const body = await req.json().catch(() => null);
   const parsed = updateSchema.safeParse(body);
@@ -80,6 +83,7 @@ export async function DELETE(
   const guard = await requireAdmin(req);
   if (!guard.ok)
     return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid template ID" }, { status: 400 });
 
   try {
     const template = await prisma.seatTemplate.findFirst({ where: { id: params.id, vehicle: { ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) } }, select: { id: true } });

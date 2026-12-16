@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { signTicketQr } from "@/lib/ticket";
+import { isValidRecordId } from "@/lib/recordId";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: Request, { params }: { params: { id: string } }) {
   const user = await getCustomSession();
   if (!user) return NextResponse.json({ error: "Log in to view this ticket" }, { status: 401 });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid ticket ID" }, { status: 400 });
 
   const booking = await prisma.booking.findFirst({
     where: {

@@ -1,4 +1,5 @@
 import { getRedis } from "@/lib/redis";
+import { logRedactedError } from "@rajveer/shared";
 
 export type BookingRealtimeEvent = "seat_held" | "seat_released" | "seat_booked" | "payment_started" | "payment_success" | "payment_failed";
 
@@ -10,6 +11,6 @@ export async function publishBookingEvent(tripId: string, type: BookingRealtimeE
     await redis.publish("rajveer:booking-events", JSON.stringify({ tripId, type, payload }));
   } catch (error) {
     // PostgreSQL remains authoritative; missing websocket delivery never rolls back a booking.
-    console.error("Unable to publish booking realtime event", { tripId, type, error });
+    logRedactedError("Unable to publish booking realtime event", error);
   }
 }

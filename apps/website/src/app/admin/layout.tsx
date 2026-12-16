@@ -47,6 +47,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <a href="/admin/notifications" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Notifications</a>
           <a href="/admin/support" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Complaints & Refunds</a>
           <a href="/super-admin/cancellations" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">All Cancellation Requests</a>
+          <a href="/super-admin/payment-webhooks" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Payment Webhook Events</a>
         </nav>}
       </aside>
       <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">{children}</div>

@@ -6,6 +6,7 @@ import { invalidateSeatCache } from "@/lib/redis";
 import { seatHoldIpLimiter, seatHoldUserLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { publishBookingEvent } from "@/lib/bookingEvents";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
+import { logRedactedError } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -128,7 +129,7 @@ export async function POST(req: NextRequest) {
     if (error instanceof Error && (error.message.includes("not available") || error.message.includes("invalid") || error.message.includes("Choose a") || error.message.includes("Drop point"))) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
-    console.error("Unable to lock seats", error);
+    logRedactedError("Unable to lock seats", error);
     return NextResponse.json({ error: "Unable to lock seats" }, { status: 500 });
   }
 

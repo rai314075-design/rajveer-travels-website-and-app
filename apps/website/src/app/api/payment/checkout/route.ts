@@ -4,7 +4,9 @@ import { verifyPaymentCheckoutToken, type PaymentCheckoutClaims } from "@/lib/pa
 import { confirmRazorpayPayment, PaymentConfirmationError } from "@/lib/bookingPayment";
 import { fetchRazorpayPayment, verifyRazorpaySignature } from "@/lib/razorpay";
 import { invalidateSeatCache } from "@/lib/redis";
-import { paymentConfirmLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { checkoutGetIpLimiter, checkoutGetUserLimiter, paymentConfirmLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
+import { logRedactedError } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -18,11 +20,13 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const limited = await enforceUserAndIpRateLimits(claims.userId, checkoutGetUserLimiter, checkoutGetIpLimiter);
+    if (limited) return limited;
     const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: claims.orderId }, include: { booking: { select: { userId: true } } } });
     if (!payment || payment.bookingId !== claims.bookingId || payment.booking.userId !== claims.userId || payment.status === "PAID") return NextResponse.json({ error: "Checkout is no longer available" }, { status: 409 });
     return NextResponse.json({ keyId: process.env.RAZORPAY_KEY_ID, orderId: claims.orderId, amount: Math.round(Number(payment.amount) * 100), currency: "INR", bookingId: claims.bookingId }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("Unable to load hosted checkout", error);
+    logRedactedError("Unable to load hosted checkout", error);
     return NextResponse.json({ error: "Payment checkout is temporarily unavailable" }, { status: 503 });
   }
 }
@@ -50,7 +54,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, bookingId: result.bookingId, returnUri: claims.returnUri }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof PaymentConfirmationError) return NextResponse.json({ error: error.message }, { status: 409 });
-    console.error("Hosted checkout verification failed", error);
+    logRedactedError("Hosted checkout verification failed", error);
     return NextResponse.json({ error: "Payment could not yet be verified" }, { status: 503 });
   }
 }

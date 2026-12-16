@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCustomSession } from "@/lib/session";
-import { BookingListSchema, CreateBookingResponseSchema, CreateBookingSchema, toJsonRow } from "@rajveer/shared";
+import { BookingListSchema, CreateBookingResponseSchema, CreateBookingSchema, logRedactedError, toJsonRow } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
 import { invalidateSeatCache } from "@/lib/redis";
 import { bookingCreateLimiter, paymentLimiter, paymentUserHourlyLimiter, RateLimiter } from "@/lib/rate-limiter";
@@ -86,7 +86,7 @@ export async function GET(req: Request) {
     }
     return NextResponse.json(jsonRows, { headers: { 'Cache-Control': 'private, no-cache, must-revalidate' } });
   } catch (error) {
-    console.error("Unable to load bookings", error);
+    logRedactedError("Unable to load bookings", error);
     return NextResponse.json({ error: "Unable to load bookings" }, { status: 500 });
   }
 }
@@ -363,13 +363,13 @@ export async function POST(req: NextRequest) {
           if (retryError instanceof BookingPaymentOrderError) {
             return NextResponse.json({ error: retryError.message }, { status: retryError.status });
           }
-          console.error("Unable to resume payment order after booking conflict", retryError);
+          logRedactedError("Unable to resume payment order after booking conflict", retryError);
           return NextResponse.json({ error: "Unable to start payment" }, { status: 502 });
         }
       }
       return NextResponse.json({ error: "Those seats were claimed by another booking. Refresh seat availability." }, { status: 409 });
     }
-    console.error("Unable to create booking", error);
+    logRedactedError("Unable to create booking", error);
     return NextResponse.json({ error: "Unable to create booking" }, { status: 500 });
   }
 }

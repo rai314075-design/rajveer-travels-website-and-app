@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { toJsonRow } from "@rajveer/shared";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { ownedBookingWhere } from "@/lib/ownership";
+import { logRedactedError } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest) {
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
-    console.error("Unable to load admin bookings", error);
+    logRedactedError("Unable to load admin bookings", error);
     return NextResponse.json({ error: "Unable to load bookings" }, { status: 500 });
   }
 }

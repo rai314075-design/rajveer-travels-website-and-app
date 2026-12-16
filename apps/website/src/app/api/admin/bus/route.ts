@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { logRedactedError } from "@rajveer/shared";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { ownedBusWhere } from "@/lib/ownership";
 import { writeAuditLog } from "@/lib/auditLog";
@@ -176,7 +177,7 @@ export async function POST(req: NextRequest) {
       vehicle: { id: prismaVehicle.id, name: prismaVehicle.name, totalDecks: prismaVehicle.totalDecks },
     }, { status: 201 });
   } catch (error) {
-    console.error("Failed to save bus layout", error);
+    logRedactedError("Failed to save bus layout", error);
     return NextResponse.json({ error: "Could not save layout. Check the MongoDB connection." }, { status: 503 });
   }
 }
@@ -253,7 +254,7 @@ export async function DELETE(req: NextRequest) {
     if (deactivatedVehicleId) {
       await prisma.vehicle.update({ where: { id: deactivatedVehicleId }, data: { isActive: true } }).catch(() => undefined);
     }
-    console.error("Failed to delete bus layout", error);
+    logRedactedError("Failed to delete bus layout", error);
     return NextResponse.json({ error: "Could not delete layout. Check the database connection and try again." }, { status: 503 });
   }
 }

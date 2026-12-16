@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { isConductor } from "@/lib/isConductor";
 import { conductorBusinessDate } from "@/lib/conductorDate";
 import { z } from "zod";
+import { isValidRecordId } from "@/lib/recordId";
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const parsed = new Date(`${value}T00:00:00.000Z`);
@@ -12,6 +13,7 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await isConductor(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
   const requestedDate = new URL(req.url).searchParams.get("date") ?? conductorBusinessDate();
   const validatedDate = dateSchema.safeParse(requestedDate);
   if (!validatedDate.success) {

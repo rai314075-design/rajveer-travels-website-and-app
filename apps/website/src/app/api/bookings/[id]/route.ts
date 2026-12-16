@@ -6,12 +6,14 @@ import Notification from "@/models/Notification";
 import { prisma } from "@/lib/prisma";
 import { BookingPaymentStateSchema } from "@rajveer/shared";
 import { expireBookingHold } from "@/lib/bookingPayment";
+import { isValidRecordId } from "@/lib/recordId";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: Request, { params }: { params: { id: string } }) {
   const user = await getCustomSession();
   if (!user) return NextResponse.json({ error: "Log in to check booking status" }, { status: 401 });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID" }, { status: 400 });
 
   await expireBookingHold(params.id);
   const booking = await prisma.booking.findFirst({
@@ -32,6 +34,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   const user = await getCustomSession();
   if (!user) return NextResponse.json({ error: "Log in to delete a booking" }, { status: 401 });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID" }, { status: 400 });
 
   const client = prisma;
 

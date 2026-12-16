@@ -5,6 +5,7 @@ import { requireSuperAdmin } from "@/lib/requireAdmin";
 import { writeAuditLog } from "@/lib/auditLog";
 import { createUserNotification } from "@/lib/userNotifications";
 import { revokeAllWebSessions } from "@/lib/webSession";
+import { isValidRecordId } from "@/lib/recordId";
 
 const schema = z.object({ isActive: z.boolean() });
 
@@ -12,6 +13,7 @@ const schema = z.object({ isActive: z.boolean() });
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireSuperAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
   if (params.id === guard.user.id) return NextResponse.json({ error: "You cannot block your own account." }, { status: 403 });
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "isActive must be true or false." }, { status: 400 });

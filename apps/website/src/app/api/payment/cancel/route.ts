@@ -3,6 +3,9 @@ import { z } from "zod";
 import { getCustomSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { recordRazorpayFailure } from "@/lib/bookingPayment";
+import { paymentCancelIpLimiter, paymentCancelLimiter } from "@/lib/rate-limiter";
+import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
+import { logRedactedError } from "@rajveer/shared";
 
 const cancelSchema = z.object({
   bookingId: z.string().trim().min(1).max(100),
@@ -11,6 +14,8 @@ const cancelSchema = z.object({
 export async function POST(req: NextRequest) {
   const session = await getCustomSession();
   if (!session) return NextResponse.json({ error: "Log in to cancel payment" }, { status: 401 });
+  const limited = await enforceUserAndIpRateLimits(session.id, paymentCancelLimiter, paymentCancelIpLimiter);
+  if (limited) return limited;
 
   const parsed = cancelSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
@@ -48,7 +53,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ success: true, status: state.status }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("Unable to cancel pending payment", error);
+    logRedactedError("Unable to cancel pending payment", error);
     return NextResponse.json({ error: "Unable to cancel payment. The seat hold will expire automatically." }, { status: 500 });
   }
 }

@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { verifyTicketQr } from "@/lib/ticket";
 import { ownedBookingWhere } from "@/lib/ownership";
+import { ticketScanIpLimiter, ticketScanUserLimiter } from "@/lib/rate-limiter";
+import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +33,8 @@ async function writeScanLog(input: {
 export async function POST(req: NextRequest) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return NextResponse.json({ error: auth.message }, { status: auth.status });
+  const limited = await enforceUserAndIpRateLimits(auth.user.id, ticketScanUserLimiter, ticketScanIpLimiter);
+  if (limited) return limited;
 
   const parsed = scanSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {

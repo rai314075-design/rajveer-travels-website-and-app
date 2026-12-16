@@ -7,6 +7,7 @@ import { publishBookingEvent } from "@/lib/bookingEvents";
 import { invalidateSeatCache, releaseSeatLocks, seatLockKey } from "@/lib/redis";
 import { nanoid } from "nanoid";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
+import { logRedactedError } from "@rajveer/shared";
 
 export class PaymentConfirmationError extends Error {}
 export class DuplicatePaymentConfirmationError extends PaymentConfirmationError {}
@@ -213,7 +214,7 @@ export async function confirmRazorpayPayment(input: {
       }
     } catch (error) {
       // Delivery is best effort; the committed booking and ticket are durable.
-      console.error("Booking committed; confirmation notification delivery failed", error);
+      logRedactedError("Booking committed; confirmation notification delivery failed", error);
     }
   }
   return result;

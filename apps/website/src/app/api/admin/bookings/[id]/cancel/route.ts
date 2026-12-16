@@ -8,6 +8,7 @@ import { invalidateSeatCache } from "@/lib/redis";
 import { publishBookingEvent } from "@/lib/bookingEvents";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { ownedBookingWhere } from "@/lib/ownership";
+import { isValidRecordId } from "@/lib/recordId";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
 
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID" }, { status: 400 });
   const client = prisma;
 
   const booking = await client.booking.findFirst({
@@ -71,6 +73,7 @@ export async function DELETE(request: NextRequest, { params }: { params: { id: s
 
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID" }, { status: 400 });
   const client = prisma;
 
   const booking = await client.booking.findFirst({

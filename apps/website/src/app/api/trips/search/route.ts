@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { searchIpLimiter, searchLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { getCustomSession } from "@/lib/session";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
+import { logRedactedError } from "@rajveer/shared";
 
 // ISR Configuration - revalidate every 60 seconds for trip searches
 export const revalidate = 60;
@@ -119,7 +120,7 @@ export async function GET(req: NextRequest) {
     if (userRate) Object.entries(userRate.headers).forEach(([key, value]) => response.headers.set(key, value));
     return response;
   } catch (error) {
-    console.error("Failed to load trips search data", error);
+    logRedactedError("Failed to load trips search data", error);
     return NextResponse.json({ error: "Unable to load trips search data" }, { status: 500 });
   }
 }

@@ -6,6 +6,7 @@ import {
   CreateOrderResponseSchema,
   VerifyPaymentResponseSchema,
   type CreateOrderResponse,
+  logRedactedError,
 } from "@rajveer/shared";
 import { api } from "./api";
 
@@ -78,7 +79,7 @@ export async function payForBooking(input: {
     });
   } catch (error) {
     await api("/api/payments/cancel", { method: "POST", body: { bookingId: input.bookingId } }).catch((cancelError: unknown) => {
-      console.error("Could not release seat hold after payment failure", cancelError);
+      logRedactedError("Could not release seat hold after payment failure", cancelError);
     });
     throw checkoutError(error);
   }

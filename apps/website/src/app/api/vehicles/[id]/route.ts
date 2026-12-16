@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
 import { ownedVehicleWhere } from "@/lib/ownership";
+import { isValidRecordId } from "@/lib/recordId";
 export const dynamic = "force-dynamic";
 
 
@@ -20,6 +21,7 @@ export async function GET(
 ) {
   const guard = await requireAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid vehicle ID" }, { status: 400 });
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: params.id, ...ownedVehicleWhere(guard.user) },
     include: {
@@ -44,6 +46,7 @@ export async function PATCH(
   const guard = await requireAdmin(req);
   if (!guard.ok)
     return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid vehicle ID" }, { status: 400 });
 
   const body = await req.json().catch(() => null);
   const parsed = updateSchema.safeParse(body);
@@ -75,6 +78,7 @@ export async function DELETE(
   const guard = await requireAdmin(req);
   if (!guard.ok)
     return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid vehicle ID" }, { status: 400 });
 
   const vehicle = await prisma.vehicle.findFirst({
     where: { id: params.id, ...ownedVehicleWhere(guard.user) },

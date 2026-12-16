@@ -5,6 +5,7 @@ import { paymentLimiter, paymentUserHourlyLimiter, RateLimiter } from "@/lib/rat
 import { isAllowedPaymentReturnUri } from "@/lib/paymentCheckoutToken";
 import { getRequestOrigin } from "@/lib/requestOrigin";
 import { createBookingPaymentOrder, BookingPaymentOrderError } from "@/lib/createBookingPaymentOrder";
+import { logRedactedError } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
     if (error instanceof BookingPaymentOrderError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error("Unable to create Razorpay order", error);
+    logRedactedError("Unable to create Razorpay order", error);
     return NextResponse.json({ error: "Unable to start payment. Your seat hold remains active until it expires." }, { status: 502 });
   }
 }

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { writeAuditLog } from "@/lib/auditLog";
 import { calculateMinPrice } from "@/lib/calculateFare";
+import { isValidRecordId } from "@/lib/recordId";
 
 const point = z.object({ id: z.string().optional(), type: z.enum(["PICKUP", "DROP"]), name: z.string().trim().min(1).max(120), city: z.string().trim().min(1).max(120), address: z.string().trim().max(300).nullable().optional(), distanceFromStartKm: z.number().nonnegative(), time: z.string().max(80).nullable().optional(), phone: z.string().trim().max(30).nullable().optional(), order: z.number().int().nonnegative() });
 const schema = z.object({ points: z.array(point), pricePerKm: z.number().positive(), minimumFare: z.number().positive(), seaterAddOn: z.number().min(0).default(0), sleeperAddOn: z.number().min(0).default(0), roundingRule: z.enum(["1", "5", "10"]), feeConfig: z.object({ percentage: z.number().min(0).optional(), fixed: z.number().min(0).optional() }).optional(), specialFares: z.array(z.object({ pickupPointId: z.string(), dropPointId: z.string(), price: z.number().positive() })) });
@@ -11,6 +12,7 @@ const schema = z.object({ points: z.array(point), pricePerKm: z.number().positiv
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid bus ID" }, { status: 400 });
   const bus = await prisma.bus.findFirst({ where: { id: params.id, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) }, include: { routePoints: { orderBy: [{ type: "asc" }, { order: "asc" }] }, specialFares: true } });
   if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
   return NextResponse.json(bus);
@@ -19,6 +21,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid bus ID" }, { status: 400 });
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   const bus = await prisma.bus.findFirst({ where: { id: params.id, ...(guard.user.role === "SUPER_ADMIN" ? {} : { ownerId: guard.user.id }) }, include: { routePoints: true, specialFares: true } });

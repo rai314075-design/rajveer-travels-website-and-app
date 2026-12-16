@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { ownedTripWhere } from "@/lib/ownership";
+import { isValidRecordId } from "@/lib/recordId";
 export const dynamic = "force-dynamic";
 
 
@@ -15,6 +16,7 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
   const trip = await prisma.trip.findUnique({
     where: { id: params.id },
     select: {
@@ -128,6 +130,7 @@ export async function GET(
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
 
   const trip = await prisma.trip.findFirst({
     where: { id: params.id, ...ownedTripWhere(guard.user) },

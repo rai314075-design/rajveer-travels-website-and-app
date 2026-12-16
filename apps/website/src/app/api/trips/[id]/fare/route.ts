@@ -3,9 +3,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { calculateFare } from "@/lib/calculateFare";
 import { tripInfoLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { isValidRecordId } from "@/lib/recordId";
 
 const querySchema = z.object({ pickupId: z.string().min(1), dropId: z.string().min(1), seatCount: z.coerce.number().int().positive().max(6).default(1), seatTemplateIds: z.string().optional() });
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
   const limited = await tripInfoLimiter.limit();
   if (!limited.success) return RateLimiter.createRateLimitResponse(limited);
   const parsed = querySchema.safeParse(Object.fromEntries(new URL(req.url).searchParams));

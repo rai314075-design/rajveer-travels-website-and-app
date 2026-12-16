@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { ownedRouteWhere } from "@/lib/ownership";
+import { isValidRecordId } from "@/lib/recordId";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,7 @@ function isAllowedMapsUrl(value: string | null) {
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid route ID" }, { status: 400 });
   const route = await prisma.route.findFirst({
     where: { id: params.id, ...ownedRouteWhere(guard.user) },
     select: {
@@ -43,6 +45,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid route ID" }, { status: 400 });
   const rateResult = await adminLimiter.limit(guard.user.id);
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
 

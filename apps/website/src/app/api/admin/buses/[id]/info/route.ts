@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { ownedBusWhere } from "@/lib/ownership";
+import { isValidRecordId } from "@/lib/recordId";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ const phonePattern = /^\+?[0-9][0-9\s()-]{6,28}[0-9]$/;
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid bus ID" }, { status: 400 });
   const bus = await prisma.bus.findFirst({
     where: { id: params.id, ...ownedBusWhere(guard.user) },
     select: {
@@ -47,6 +49,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid bus ID" }, { status: 400 });
   const rateResult = await adminLimiter.limit(guard.user.id);
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
 

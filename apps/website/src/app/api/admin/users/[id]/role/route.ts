@@ -6,6 +6,8 @@ import { requireSuperAdmin } from "@/lib/requireAdmin";
 import { writeAuditLog } from "@/lib/auditLog";
 import { createUserNotification } from "@/lib/userNotifications";
 import { revokeAllWebSessions } from "@/lib/webSession";
+import { isValidRecordId } from "@/lib/recordId";
+import { logRedactedError } from "@rajveer/shared";
 
 const roleSchema = z.object({
   role: z.enum(["USER", "CONDUCTOR", "ADMIN", "user", "conductor", "admin"])
@@ -20,6 +22,7 @@ const roleSchema = z.object({
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireSuperAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
 
   const parsed = roleSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "A valid user role is required." }, { status: 400 });
@@ -99,7 +102,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
       return NextResponse.json({ error: "The user roles changed concurrently. Please retry." }, { status: 409 });
     }
-    console.error("Could not update user role", error);
+    logRedactedError("Could not update user role", error);
     return NextResponse.json({ error: "Could not update user role." }, { status: 500 });
   }
 }

@@ -8,12 +8,15 @@ import { writeAuditLog } from "@/lib/auditLog";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { RouteStopsSchema, syncRoutePointCompatibility, validateRouteStops } from "@/lib/routeStops";
 import { calculateMinPrice } from "@/lib/calculateFare";
+import { isValidRecordId } from "@/lib/recordId";
+import { logRedactedError } from "@rajveer/shared";
 
 const updateSchema = z.object({ distanceKm: z.number().int().positive(), stops: RouteStopsSchema });
 
 export async function PUT(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid route ID" }, { status: 400 });
   const limited = await adminLimiter.limit(guard.user.id);
   if (!limited.success) return RateLimiter.createRateLimitResponse(limited);
   const parsed = updateSchema.safeParse(await request.json().catch(() => null));
@@ -52,7 +55,7 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
     Object.entries(limited.headers).forEach(([key, value]) => response.headers.set(key, value));
     return response;
   } catch (error) {
-    console.error("Could not save route stops", error);
+    logRedactedError("Could not save route stops", error);
     return NextResponse.json({ error: "Could not save route stops." }, { status: 500 });
   }
 }

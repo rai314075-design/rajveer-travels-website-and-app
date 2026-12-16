@@ -10,6 +10,7 @@ import { invalidateSeatCache } from "@/lib/redis";
 import { publishBookingEvent } from "@/lib/bookingEvents";
 import { createUserNotification, notifyMainAdmins } from "@/lib/userNotifications";
 import { cancellationApprovalLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { logRedactedError } from "@rajveer/shared";
 export const dynamic = "force-dynamic";
 
 
@@ -84,7 +85,7 @@ export async function PATCH(req: NextRequest) {
       await tx.booking.updateMany({ where: { id: refund.bookingId, status: "CANCELLATION_REQUESTED" }, data: { status: "CONFIRMED", cancellationRequestedAt: null, cancellationReason: null, cancellationNote: null, refundAmount: null } });
       await tx.bookingAuditLog.create({ data: { bookingId: refund.bookingId, userId: user.id, action: "CANCELLATION_REJECTED", metadata: { note: parsed.data.verificationNote?.trim() ?? null } } });
     });
-    await createUserNotification({ userId: refund.userId, type: "cancellation_rejected", title: "Cancellation request closed", message: "Your cancellation request was declined. Your ticket and seats remain active.", bookingId: refund.bookingId, tripId: refund.booking.tripId, link: `/ticket/${encodeURIComponent(refund.bookingId)}` }).catch((error) => console.error("Unable to notify passenger about cancellation rejection", error));
+    await createUserNotification({ userId: refund.userId, type: "cancellation_rejected", title: "Cancellation request closed", message: "Your cancellation request was declined. Your ticket and seats remain active.", bookingId: refund.bookingId, tripId: refund.booking.tripId, link: `/ticket/${encodeURIComponent(refund.bookingId)}` }).catch((error) => logRedactedError("Unable to notify passenger about cancellation rejection", error));
     return NextResponse.json({ success: true, message: "Request rejected. The ticket remains active." });
   }
   if (refund.status !== "REQUESTED") return NextResponse.json({ error: "This request is no longer pending", code: "ALREADY_PROCESSED" }, { status: 409 });
@@ -138,10 +139,10 @@ export async function PATCH(req: NextRequest) {
       }, { isolationLevel: "Serializable" });
       await invalidateSeatCache(refund.booking.tripId);
       await publishBookingEvent(refund.booking.tripId, "seat_released", { tripId: refund.booking.tripId, seatTemplateIds: templateIds });
-      await createUserNotification({ userId: refund.userId, type: "refund_initiated", title: "Cancellation confirmed", message: `Your cancellation was confirmed. A refund of INR ${refund.amount.toFixed(2)} has been initiated; it may take 5 to 7 working days.`, bookingId: refund.bookingId, tripId: refund.booking.tripId, link: `/ticket/${encodeURIComponent(refund.bookingId)}` }).catch((error) => console.error("Unable to notify passenger about refund initiation", error));
+      await createUserNotification({ userId: refund.userId, type: "refund_initiated", title: "Cancellation confirmed", message: `Your cancellation was confirmed. A refund of INR ${refund.amount.toFixed(2)} has been initiated; it may take 5 to 7 working days.`, bookingId: refund.bookingId, tripId: refund.booking.tripId, link: `/ticket/${encodeURIComponent(refund.bookingId)}` }).catch((error) => logRedactedError("Unable to notify passenger about refund initiation", error));
       return NextResponse.json({ success: true, gatewayRefundId: createdRefund.id, gatewayStatus: createdRefund.status });
     } catch (error) {
-      console.error("Unable to create Razorpay refund", error);
+      logRedactedError("Unable to create Razorpay refund", error);
       if (gatewayRefund) {
         await prisma.$transaction(async (tx) => {
           await tx.booking.updateMany({ where: { id: refund.bookingId, status: "REFUND_PROCESSING" }, data: { razorpayRefundId: gatewayRefund!.id, refundError: "Refund created; cancellation finalization needs reconciliation." } });
@@ -156,8 +157,8 @@ export async function PATCH(req: NextRequest) {
         await tx.bookingAuditLog.create({ data: { bookingId: refund.bookingId, userId: user.id, action: "RAZORPAY_REFUND_FAILED", metadata: { error: error instanceof Error ? error.message.slice(0, 300) : "Unknown failure" } } });
       });
       await Promise.all([
-        createUserNotification({ userId: refund.booking.trip.bus.ownerId, type: "refund_failed", title: "Refund failed", message: "A cancellation refund failed at the payment provider. Review and retry it from the admin queue.", bookingId: refund.bookingId, tripId: refund.booking.tripId, link: "/admin/support" }).catch((notificationError) => console.error("Unable to notify bus owner about refund failure", notificationError)),
-        notifyMainAdmins({ type: "refund_failed", title: "Refund failed", message: "A cancellation refund failed at the payment provider. Review and retry it from the admin queue.", bookingId: refund.bookingId, tripId: refund.booking.tripId, link: "/super-admin/cancellations" }).catch((notificationError) => console.error("Unable to notify main admins about refund failure", notificationError)),
+        createUserNotification({ userId: refund.booking.trip.bus.ownerId, type: "refund_failed", title: "Refund failed", message: "A cancellation refund failed at the payment provider. Review and retry it from the admin queue.", bookingId: refund.bookingId, tripId: refund.booking.tripId, link: "/admin/support" }).catch((notificationError) => logRedactedError("Unable to notify bus owner about refund failure", notificationError)),
+        notifyMainAdmins({ type: "refund_failed", title: "Refund failed", message: "A cancellation refund failed at the payment provider. Review and retry it from the admin queue.", bookingId: refund.bookingId, tripId: refund.booking.tripId, link: "/super-admin/cancellations" }).catch((notificationError) => logRedactedError("Unable to notify main admins about refund failure", notificationError)),
       ]);
       return NextResponse.json({ error: "Razorpay refund could not be initiated. Retry the same refund request." }, { status: 502 });
     }
@@ -195,6 +196,6 @@ export async function PATCH(req: NextRequest) {
   }, { isolationLevel: "Serializable" });
   await invalidateSeatCache(refund.booking.tripId);
   await publishBookingEvent(refund.booking.tripId, "seat_released", { tripId: refund.booking.tripId, seatTemplateIds: templateIds });
-  await createUserNotification({ userId: refund.userId, type: "refund_processed", title: "Refund processed", message: `Your cancellation refund of INR ${refund.amount.toFixed(2)} has been processed.`, bookingId: refund.bookingId, tripId: refund.booking.tripId, link: `/ticket/${encodeURIComponent(refund.bookingId)}` }).catch((error) => console.error("Unable to notify passenger about manual refund", error));
+  await createUserNotification({ userId: refund.userId, type: "refund_processed", title: "Refund processed", message: `Your cancellation refund of INR ${refund.amount.toFixed(2)} has been processed.`, bookingId: refund.bookingId, tripId: refund.booking.tripId, link: `/ticket/${encodeURIComponent(refund.bookingId)}` }).catch((error) => logRedactedError("Unable to notify passenger about manual refund", error));
   return NextResponse.json({ success: true, refund: updated });
 }

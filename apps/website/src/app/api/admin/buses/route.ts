@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { logRedactedError } from "@rajveer/shared";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
 import { ownedBusWhere } from "@/lib/ownership";
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    console.error("Failed to create bus", error);
+    logRedactedError("Failed to create bus", error);
     return NextResponse.json({ error: "Unable to create bus." }, { status: 500 });
   }
 }

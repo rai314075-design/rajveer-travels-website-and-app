@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { RecaptchaVerifier, getAuth, signInWithPhoneNumber, type ConfirmationResult } from "firebase/auth";
 import { getApps, initializeApp } from "firebase/app";
 import { useLanguage } from "@/components/LanguageProvider";
+import { logRedactedError } from "@rajveer/shared";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -75,7 +76,7 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
         });
       }
     } catch (error) {
-      console.error("Failed to initialize Firebase phone verification.", error);
+      logRedactedError("Failed to initialize Firebase phone verification", error);
       setMessage(hindi
         ? "फोन सत्यापन अभी उपलब्ध नहीं है। कृपया Firebase सेटिंग जांचें।"
         : "Phone verification is unavailable. Please check the Firebase configuration.");

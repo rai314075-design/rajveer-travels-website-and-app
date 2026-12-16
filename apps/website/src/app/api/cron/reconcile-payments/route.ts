@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { confirmRazorpayPayment, PaymentConfirmationError, recordRazorpayFailure } from "@/lib/bookingPayment";
 import { createRazorpayRefund, fetchRazorpayOrderPayments } from "@/lib/razorpay";
 import { invalidateSeatCache } from "@/lib/redis";
+import { logRedactedError } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest) {
         if (failed) await recordRazorpayFailure({ orderId: row.razorpayOrderId, code: "PAYMENT_FAILED", description: `Razorpay payment ${failed.id} failed` });
       }
     } catch (error) {
-      if (!(error instanceof PaymentConfirmationError)) console.error("Payment reconciliation failed", { paymentId: row.id, error });
+      if (!(error instanceof PaymentConfirmationError)) logRedactedError("Payment reconciliation failed", error);
     }
   }
   return NextResponse.json({ success: true, checked, settled, refundInitiated: refunded });

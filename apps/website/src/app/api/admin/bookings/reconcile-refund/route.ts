@@ -7,10 +7,14 @@ import { fetchRazorpayRefund } from "@/lib/razorpay";
 import { invalidateSeatCache } from "@/lib/redis";
 import { publishBookingEvent } from "@/lib/bookingEvents";
 import { createUserNotification } from "@/lib/userNotifications";
+import { RateLimiter, refundReconcileLimiter } from "@/lib/rate-limiter";
+import { logRedactedError } from "@rajveer/shared";
 
 export async function POST(request: NextRequest) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  const rate = await refundReconcileLimiter.limit(guard.user.id);
+  if (!rate.success) return RateLimiter.createRateLimitResponse(rate);
   const parsed = z.object({ bookingId: z.string().min(1) }).safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "bookingId is required" }, { status: 400 });
   const booking = await prisma.booking.findFirst({
@@ -47,6 +51,6 @@ export async function POST(request: NextRequest) {
   }, { isolationLevel: "Serializable" });
   await invalidateSeatCache(booking.tripId);
   await publishBookingEvent(booking.tripId, "seat_released", { tripId: booking.tripId, seatTemplateIds });
-  await createUserNotification({ userId: booking.userId, type: "refund_initiated", title: "Cancellation confirmed", message: `Your cancellation was confirmed. A refund of INR ${refundRequest.amount.toFixed(2)} has been initiated.`, bookingId: booking.id, tripId: booking.tripId, link: `/ticket/${encodeURIComponent(booking.id)}` }).catch((error) => console.error("Unable to notify passenger after refund reconciliation", error));
+  await createUserNotification({ userId: booking.userId, type: "refund_initiated", title: "Cancellation confirmed", message: `Your cancellation was confirmed. A refund of INR ${refundRequest.amount.toFixed(2)} has been initiated.`, bookingId: booking.id, tripId: booking.tripId, link: `/ticket/${encodeURIComponent(booking.id)}` }).catch((error) => logRedactedError("Unable to notify passenger after refund reconciliation", error));
   return NextResponse.json({ success: true, gatewayRefundId: gatewayRefund.id, ...finalized });
 }

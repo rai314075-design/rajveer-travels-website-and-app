@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { TripPublicInfoSchema } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
 import { RateLimiter, tripInfoLimiter } from "@/lib/rate-limiter";
+import { isValidRecordId } from "@/lib/recordId";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: Request, { params }: { params: { id: string } }) {
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
   const rateResult = await tripInfoLimiter.limit();
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
 

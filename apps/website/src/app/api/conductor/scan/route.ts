@@ -4,6 +4,9 @@ import { prisma } from "@/lib/prisma";
 import { isConductor } from "@/lib/isConductor";
 import { verifyTicketQr } from "@/lib/ticket";
 import { conductorBusinessDate } from "@/lib/conductorDate";
+import { ticketScanIpLimiter, ticketScanUserLimiter } from "@/lib/rate-limiter";
+import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
+import { logRedactedError } from "@rajveer/shared";
 
 const scanSchema = z.object({ token: z.string().trim().min(1).max(4096), stopDistanceKm: z.number().nonnegative() });
 
@@ -14,6 +17,8 @@ function isToday(date: Date) {
 export async function POST(req: NextRequest) {
   const guard = await isConductor(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  const limited = await enforceUserAndIpRateLimits(guard.user.id, ticketScanUserLimiter, ticketScanIpLimiter);
+  if (limited) return limited;
   const parsed = scanSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
 
@@ -108,7 +113,7 @@ export async function POST(req: NextRequest) {
     drop: booking.dropSnapshot,
   }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    console.error("Could not validate conductor ticket", error);
+    logRedactedError("Could not validate conductor ticket", error);
     return NextResponse.json({ error: "Could not validate ticket." }, { status: 500 });
   }
 }

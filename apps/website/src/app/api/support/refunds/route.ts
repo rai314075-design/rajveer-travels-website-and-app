@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCustomSession } from "@/lib/session";
+import { refundRequestIpLimiter, refundRequestLimiter } from "@/lib/rate-limiter";
+import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
 import { prisma } from "@/lib/prisma";
 import { notifyAdminsByEmailAndSms } from "@/lib/adminNotifications";
 import { z } from "zod";
@@ -11,6 +13,8 @@ const schema = z.object({ bookingId: z.string().min(1), upiId: z.string().trim()
 export async function POST(req: NextRequest) {
   const session = await getCustomSession();
   if (!session) return NextResponse.json({ error: "Log in to request a refund" }, { status: 401 });
+  const limited = await enforceUserAndIpRateLimits(session.id, refundRequestLimiter, refundRequestIpLimiter);
+  if (limited) return limited;
   const user = await prisma.user.findUnique({ where: { id: session.id } });
   if (!user) return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   const parsed = schema.safeParse(await req.json());

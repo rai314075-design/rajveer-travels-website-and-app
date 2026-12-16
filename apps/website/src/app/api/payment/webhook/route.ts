@@ -1,15 +1,46 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { verifyRazorpayWebhookSignature } from "@/lib/razorpay";
 import { confirmRazorpayPayment, DuplicatePaymentConfirmationError, PaymentConfirmationError, recordRazorpayFailure } from "@/lib/bookingPayment";
 import { invalidateSeatCache } from "@/lib/redis";
 import { fetchRazorpayOrderPayments } from "@/lib/razorpay";
 import { createUserNotification, notifyMainAdmins } from "@/lib/userNotifications";
+import { logRedactedError } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
-type GatewayEntity = { id?: string; order_id?: string; payment_id?: string; amount?: number; currency?: string; status?: string; error_code?: string; error_description?: string };
-type GatewayPayload = { event?: string; payload?: { payment?: { entity?: GatewayEntity }; order?: { entity?: GatewayEntity }; refund?: { entity?: GatewayEntity } } };
+const gatewayEntitySchema = z.object({
+  id: z.string().max(200).optional(),
+  order_id: z.string().max(200).optional(),
+  payment_id: z.string().max(200).optional(),
+  amount: z.number().int().nonnegative().safe().optional(),
+  currency: z.string().length(3).optional(),
+  status: z.string().max(40).optional(),
+  error_code: z.string().max(200).optional(),
+  error_description: z.string().max(1000).optional(),
+});
+const gatewayWebhookSchema = z.object({
+  event: z.string().trim().min(1).max(100),
+  payload: z.object({
+    payment: z.object({ entity: gatewayEntitySchema }).optional(),
+    order: z.object({ entity: gatewayEntitySchema }).optional(),
+    refund: z.object({ entity: gatewayEntitySchema }).optional(),
+  }).optional(),
+}).superRefine((body, context) => {
+  const payload = body.payload;
+  const valid = body.event === "payment.captured"
+    ? Boolean(payload?.payment?.entity)
+    : body.event === "order.paid"
+      ? Boolean(payload?.order?.entity || payload?.payment?.entity)
+      : body.event === "payment.failed"
+        ? Boolean(payload?.payment?.entity?.order_id)
+        : body.event === "refund.processed" || body.event === "refund.failed"
+          ? Boolean(payload?.refund?.entity?.payment_id)
+          : true;
+  if (!valid) context.addIssue({ code: z.ZodIssueCode.custom, message: "Webhook event payload is incomplete" });
+});
+type GatewayPayload = z.infer<typeof gatewayWebhookSchema>;
 
 export async function POST(req: NextRequest) {
   const rawBody = await req.text();
@@ -18,9 +49,17 @@ export async function POST(req: NextRequest) {
   if (!verifyRazorpayWebhookSignature(rawBody, signature)) return NextResponse.json({ error: "Invalid webhook signature" }, { status: 400 });
   if (!eventId || eventId.length > 200) return NextResponse.json({ error: "Missing webhook event id" }, { status: 400 });
 
-  let payload: GatewayPayload;
-  try { payload = JSON.parse(rawBody) as GatewayPayload; } catch { return NextResponse.json({ error: "Invalid webhook JSON" }, { status: 400 }); }
-  if (!payload.event) return NextResponse.json({ error: "Missing webhook event type" }, { status: 400 });
+  let decodedBody: unknown;
+  try { decodedBody = JSON.parse(rawBody); } catch {
+    console.error("Ignoring malformed signed Razorpay webhook", { eventId, reason: "invalid_json" });
+    return NextResponse.json({ success: true, ignored: true });
+  }
+  const parsedPayload = gatewayWebhookSchema.safeParse(decodedBody);
+  if (!parsedPayload.success) {
+    console.error("Ignoring malformed signed Razorpay webhook", { eventId, reason: "invalid_payload" });
+    return NextResponse.json({ success: true, ignored: true });
+  }
+  const payload: GatewayPayload = parsedPayload.data;
 
   try {
     await prisma.paymentWebhookEvent.create({
@@ -34,7 +73,7 @@ export async function POST(req: NextRequest) {
       if (previous?.status === "PROCESSED") return NextResponse.json({ success: true, duplicate: true });
       await prisma.paymentWebhookEvent.update({ where: { gatewayEventId: eventId }, data: { status: "RECEIVED", error: null } });
     } else {
-    console.error("Unable to persist Razorpay webhook event", error);
+    logRedactedError("Unable to persist Razorpay webhook event", error, { eventId });
     return NextResponse.json({ error: "Webhook persistence unavailable" }, { status: 503 });
     }
   }
@@ -100,9 +139,9 @@ export async function POST(req: NextRequest) {
               const refundedAmount = typeof refund?.amount === "number" ? (refund.amount / 100).toFixed(2) : transition.refundRequest?.amount.toFixed(2) ?? "0.00";
               const message = `Refund of INR ${refundedAmount} was processed for ${booking.user.name}'s booking ${booking.id} (${booking.trip.bus.busNumber}, ${booking.trip.route.source} to ${booking.trip.route.destination}). Cancellation reason: ${reasonText}.`;
               await Promise.all([
-                createUserNotification({ userId: booking.trip.bus.ownerId, type: "refund_processed", title: "Passenger refund processed", message, bookingId: booking.id, tripId: booking.tripId, busId: booking.trip.bus.id, link: "/admin/cancellations" }).catch((error) => console.error("Unable to notify bus owner about completed refund", error)),
-                notifyMainAdmins({ type: "refund_processed", title: "Passenger refund processed", message, bookingId: booking.id, tripId: booking.tripId, busId: booking.trip.bus.id, link: "/super-admin/cancellations" }).catch((error) => console.error("Unable to notify main admins about completed refund", error)),
-                createUserNotification({ userId: booking.userId, type: "refund_processed", title: "Refund processed", message: "Your ticket refund has been processed by the payment provider.", bookingId: booking.id, tripId: booking.tripId, link: `/ticket/${encodeURIComponent(booking.id)}` }).catch((error) => console.error("Unable to notify passenger about completed refund", error)),
+                createUserNotification({ userId: booking.trip.bus.ownerId, type: "refund_processed", title: "Passenger refund processed", message, bookingId: booking.id, tripId: booking.tripId, busId: booking.trip.bus.id, link: "/admin/cancellations" }).catch((error) => logRedactedError("Unable to notify bus owner about completed refund", error)),
+                notifyMainAdmins({ type: "refund_processed", title: "Passenger refund processed", message, bookingId: booking.id, tripId: booking.tripId, busId: booking.trip.bus.id, link: "/super-admin/cancellations" }).catch((error) => logRedactedError("Unable to notify main admins about completed refund", error)),
+                createUserNotification({ userId: booking.userId, type: "refund_processed", title: "Refund processed", message: "Your ticket refund has been processed by the payment provider.", bookingId: booking.id, tripId: booking.tripId, link: `/ticket/${encodeURIComponent(booking.id)}` }).catch((error) => logRedactedError("Unable to notify passenger about completed refund", error)),
               ]);
             }
           }
@@ -123,8 +162,8 @@ export async function POST(req: NextRequest) {
           await tx.bookingAuditLog.create({ data: { bookingId: existing.bookingId, action: "RAZORPAY_REFUND_FAILED", metadata: { paymentId, refundId: refund?.id ?? null } } });
           }, { isolationLevel: "Serializable" });
           if (booking) await Promise.all([
-            createUserNotification({ userId: booking.trip.bus.ownerId, type: "refund_failed", title: "Refund failed", message: "A ticket refund failed at the payment provider. Review the cancellation request.", bookingId: existing.bookingId, tripId: booking.tripId, link: "/admin/cancellations" }).catch((error) => console.error("Unable to notify bus owner about refund failure", error)),
-            notifyMainAdmins({ type: "refund_failed", title: "Refund failed", message: "A ticket refund failed at the payment provider. Review the cancellation request.", bookingId: existing.bookingId, tripId: booking.tripId, link: "/super-admin/cancellations" }).catch((error) => console.error("Unable to notify main admins about refund failure", error)),
+            createUserNotification({ userId: booking.trip.bus.ownerId, type: "refund_failed", title: "Refund failed", message: "A ticket refund failed at the payment provider. Review the cancellation request.", bookingId: existing.bookingId, tripId: booking.tripId, link: "/admin/cancellations" }).catch((error) => logRedactedError("Unable to notify bus owner about refund failure", error)),
+            notifyMainAdmins({ type: "refund_failed", title: "Refund failed", message: "A ticket refund failed at the payment provider. Review the cancellation request.", bookingId: existing.bookingId, tripId: booking.tripId, link: "/super-admin/cancellations" }).catch((error) => logRedactedError("Unable to notify main admins about refund failure", error)),
           ]);
         }
         break;
@@ -139,16 +178,16 @@ export async function POST(req: NextRequest) {
     const message = error instanceof Error ? error.message : "Unknown webhook processing failure";
     if (error instanceof DuplicatePaymentConfirmationError) {
       const reconciliationMessage = `${message}; refund required for the second captured payment.`;
-      await prisma.paymentWebhookEvent.update({ where: { gatewayEventId: eventId }, data: { status: "DUPLICATE_PAYMENT", error: reconciliationMessage } }).catch((writeError) => console.error("Unable to flag duplicate Razorpay payment for refund", { eventId, writeError }));
-      console.error("Duplicate Razorpay payment requires refund", { eventId, reason: reconciliationMessage });
+      await prisma.paymentWebhookEvent.update({ where: { gatewayEventId: eventId }, data: { status: "DUPLICATE_PAYMENT", error: reconciliationMessage } }).catch((writeError) => logRedactedError("Unable to flag duplicate Razorpay payment for refund", writeError, { eventId }));
+      logRedactedError("Duplicate Razorpay payment requires refund", error, { eventId });
       return NextResponse.json({ success: true, duplicatePayment: true, refundRequired: true });
     }
-    await prisma.paymentWebhookEvent.update({ where: { gatewayEventId: eventId }, data: { status: "FAILED", error: message } }).catch((writeError) => console.error("Unable to mark webhook failed", writeError));
+    await prisma.paymentWebhookEvent.update({ where: { gatewayEventId: eventId }, data: { status: "FAILED", error: message } }).catch((writeError) => logRedactedError("Unable to mark webhook failed", writeError, { eventId }));
     if (error instanceof PaymentConfirmationError) {
-      console.error("Razorpay captured payment could not be settled", { eventId, reason: message });
+      logRedactedError("Razorpay captured payment could not be settled", error, { eventId });
       return NextResponse.json({ error: "Payment requires reconciliation", retry: true }, { status: 500 });
     }
-    console.error("Razorpay webhook processing failed", { eventId, error });
+    logRedactedError("Razorpay webhook processing failed", error, { eventId });
     return NextResponse.json({ error: "Webhook processing failed" }, { status: 500 });
   }
 }

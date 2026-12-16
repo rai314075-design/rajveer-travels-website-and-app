@@ -10,6 +10,7 @@ import { useT } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
 import { Provider } from 'react-redux';
 import { store } from '@/lib/store';
+import { logRedactedError } from '@rajveer/shared';
 import * as WebBrowser from 'expo-web-browser';
 import * as Notifications from 'expo-notifications';
 
@@ -65,7 +66,7 @@ function AuthDeepLinkDiagnostics() {
     void Linking.getInitialURL().then((url) => {
       if (active && __DEV__) console.info('[AUTH LINK] Initial URL', redactAuthUrl(url));
     }).catch((error: unknown) => {
-      if (__DEV__) console.warn('[AUTH LINK] Could not read initial URL', error);
+      if (__DEV__) logRedactedError('[AUTH LINK] Could not read initial URL', error);
     });
     const subscription = Linking.addEventListener('url', ({ url }) => {
       if (__DEV__) console.info('[AUTH LINK] URL event', redactAuthUrl(url));

@@ -1,4 +1,5 @@
 import { Redis } from "@upstash/redis";
+import { logRedactedError } from "@rajveer/shared";
 
 let client: Redis | null | undefined;
 
@@ -99,9 +100,9 @@ export async function getCachedSeatMap<T>(tripId: string): Promise<T | null> {
   try {
     return JSON.parse(value) as T;
   } catch (error) {
-    console.warn(`Discarding malformed cached seat map for trip ${tripId}.`, error);
+    logRedactedError("Discarding malformed cached seat map", error);
     await redis.del(key).catch((deleteError) => {
-      console.warn(`Could not remove malformed seat map cache for trip ${tripId}.`, deleteError);
+      logRedactedError("Could not remove malformed seat map cache", deleteError);
     });
     return null;
   }

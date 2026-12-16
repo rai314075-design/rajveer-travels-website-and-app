@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { notifyCancellationRequest, sendCancellationReceivedEmail } from "@/lib/adminNotifications";
 import { getCustomSession } from "@/lib/session";
+import { logRedactedError } from "@rajveer/shared";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { createUserNotification, notifyMainAdmins } from "@/lib/userNotifications";
 import { cancellationIpLimiter, cancellationUserLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { isValidRecordId } from "@/lib/recordId";
 export const dynamic = "force-dynamic";
 
 
@@ -20,6 +22,7 @@ const schema = z.object({
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const user = await getCustomSession();
   if (!user) return NextResponse.json({ error: "Log in to view the refund estimate", code: "UNAUTHENTICATED" }, { status: 401 });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID" }, { status: 400 });
   const booking = await prisma.booking.findFirst({ where: { id: params.id, userId: user.id, status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } }, include: { seats: { select: { seatNumber: true } }, priceBreakdown: { select: { seatNumber: true, total: true } }, trip: { select: { departureTime: true } } } });
   if (!booking) return NextResponse.json({ error: "A paid booking is required", code: "NOT_CANCELLABLE" }, { status: 404 });
   const selectedSeats = new URL(req.url).searchParams.get("seats")?.split(",").filter(Boolean) ?? booking.seats.map((seat) => seat.seatNumber);
@@ -36,6 +39,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const user = await getCustomSession();
   if (!user) return NextResponse.json({ error: "Log in to cancel a booking" }, { status: 401 });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID" }, { status: 400 });
   const [userRate, ipRate] = await Promise.all([cancellationUserLimiter.limit(user.id), cancellationIpLimiter.limit()]);
   if (!userRate.success) return RateLimiter.createRateLimitResponse(userRate);
   if (!ipRate.success) return RateLimiter.createRateLimitResponse(ipRate);
@@ -107,7 +111,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!refund) return NextResponse.json({ error: "Cancellation request could not be created. Refresh and try again.", code: "REQUEST_CONFLICT" }, { status: 409 });
   if (!wasCreated) return NextResponse.json({ success: true, refundId: refund.id, amount: refund.amount.toString(), existing: true });
   await notifyCancellationRequest({ busOwnerAdminId: booking.trip.bus.ownerId, busOwnerPhone: booking.trip.bus.ownerPhone, bookingId: booking.id, customerName: user.name, customerEmail: user.email, customerPhone: user.phone || null, busNumber: booking.trip.bus.busNumber, source: booking.trip.route.source, destination: booking.trip.route.destination, departureTime: booking.trip.departureTime });
-  await sendCancellationReceivedEmail(user.email, user.name, booking.id).catch((error) => console.error("Unable to email cancellation receipt", error));
+  await sendCancellationReceivedEmail(user.email, user.name, booking.id).catch((error) => logRedactedError("Unable to email cancellation receipt", error));
   const alert = { type: "cancellation_requested" as const, title: "Cancellation request received", message: "We received your request. An admin will call to verify it; your selected seats remain booked for now.", link: `/ticket/${encodeURIComponent(booking.id)}`, tripId: booking.tripId, bookingId: booking.id };
   await Promise.all([
     createUserNotification({ ...alert, userId: user.id }),

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSuperAdmin } from "@/lib/requireAdmin";
 import { connectMongo } from "@/lib/mongodb";
 import Notification from "@/models/Notification";
+import { isValidRecordId } from "@/lib/recordId";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ const allowedResources = ["dashboard", "buses", "trips", "bookings", "conductors
 export async function GET(request: NextRequest, { params }: { params: { adminId: string; resource: string } }) {
   const guard = await requireSuperAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.adminId)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (!z.enum(allowedResources).safeParse(params.resource).success) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const admin = await prisma.user.findFirst({

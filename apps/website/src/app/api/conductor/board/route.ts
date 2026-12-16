@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { isConductor } from "@/lib/isConductor";
 import { conductorBusinessDate } from "@/lib/conductorDate";
+import { logRedactedError } from "@rajveer/shared";
 
 const boardSchema = z.object({ bookingId: z.string().trim().min(1).max(100), stopDistanceKm: z.number().nonnegative() });
 
@@ -90,7 +91,7 @@ export async function POST(req: NextRequest) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json({ error: "Ticket has already been boarded." }, { status: 409 });
     }
-    console.error("Could not mark conductor ticket as boarded", error);
+    logRedactedError("Could not mark conductor ticket as boarded", error);
     return NextResponse.json({ error: "Could not mark ticket as boarded." }, { status: 500 });
   }
   if (!result) return NextResponse.json({ error: "Ticket has already been boarded." }, { status: 409 });

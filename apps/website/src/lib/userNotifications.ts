@@ -2,6 +2,7 @@ import { connectMongo } from "@/lib/mongodb";
 import Notification from "@/models/Notification";
 import { prisma } from "@/lib/prisma";
 import PushToken from "@/models/PushToken";
+import { logRedactedError } from "@rajveer/shared";
 
 export type UserNotificationType = "ticket_sold" | "ticket_cancelled" | "new_complaint" | "complaint_update" | "role_changed" | "conductor_assigned" | "trip_departing_soon" | "cancellation_requested" | "cancellation_rejected" | "refund_initiated" | "refund_processed" | "refund_failed";
 
@@ -19,7 +20,7 @@ async function sendPush(userId: string, title: string, message: string, link?: s
     const invalid = (body?.data ?? []).flatMap((ticket, index) => ticket.status === "error" && ticket.details?.error === "DeviceNotRegistered" ? [devices[index]?.token].filter((token): token is string => Boolean(token)) : []);
     if (invalid.length) await PushToken.deleteMany({ token: { $in: invalid } });
   } catch (error) {
-    console.warn("Push notification delivery failed", error instanceof Error ? error.message : "unknown error");
+    logRedactedError("Push notification delivery failed", error);
   }
 }
 

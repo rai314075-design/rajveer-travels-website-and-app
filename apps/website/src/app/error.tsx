@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { logRedactedError } from "@rajveer/shared";
 
 export default function Error({
   error,
@@ -10,7 +11,7 @@ export default function Error({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error(error);
+    logRedactedError("Unhandled page error", error);
   }, [error]);
 
   return (

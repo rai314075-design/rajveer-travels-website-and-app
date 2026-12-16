@@ -8,6 +8,8 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { ownedTripWhere } from "@/lib/ownership";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { isValidRecordId } from "@/lib/recordId";
+import { logRedactedError } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,7 @@ class StatusUpdateError extends Error {
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
   const rateResult = await adminLimiter.limit(guard.user.id);
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
 
@@ -111,7 +114,7 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     if (error && typeof error === "object" && "code" in error && error.code === "P2025") {
       return NextResponse.json({ error: "Trip not found" }, { status: 404 });
     }
-    console.error("Could not update trip journey status", error);
+    logRedactedError("Could not update trip journey status", error);
     return NextResponse.json({ error: "Could not update trip journey status" }, { status: 500 });
   }
 }

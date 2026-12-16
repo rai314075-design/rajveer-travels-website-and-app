@@ -121,6 +121,8 @@ model User {
   emailVerified       Boolean              @default(false)
   emailOtpHash        String?
   emailOtpExpiresAt   DateTime?
+  emailOtpSentAt      DateTime?
+  emailOtpAttempts    Int                  @default(0)
   pendingEmail        String?
   phoneOtpHash        String?
   phoneOtpExpiresAt   DateTime?
