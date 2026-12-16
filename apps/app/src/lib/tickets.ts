@@ -30,6 +30,8 @@ export interface PassengerTicket {
   createdAt: string;
   passengerInfo: unknown;
   seatNumbers: string[];
+  boardedSeatNumbers?: string[];
+  remainingSeatNumbers?: string[];
   qrToken?: string;
   boardedAt: string | null;
   boardedBy: string | null;

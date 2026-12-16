@@ -180,6 +180,10 @@ export const paymentCancelIpLimiter = new RateLimiter({ requests: 30, windowMs: 
 export const refundRequestLimiter = new RateLimiter({ requests: 5, windowMs: 60 * 60_000, prefix: "rl:refund:request:user" });
 export const refundRequestIpLimiter = new RateLimiter({ requests: 20, windowMs: 60 * 60_000, prefix: "rl:refund:request:ip" });
 export const refundReconcileLimiter = new RateLimiter({ requests: 30, windowMs: 60 * 60_000, prefix: "rl:refund:admin" });
+export const passengerAdminListLimiter = new RateLimiter({ requests: 60, windowMs: 60_000, prefix: "rl:passengers:admin" });
+export const passengerExportLimiter = new RateLimiter({ requests: 10, windowMs: 60 * 60_000, prefix: "rl:passengers:export" });
+export const passengerConductorListLimiter = new RateLimiter({ requests: 120, windowMs: 60_000, prefix: "rl:passengers:conductor", failureMode: "open" });
+export const bookingHistoryHideLimiter = new RateLimiter({ requests: 20, windowMs: 60_000, prefix: "rl:booking:history-hide" });
 
 export async function withRateLimit(limiter: RateLimiter, handler: () => Promise<Response>): Promise<Response> {
   const result = await limiter.limit();

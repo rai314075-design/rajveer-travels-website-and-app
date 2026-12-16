@@ -157,6 +157,7 @@ model AuditLog {
   actorId   String
   action    String
   targetId  String
+  sessionFingerprint String? @unique
   before    Json?
   after     Json?
   createdAt DateTime @default(now())
@@ -361,6 +362,7 @@ model Booking {
   scannedBy               User?                @relation("BookingScannedBy", fields: [scannedById], references: [id], onDelete: SetNull)
   completedAt             DateTime?
   createdAt               DateTime             @default(now())
+  hiddenByUserAt          DateTime?
   payment                 Payment?
   ticket                  Ticket?
   complaints              Complaint[]
@@ -380,6 +382,7 @@ model Booking {
   @@index([status, createdAt])
   @@index([status, paymentStatus])
   @@index([holdExpiresAt])
+  @@index([userId, hiddenByUserAt, createdAt])
 }
 
 model BookingSeat {

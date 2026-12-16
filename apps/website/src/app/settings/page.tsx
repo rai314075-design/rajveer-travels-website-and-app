@@ -16,13 +16,14 @@ export default async function SettingsPage() {
   await Promise.all(expiredBookings.map((booking) => expireBookingHold(booking.id)));
 
   const bookings = await prisma.booking.findMany({
-    where: { userId: sessionUser.id },
+    where: { userId: sessionUser.id, hiddenByUserAt: null },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
       totalAmount: true,
       status: true,
       paymentStatus: true,
+      refundStatus: true,
       bookingCode: true,
       holdExpiresAt: true,
       createdAt: true,
@@ -36,6 +37,7 @@ export default async function SettingsPage() {
         },
       },
       payment: { select: { status: true } },
+      refundRequest: { select: { status: true } },
     },
   });
 

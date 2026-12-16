@@ -3,20 +3,19 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { isConductor } from "@/lib/isConductor";
 import { verifyTicketQr } from "@/lib/ticket";
-import { conductorBusinessDate } from "@/lib/conductorDate";
+import { isWithinConductorPassengerWindow } from "@/lib/todaysPassengers";
 import { ticketScanIpLimiter, ticketScanUserLimiter } from "@/lib/rate-limiter";
 import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
 import { logRedactedError } from "@rajveer/shared";
+import { getBoardingState } from "@/lib/boarding";
+import { hasAllowedMutationOrigin } from "@/lib/mutationOrigin";
 
 const scanSchema = z.object({ token: z.string().trim().min(1).max(4096), stopDistanceKm: z.number().nonnegative() });
-
-function isToday(date: Date) {
-  return conductorBusinessDate(date) === conductorBusinessDate();
-}
 
 export async function POST(req: NextRequest) {
   const guard = await isConductor(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
+  if (!hasAllowedMutationOrigin(req)) return NextResponse.json({ error: "Request origin is not allowed." }, { status: 403 });
   const limited = await enforceUserAndIpRateLimits(guard.user.id, ticketScanUserLimiter, ticketScanIpLimiter);
   if (limited) return limited;
   const parsed = scanSchema.safeParse(await req.json().catch(() => null));
@@ -45,6 +44,7 @@ export async function POST(req: NextRequest) {
       trip: { include: { bus: true, route: true } },
       seats: { select: { seatNumber: true } },
       priceBreakdown: { select: { seatNumber: true, seatType: true, fromKm: true, toKm: true } },
+      boardingRecords: { select: { seatNumber: true, boardedAt: true, boardedBy: true } },
     },
   });
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
@@ -63,17 +63,17 @@ export async function POST(req: NextRequest) {
       payload.ticketCode !== booking.bookingCode ||
       [...payload.seatNumbers].sort().join("|") !== currentSeatNumbers.sort().join("|")
     ) ? "QR ticket details do not match this booking"
-    : booking && !isToday(booking.trip.travelDate) ? "Ticket is for a different date"
+    : booking && !isWithinConductorPassengerWindow(booking.trip.departureTime) ? "Ticket is outside the conductor boarding window"
     : booking && ["CANCELLED", "REFUNDED", "EXPIRED"].includes(booking.status) ? `Ticket is ${booking.status.toLowerCase()}`
     : booking && (booking.paymentStatus !== "PAID" || booking.payment?.status !== "PAID") ? "Ticket is unpaid"
     : booking && !booking.bookingCode ? "Ticket code is unavailable"
-    : booking && (booking.status === "BOARDED" || booking.boardedAt) ? "Ticket has already been boarded"
+    : booking && getBoardingState({ seatNumbers: currentSeatNumbers, records: booking.boardingRecords, legacyStatus: booking.status, legacyBoardedAt: booking.boardedAt, legacyBoardedBy: booking.boardedBy }).allBoarded ? "Ticket has already been used"
     : booking && booking.priceBreakdown.some((line) => {
       const from = line.fromKm === null ? 0 : Number(line.fromKm);
       const to = line.toKm === null ? 1_000_000_000 : Number(line.toKm);
       return parsed.data.stopDistanceKm < from || parsed.data.stopDistanceKm > to;
     }) ? "Current stop is outside the ticket's pickup-to-drop stretch"
-    : booking && booking.status !== "CONFIRMED" ? `Ticket is ${booking.status.toLowerCase()}`
+    : booking && booking.status !== "CONFIRMED" && booking.status !== "BOARDED" ? `Ticket is ${booking.status.toLowerCase()}`
     : null;
 
   if (booking) {
@@ -93,6 +93,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ valid: false, reason: reason ?? "Ticket not found" });
   }
 
+  const boardingState = getBoardingState({ seatNumbers: currentSeatNumbers, records: booking.boardingRecords, legacyStatus: booking.status, legacyBoardedAt: booking.boardedAt, legacyBoardedBy: booking.boardedBy });
+
   return NextResponse.json({
     valid: true,
     bookingId: booking.id,
@@ -103,6 +105,9 @@ export async function POST(req: NextRequest) {
     travelDate: booking.trip.travelDate,
     departureTime: booking.trip.departureTime,
     seats: currentSeatNumbers,
+    boardedSeatNumbers: boardingState.boardedSeatNumbers,
+    remainingSeatNumbers: boardingState.remainingSeatNumbers,
+    boardingBySeat: boardingState.bySeat,
     seatTypes: currentSeatNumbers.map((seatNumber) => ({
       seatNumber,
       type: booking.priceBreakdown.find((line) => line.seatNumber === seatNumber)?.seatType ?? "SEAT",

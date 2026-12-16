@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { Badge, Button, Card, Field, Heading, Notice, Screen, Spinner } from "@/components/ui";
+import { Badge, Button, Card, Heading, Notice, Screen, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
@@ -52,12 +52,7 @@ export default function ConductorDashboardScreen() {
       <Text style={{ color: colors.brand700, fontSize: 12, fontWeight: "700", letterSpacing: 1.5 }}>BOARDING CONTROL</Text>
       <Heading>Welcome, {user.name}</Heading>
       <Button title="Sign out" variant="outline" onPress={() => void signOut()} />
-      <Field label="Trip date (YYYY-MM-DD)" value={date} onChangeText={setDate} autoCapitalize="none" />
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button title="Previous day" variant="outline" small onPress={() => shiftDate(-1)} />
-        <Button title="Today" variant="outline" small onPress={() => setDate(localDate())} />
-        <Button title="Next day" variant="outline" small onPress={() => shiftDate(1)} />
-      </View>
+      <Text style={{ color: colors.gray600 }}>Trips from 3 hours before to 2 hours after departure.</Text>
       {query.isError ? <Notice tone="error">{query.error instanceof Error ? query.error.message : "Could not load trips."}</Notice> : null}
       {query.data ? <>
         <View style={{ flexDirection: "row", gap: 10 }}>

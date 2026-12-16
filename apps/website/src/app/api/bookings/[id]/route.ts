@@ -1,12 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getCustomSession } from "@/lib/session";
-import { notifyUnpaidBookingCancellation } from "@/lib/adminNotifications";
-import { connectMongo } from "@/lib/mongodb";
-import Notification from "@/models/Notification";
 import { prisma } from "@/lib/prisma";
-import { BookingPaymentStateSchema } from "@rajveer/shared";
+import { BookingPaymentStateSchema, logRedactedError } from "@rajveer/shared";
 import { expireBookingHold } from "@/lib/bookingPayment";
 import { isValidRecordId } from "@/lib/recordId";
+import { bookingHistoryHideLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { Prisma } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -31,42 +30,90 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   }), { headers: { "Cache-Control": "no-store" } });
 }
 
-export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
+export async function DELETE(_request: NextRequest, { params }: { params: { id: string } }) {
   const user = await getCustomSession();
-  if (!user) return NextResponse.json({ error: "Log in to delete a booking" }, { status: 401 });
-  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID" }, { status: 400 });
+  if (!user) return NextResponse.json({ error: "Log in to remove a booking from your history." }, { status: 401 });
+  if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID." }, { status: 400 });
 
-  const client = prisma;
+  try {
+    let booking = await prisma.booking.findFirst({
+      where: { id: params.id, userId: user.id },
+      select: {
+        id: true, status: true, paymentStatus: true, refundStatus: true, holdExpiresAt: true, hiddenByUserAt: true,
+        payment: { select: { status: true } },
+        refundRequest: { select: { status: true } },
+        trip: { select: { departureTime: true } },
+      },
+    });
+    if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
+    if (booking.hiddenByUserAt) return NextResponse.json({ success: true, hidden: true }, { headers: { "Cache-Control": "no-store" } });
+    const limit = await bookingHistoryHideLimiter.limit(user.id);
+    if (!limit.success) return RateLimiter.createRateLimitResponse(limit);
 
-  const booking = await client.booking.findFirst({
-    where: { id: params.id, userId: user.id },
-    include: { payment: true, user: true, trip: { include: { bus: true, route: true } } },
-  });
-  if (!booking) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
-  const unpaidActive = ["PENDING", "CONFIRMED"].includes(booking.status) && booking.payment?.status !== "PAID";
-  if (!unpaidActive && !["CANCELLED", "REFUNDED"].includes(booking.status)) return NextResponse.json({ error: "This booking cannot be deleted" }, { status: 400 });
-  if (booking.payment && ["CREATED", "PAID", "REFUND_PENDING"].includes(booking.payment.status)) {
-    return NextResponse.json({ error: "This payment is still being processed or has been paid. Keep the booking so it can be reconciled safely." }, { status: 409 });
+    if (booking.status === "PENDING" && booking.paymentStatus === "UNPAID" && booking.holdExpiresAt && booking.holdExpiresAt <= new Date()) {
+      await expireBookingHold(booking.id);
+      booking = await prisma.booking.findFirst({
+        where: { id: params.id, userId: user.id },
+        select: {
+          id: true, status: true, paymentStatus: true, refundStatus: true, holdExpiresAt: true, hiddenByUserAt: true,
+          payment: { select: { status: true } },
+          refundRequest: { select: { status: true } },
+          trip: { select: { departureTime: true } },
+        },
+      });
+      if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
+      if (booking.hiddenByUserAt) return NextResponse.json({ success: true, hidden: true }, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    const now = new Date();
+    const tripHasEnded = booking.trip.departureTime <= now
+      && ["CONFIRMED", "BOARDED", "COMPLETED"].includes(booking.status)
+      && booking.paymentStatus === "PAID"
+      && booking.payment?.status === "PAID";
+    const refundSettled = ["CANCELLED", "REFUNDED"].includes(booking.status)
+      && booking.refundStatus === "REFUNDED"
+      && booking.payment?.status === "REFUNDED"
+      && booking.refundRequest?.status === "PAID";
+    const expiredUnpaid = booking.status === "EXPIRED"
+      && booking.paymentStatus === "UNPAID"
+      && (!booking.payment || booking.payment.status === "FAILED");
+    if (!tripHasEnded && !refundSettled && !expiredUnpaid) {
+      return NextResponse.json({ error: "This booking is not eligible to be removed from your history yet." }, { status: 409 });
+    }
+
+    const eligibility: Prisma.BookingWhereInput = {
+      OR: [
+        {
+          status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] },
+          paymentStatus: "PAID",
+          payment: { is: { status: "PAID" } },
+          trip: { departureTime: { lte: now } },
+        },
+        {
+          status: { in: ["CANCELLED", "REFUNDED"] },
+          refundStatus: "REFUNDED",
+          payment: { is: { status: "REFUNDED" } },
+          refundRequest: { is: { status: "PAID" } },
+        },
+        {
+          status: "EXPIRED",
+          paymentStatus: "UNPAID",
+          OR: [{ payment: { is: null } }, { payment: { is: { status: "FAILED" } } }],
+        },
+      ],
+    };
+    const updated = await prisma.booking.updateMany({
+      where: { id: params.id, userId: user.id, hiddenByUserAt: null, ...eligibility },
+      data: { hiddenByUserAt: now },
+    });
+    if (updated.count === 1) return NextResponse.json({ success: true, hidden: true }, { headers: { "Cache-Control": "no-store" } });
+
+    const current = await prisma.booking.findFirst({ where: { id: params.id, userId: user.id }, select: { hiddenByUserAt: true } });
+    if (!current) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
+    if (current.hiddenByUserAt) return NextResponse.json({ success: true, hidden: true }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ error: "This booking is not eligible to be removed from your history yet." }, { status: 409 });
+  } catch (error) {
+    logRedactedError("Could not hide booking from user history", error);
+    return NextResponse.json({ error: "Could not remove booking from history." }, { status: 500 });
   }
-  const banUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-
-  await client.$transaction(async (tx) => {
-    await tx.seat.updateMany({ where: { bookingId: booking.id }, data: { bookingId: null } });
-    await tx.complaint.deleteMany({ where: { bookingId: booking.id } });
-    await tx.refundRequest.deleteMany({ where: { bookingId: booking.id } });
-    await tx.payment.deleteMany({ where: { bookingId: booking.id } });
-    await tx.seatReservation.deleteMany({ where: { bookingId: booking.id } });
-    if (unpaidActive) await tx.user.update({ where: { id: user.id }, data: { bannedUntil: banUntil } });
-    await tx.booking.delete({ where: { id: booking.id } });
-  });
-
-  if (unpaidActive) {
-    await notifyUnpaidBookingCancellation({ ownerPhone: booking.trip.bus.ownerPhone, bookingId: booking.id, customerName: booking.user.name, customerPhone: booking.user.phone, busNumber: booking.trip.bus.busNumber });
-    await connectMongo();
-    const admins = await client.user.findMany({ where: { role: "ADMIN" }, select: { id: true } });
-    await Notification.create({ userId: user.id, type: "BOOKING_CANCELLED", message: "Your unpaid booking was cancelled. Your account is suspended for 30 days because the bus owner was not contacted." });
-    await Notification.insertMany(admins.map((admin) => ({ userId: admin.id, type: "BOOKING_CANCELLED", message: `${booking.user.name} cancelled unpaid booking ${booking.id} without contacting the bus owner.` })));
-  }
-
-  return NextResponse.json({ success: true, banned: unpaidActive });
 }

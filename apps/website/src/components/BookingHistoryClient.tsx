@@ -12,6 +12,7 @@ type Booking = {
   id: string;
   status: string;
   paymentStatus: string;
+  refundStatus?: string;
   bookingCode: string | null;
   holdExpiresAt: string | null;
   totalAmount: number | string;
@@ -29,6 +30,21 @@ type Booking = {
 
 function formatBookingDate(value: string) {
   return formatDateTime(value);
+}
+
+function canHideBooking(booking: Booking, now: number) {
+  const tripHasEnded = Date.parse(booking.trip.departureTime) <= now
+    && ["CONFIRMED", "BOARDED", "COMPLETED"].includes(booking.status)
+    && booking.paymentStatus === "PAID"
+    && booking.payment?.status === "PAID";
+  const refundSettled = ["CANCELLED", "REFUNDED"].includes(booking.status)
+    && booking.refundStatus === "REFUNDED"
+    && booking.payment?.status === "REFUNDED"
+    && booking.refundRequest?.status === "PAID";
+  const expiredUnpaid = booking.status === "EXPIRED"
+    && booking.paymentStatus === "UNPAID"
+    && (!booking.payment || booking.payment.status === "FAILED");
+  return tripHasEnded || refundSettled || expiredUnpaid;
 }
 
 export default function BookingHistoryClient({ initialBookings }: { hindi?: boolean; initialBookings?: Booking[] }) {
@@ -115,12 +131,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
   }
 
   async function deleteBooking(id: string) {
-    const selected = bookings.find((booking) => booking.id === id);
-    const unpaidActive = Boolean(selected && ["PENDING", "CONFIRMED"].includes(selected.status) && selected.payment?.status !== "PAID");
-    const warning = unpaidActive
-      ? (hindi ? "बस मालिक से संपर्क किए बिना टिकट रद्द करने पर आपका खाता 30 दिनों के लिए निलंबित हो सकता है। क्या आप जारी रखना चाहते हैं?" : "Cancelling without contacting the bus owner may suspend your account for 30 days. Do you want to continue?")
-      : (hindi ? "क्या आप इस बुकिंग को इतिहास से हटाना चाहते हैं?" : "Remove this booking from your history?");
-    if (!window.confirm(warning)) return;
+    if (!window.confirm("Remove this ticket from your history? This cannot be undone from your side.")) return;
     setBusy(true);
     setMessage("");
     const response = await fetch(`/api/bookings/${id}`, { method: "DELETE" });
@@ -143,7 +154,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
         <div className="space-y-4">
           {bookings.map((booking) => {
             const canCancel = booking.status === "CONFIRMED" && booking.payment?.status === "PAID" && !booking.refundRequest;
-            const canDelete = ["CANCELLED", "REFUNDED"].includes(booking.status);
+            const canDelete = canHideBooking(booking, now);
             const cancellationStep = ({ REQUESTED: 1, PROCESSING: 2, APPROVED: 3, PAID: 4 } as Record<string, number>)[booking.refundRequest?.status ?? ""];
             const seats = booking.passengerInfo && typeof booking.passengerInfo === "object" && "seatNumbers" in booking.passengerInfo
               ? String((booking.passengerInfo as { seatNumbers?: string[] }).seatNumbers?.join(", ") || "-")
@@ -176,7 +187,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
                   {canCancel && <button type="button" onClick={() => { setSelectedBooking(booking.id); setCancelSeats(seatsFor(booking.id)); setCancelReason("CHANGE_OF_PLANS"); setCancelNote(""); setAcceptedCancelTerms(false); setMessage(""); }} className="rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60" disabled={busy}>{hindi ? "रद्द करने का अनुरोध" : "Request cancellation"}</button>}
                   {booking.status === "PENDING" && booking.paymentStatus === "UNPAID" && booking.holdExpiresAt && Date.parse(booking.holdExpiresAt) > now && <RazorpayCheckoutButton bookingId={booking.id} idempotencyKey={`history-pay-${booking.id}`} onSuccess={() => { setPaymentMessage(null); void refreshBookings(); }} onError={(text) => { setPaymentMessage({ bookingId: booking.id, text }); void refreshBookings(); }} />}
                   {["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status) && booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && <a href={`/ticket/${encodeURIComponent(booking.id)}`} className="rounded-lg border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50">{hindi ? "टिकट देखें" : "View ticket"}</a>}
-                  {canDelete && <button type="button" onClick={() => deleteBooking(booking.id)} className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60" disabled={busy}>{booking.status === "PENDING" ? (hindi ? "रद्द करें और हटाएं" : "Cancel & delete") : (hindi ? "इतिहास से हटाएं" : "Delete from history")}</button>}
+                  {canDelete && <button type="button" onClick={() => deleteBooking(booking.id)} className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60" disabled={busy}>Delete</button>}
                 </div>
                 {paymentMessage?.bookingId === booking.id && <p className="mt-3 text-sm text-red-700">{paymentMessage.text}</p>}
                 {expandedJourney === booking.id && (

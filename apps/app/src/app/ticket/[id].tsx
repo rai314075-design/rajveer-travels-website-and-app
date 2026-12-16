@@ -34,7 +34,9 @@ export default function TicketScreen() {
     retry: false,
   });
   const ticket = query.data?.ticket;
-  const showQr = Boolean(ticket?.qrToken) && ['CONFIRMED', 'CANCELLATION_REQUESTED'].includes(ticket?.status ?? '');
+  const boardedSeatNumbers = ticket?.boardedSeatNumbers ?? (ticket?.status === 'BOARDED' ? ticket.seatNumbers : []);
+  const remainingSeatNumbers = ticket?.remainingSeatNumbers ?? (ticket?.status === 'BOARDED' ? [] : ticket?.seatNumbers ?? []);
+  const showQr = Boolean(ticket?.qrToken) && remainingSeatNumbers.length > 0;
 
   useEffect(() => {
     if (!showQr) return;
@@ -74,11 +76,13 @@ export default function TicketScreen() {
       <Card>
         <Row label="Passenger" value={typeof ticket.passengerInfo === 'object' && ticket.passengerInfo && 'name' in ticket.passengerInfo ? String((ticket.passengerInfo as { name?: string }).name ?? 'Passenger') : 'Passenger'} />
         <Row label="Seats" value={ticket.seatNumbers.join(', ')} />
+        <Row label="Used" value={boardedSeatNumbers.length ? boardedSeatNumbers.join(', ') : 'None'} />
+        <Row label="Remaining" value={remainingSeatNumbers.length ? remainingSeatNumbers.join(', ') : 'None'} />
         <Row label="Departure" value={formatDateTime(ticket.trip.departureTime)} />
         <Row label="Amount" value={formatINR(ticket.totalAmount)} />
         <Row label="Ticket code" value={ticket.ticketCode} />
       </Card>
-      {ticket.status === 'BOARDED' && ticket.boardedAt ? <Notice tone="info">Already used at {formatDateTime(ticket.boardedAt)}.</Notice> : null}
+      {boardedSeatNumbers.length > 0 ? <Notice tone="info">Used seats: {boardedSeatNumbers.join(', ')}.</Notice> : null}
       {ticket.cancellation ? <Notice tone="warn">Refund: {ticket.cancellation.status}{ticket.cancellation.message ? ` · ${ticket.cancellation.message}` : ''}</Notice> : null}
       {journeyDetails.isLoading ? <Notice tone="info">Loading operator and route details…</Notice> : null}
       {journeyDetails.isError ? <Notice tone="warn">Operator and route details could not be loaded. Pull down to retry.</Notice> : null}

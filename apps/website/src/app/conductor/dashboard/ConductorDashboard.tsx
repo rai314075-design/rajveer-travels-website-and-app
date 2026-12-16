@@ -33,10 +33,13 @@ type ScanResult = {
   travelDate?: string;
   departureTime?: string;
   seats?: string[];
+  boardedSeatNumbers?: string[];
+  remainingSeatNumbers?: string[];
   seatTypes?: { seatNumber: string; type: string }[];
   amountPaid?: number;
   paymentStatus?: string;
   boardedAt?: string;
+  pickup?: { distanceFromStartKm?: number };
 };
 
 function localDate(date = new Date()) {
@@ -146,11 +149,11 @@ export default function ConductorDashboard() {
       const response = await fetch("/api/conductor/board", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookingId: scanResult.bookingId }),
+        body: JSON.stringify({ bookingId: scanResult.bookingId, stopDistanceKm: scanResult.pickup?.distanceFromStartKm ?? 0 }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not mark passenger boarded.");
-      setScanResult({ ...scanResult, boardedAt: data.boardedAt });
+      setScanResult({ ...scanResult, boardedAt: data.remainingSeatNumbers?.length ? undefined : data.boardedAt, boardedSeatNumbers: data.boardedSeatNumbers, remainingSeatNumbers: data.remainingSeatNumbers });
       setBookings((current) => current.map((booking) => booking.bookingId === scanResult.bookingId ? { ...booking, boardedAt: data.boardedAt, boardingStatus: "Boarded", status: "BOARDED" } : booking));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not mark passenger boarded.");
@@ -182,17 +185,13 @@ export default function ConductorDashboard() {
         <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">Boarding control</p><h1 className="mt-1 text-2xl font-bold text-gray-950">Conductor dashboard</h1></div>
         <div className="flex gap-4"><a href="/" className="text-sm font-semibold text-brand-700">View Rajveer Travels</a><form method="post" action="/api/logout"><button type="submit" className="text-sm font-semibold text-gray-600">Sign out</button></form></div>
       </header>
+      <a href="/conductor/todays-passengers" className="inline-flex rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white">Open per-seat passenger list</a>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
-      <section className="flex flex-wrap items-end gap-2 rounded-xl border border-gray-200 bg-white p-4">
-        <label className="min-w-[180px] flex-1 text-sm font-medium text-gray-700">Trip date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
-        <button onClick={() => shiftDate(-1)} className="rounded-lg border px-3 py-2 text-sm font-semibold">Previous day</button>
-        <button onClick={() => setDate(localDate())} className="rounded-lg border px-3 py-2 text-sm font-semibold">Today</button>
-        <button onClick={() => shiftDate(1)} className="rounded-lg border px-3 py-2 text-sm font-semibold">Next day</button>
-      </section>
+      <section className="rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-700">Trips are shown from 3 hours before to 2 hours after departure.</section>
 
       <section className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl bg-gray-950 p-5 text-white"><p className="text-sm text-gray-300">Trips on {date}</p><p className="mt-1 text-3xl font-bold">{trips.length}</p></div>
+        <div className="rounded-xl bg-gray-950 p-5 text-white"><p className="text-sm text-gray-300">Trips in the conductor window</p><p className="mt-1 text-3xl font-bold">{trips.length}</p></div>
         <div className="rounded-xl bg-brand-700 p-5 text-white"><p className="text-sm text-brand-100">Passengers expected</p><p className="mt-1 text-3xl font-bold">{expectedPassengers}</p></div>
       </section>
 
@@ -208,7 +207,7 @@ export default function ConductorDashboard() {
           ))}
           {trips.length === 0 && <p className="rounded-xl border border-dashed p-6 text-center text-sm text-gray-500">No trips for this date.</p>}
 
-          {selectedTrip && <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-4">
+          {selectedTrip && <section className="hidden">
             <h2 className="text-lg font-bold">Passenger list</h2>
             <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, phone, booking ID" className="w-full rounded-lg border px-3 py-2" />
             {filteredBookings.map((booking) => <article key={booking.bookingId} className="rounded-lg border p-3">
@@ -234,11 +233,12 @@ export default function ConductorDashboard() {
               <p className="text-center text-sm text-green-800">{scanResult.boardedAt ? "Ticket already boarded" : "Ticket is valid for boarding"}</p>
               <div className="space-y-1 break-words text-sm text-gray-800">
                 <p><strong>Passenger:</strong> {scanResult.customerName}</p><p><strong>Phone:</strong> {scanResult.phone || "—"}</p>
+                <p><strong>Already used seats:</strong> {scanResult.boardedSeatNumbers?.join(", ") || "None"} · <strong>Remaining:</strong> {scanResult.remainingSeatNumbers?.join(", ") || "None"}</p>
                 <p><strong>Bus:</strong> {scanResult.busNumber} · {scanResult.route?.source} → {scanResult.route?.destination}</p>
                 <p><strong>Date/time:</strong> {scanResult.travelDate ? new Date(scanResult.travelDate).toLocaleDateString() : ""} · {scanResult.departureTime ? new Date(scanResult.departureTime).toLocaleTimeString() : ""}</p>
                 <p><strong>Seats:</strong> {scanResult.seatTypes?.map((seat) => `${seat.seatNumber} (${seat.type})`).join(", ") || scanResult.seats?.join(", ")}</p><p><strong>Paid:</strong> Rs. {scanResult.amountPaid} · {scanResult.paymentStatus}</p>
               </div>
-              {!scanResult.boardedAt && <button disabled={busy} onClick={() => void markBoarded()} className="w-full rounded-lg bg-green-700 px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Updating..." : "Mark as boarded"}</button>}
+              {!!scanResult.remainingSeatNumbers?.length && <button disabled={busy} onClick={() => void markBoarded()} className="w-full rounded-lg bg-green-700 px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Updating..." : "Mark remaining seats boarded"}</button>}
             </> : <p className="text-center text-sm text-red-800">{scanResult.reason}</p>}
             <button onClick={() => { setScanResult(null); setManualToken(""); scanLock.current = false; }} className="w-full rounded-lg border border-current px-4 py-2 font-semibold">Scan next ticket</button>
           </article>}

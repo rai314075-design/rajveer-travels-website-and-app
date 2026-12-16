@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { isConductor } from "@/lib/isConductor";
+import { CONDUCTOR_PASSENGER_WINDOW } from "@/lib/todaysPassengers";
 import { conductorBusinessDate } from "@/lib/conductorDate";
 import { z } from "zod";
 import { isValidRecordId } from "@/lib/recordId";
@@ -21,11 +22,12 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
   const start = new Date(`${validatedDate.data}T00:00:00.000Z`);
   const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+  const now = new Date();
   const trip = await prisma.trip.findFirst({
     where: {
       id: params.id,
       isActive: true,
-      travelDate: { gte: start, lt: end },
+      departureTime: { gte: new Date(now.getTime() - CONDUCTOR_PASSENGER_WINDOW.beforeDepartureMs), lte: new Date(now.getTime() + CONDUCTOR_PASSENGER_WINDOW.afterDepartureMs) },
       ...(guard.user.role !== "SUPER_ADMIN" ? { busId: { in: guard.user.assignedBusIds } } : {}),
     },
     select: {

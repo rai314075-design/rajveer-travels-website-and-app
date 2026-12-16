@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { isConductor } from "@/lib/isConductor";
+import { CONDUCTOR_PASSENGER_WINDOW } from "@/lib/todaysPassengers";
 import { conductorBusinessDate } from "@/lib/conductorDate";
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
@@ -18,11 +19,12 @@ export async function GET(req: NextRequest) {
   if (!parsedDate.success) return NextResponse.json({ error: "date must be a valid YYYY-MM-DD date." }, { status: 400 });
   const start = new Date(`${parsedDate.data}T00:00:00.000Z`);
   const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+  const now = new Date();
 
   const trips = await prisma.trip.findMany({
     where: {
       isActive: true,
-      travelDate: { gte: start, lt: end },
+      departureTime: { gte: new Date(now.getTime() - CONDUCTOR_PASSENGER_WINDOW.beforeDepartureMs), lte: new Date(now.getTime() + CONDUCTOR_PASSENGER_WINDOW.afterDepartureMs) },
       ...(guard.user.role !== "SUPER_ADMIN" ? { busId: { in: guard.user.assignedBusIds } } : {}),
     },
     select: {

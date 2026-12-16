@@ -22,15 +22,25 @@ export async function POST(req: NextRequest) {
 
   const booking = await prisma.booking.findFirst({
     where: { id: parsed.data.bookingId, userId: user.id, status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } },
-    include: { payment: true, trip: { include: { bus: true, route: true } } },
+    include: { payment: true, boardingRecords: { select: { id: true } }, trip: { include: { bus: true, route: true } } },
   });
   if (!booking || !booking.payment || booking.payment.status !== "PAID") return NextResponse.json({ error: "A paid booking is required for a refund" }, { status: 400 });
+  if (booking.boardingRecords.length) return NextResponse.json({ error: "A booking with boarded passengers cannot be cancelled or refunded.", code: "ALREADY_BOARDED" }, { status: 409 });
 
   const hoursUntilDeparture = (booking.trip.departureTime.getTime() - Date.now()) / (1000 * 60 * 60);
   if (hoursUntilDeparture <= 0) return NextResponse.json({ error: "This trip has already departed and cannot be cancelled" }, { status: 400 });
   const lastMinute = hoursUntilDeparture <= 24;
   const requestedAmount = lastMinute ? booking.totalAmount.mul(0.5) : booking.totalAmount;
-  const refund = await prisma.refundRequest.create({ data: { userId: user.id, bookingId: booking.id, upiId: parsed.data.upiId, amount: requestedAmount } });
+  const refund = await prisma.$transaction(async (tx) => {
+      if (await tx.boardingRecord.count({ where: { bookingId: booking.id } })) throw new Error("BOOKING_ALREADY_PARTIALLY_BOARDED");
+      return tx.refundRequest.create({ data: { userId: user.id, bookingId: booking.id, upiId: parsed.data.upiId, amount: requestedAmount } });
+    }, { isolationLevel: "Serializable" }).catch((error: unknown) => {
+    if (error instanceof Error && error.message === "BOOKING_ALREADY_PARTIALLY_BOARDED" || typeof error === "object" && error !== null && "code" in error && error.code === "P2034") {
+      return null;
+    }
+    throw error;
+  });
+  if (!refund) return NextResponse.json({ error: "A booking with boarded passengers cannot be cancelled or refunded.", code: "ALREADY_BOARDED" }, { status: 409 });
   await notifyAdminsByEmailAndSms("New cancellation request", `Cancellation request ${refund.id}\nCustomer: ${user.name}\nCustomer email: ${user.email}\nCustomer phone: ${user.phone || "Not provided"}\nBooking: ${booking.id}\nRequested refund: INR ${requestedAmount}\nPolicy: ${lastMinute ? "Cancellation within 24 hours of departure: 50% refund" : "Cancellation before the last 24 hours: admin review"}\nUPI: ${refund.upiId}`);
   return NextResponse.json({ success: true, refundId: refund.id }, { status: 201 });
 }

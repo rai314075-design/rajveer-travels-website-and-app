@@ -6,6 +6,10 @@ import { verifyTicketQr } from "@/lib/ticket";
 import { ownedBookingWhere } from "@/lib/ownership";
 import { ticketScanIpLimiter, ticketScanUserLimiter } from "@/lib/rate-limiter";
 import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
+import { boardSeatsAtomically, getBoardingState } from "@/lib/boarding";
+import { BoardingConflictError } from "@/lib/boarding";
+import { Prisma } from "@prisma/client";
+import { hasAllowedMutationOrigin } from "@/lib/mutationOrigin";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +37,7 @@ async function writeScanLog(input: {
 export async function POST(req: NextRequest) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return NextResponse.json({ error: auth.message }, { status: auth.status });
+  if (!hasAllowedMutationOrigin(req)) return NextResponse.json({ error: "Request origin is not allowed." }, { status: 403 });
   const limited = await enforceUserAndIpRateLimits(auth.user.id, ticketScanUserLimiter, ticketScanIpLimiter);
   if (limited) return limited;
 
@@ -73,6 +78,7 @@ export async function POST(req: NextRequest) {
       payment: { select: { status: true } },
       trip: { include: { bus: true, route: true, journeyState: true } },
       seats: { select: { seatNumber: true } },
+      boardingRecords: { select: { seatNumber: true, boardedAt: true, boardedBy: true } },
     },
   });
 
@@ -115,10 +121,9 @@ export async function POST(req: NextRequest) {
     return reject("Ticket does not belong to the selected trip");
   }
 
-  if (booking.status === "BOARDED" || booking.boardedAt) {
-    return reject("Ticket has already been boarded", "DUPLICATE");
-  }
-  if (booking.status !== "CONFIRMED") {
+  const boardingState = getBoardingState({ seatNumbers, records: booking.boardingRecords, legacyStatus: booking.status, legacyBoardedAt: booking.boardedAt, legacyBoardedBy: booking.boardedBy });
+  if (boardingState.allBoarded) return reject("Ticket has already been used", "DUPLICATE");
+  if (booking.status !== "CONFIRMED" && booking.status !== "BOARDED") {
     return reject(`Ticket is ${booking.status.toLowerCase()}`);
   }
   if (booking.paymentStatus !== "PAID" || booking.payment?.status !== "PAID") {
@@ -136,33 +141,21 @@ export async function POST(req: NextRequest) {
 
   const now = new Date();
   const manualReason = qrPayload ? null : parsed.data.manualReason!.trim();
-  const boarded = await prisma.$transaction(async (tx) => {
+  let boarded: "STATE_MISSING" | "BOARDED_PARTIAL" | "BOARDED";
+  try {
+  boarded = await prisma.$transaction(async (tx) => {
     const journeyState = await tx.tripJourneyState.findUnique({
       where: { tripId: booking.tripId },
     });
     if (!journeyState) return "STATE_MISSING" as const;
 
-    const update = await tx.booking.updateMany({
-      where: { id: booking.id, status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } }, boardedAt: null },
-      data: { status: "BOARDED", boardedAt: now, boardedBy: auth.user.id, scannedById: auth.user.id },
-    });
-    if (update.count !== 1) return "DUPLICATE" as const;
-
-    await tx.boardingRecord.createMany({
-      data: seatNumbers.map((seatNumber) => ({
-        bookingId: booking.id,
-        seatNumber,
-        boardedAt: now,
-        boardedBy: auth.user.id,
-        manualReason,
-      })),
-    });
+    const boardResult = await boardSeatsAtomically(tx, { bookingId: booking.id, seatNumbers: boardingState.remainingSeatNumbers, allSeatNumbers: seatNumbers, actorId: auth.user.id, manualReason, now });
     await tx.scanLog.create({
       data: {
         ticketCode: booking.bookingCode ?? booking.ticketCode ?? booking.id,
         bookingId: booking.id,
-        result: "BOARDED",
-        reason: manualReason ?? "Signed QR ticket",
+        result: boardResult.allBoarded ? "BOARDED" : "BOARDED_PARTIAL",
+        reason: `${manualReason ?? "Signed QR ticket"}; boarded seats ${boardingState.remainingSeatNumbers.join(", ")}`,
         scannedBy: auth.user.id,
         ip,
       },
@@ -185,11 +178,16 @@ export async function POST(req: NextRequest) {
         });
       }
     }
-    return "BOARDED" as const;
-  });
+    return boardResult.allBoarded ? "BOARDED" as const : "BOARDED_PARTIAL" as const;
+  }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    if (error instanceof BoardingConflictError || error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2002" || error.code === "P2034")) {
+      return reject("One or more seats have already been boarded. Refresh and retry.", "DUPLICATE");
+    }
+    throw error;
+  }
 
   if (boarded === "STATE_MISSING") return reject("Trip status is unavailable. Please contact an administrator.");
-  if (boarded === "DUPLICATE") return reject("Ticket has already been boarded", "DUPLICATE");
 
   const passengerInfo = booking.passengerInfo;
   const passengerName =
@@ -200,10 +198,11 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({
     success: true,
-    message: "Passenger checked in successfully",
+    message: boardingState.boardedSeatNumbers.length ? `Remaining passengers checked in; already used seats: ${boardingState.boardedSeatNumbers.join(", ")}` : "Passenger checked in successfully",
     passenger: passengerName,
     phone: booking.user.phone,
     seatNumber: seatNumbers.join(", "),
+    boardedSeatNumbers: [...boardingState.boardedSeatNumbers, ...boardingState.remainingSeatNumbers],
     trip: {
       bus: { busNumber: booking.trip.bus.busNumber },
       route: {

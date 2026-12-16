@@ -12,6 +12,21 @@ import { colors } from '@/lib/theme';
 import { BookingListSchema, BookingPaymentStateSchema, type Booking } from '@rajveer/shared';
 import { payForBooking } from '@/lib/payments';
 
+function canHideBooking(booking: Booking, now: number) {
+  const tripHasEnded = Date.parse(booking.trip.departureTime) <= now
+    && ['CONFIRMED', 'BOARDED', 'COMPLETED'].includes(booking.status)
+    && booking.paymentStatus === 'PAID'
+    && booking.payment?.status === 'PAID';
+  const refundSettled = ['CANCELLED', 'REFUNDED'].includes(booking.status)
+    && booking.refundStatus === 'REFUNDED'
+    && booking.payment?.status === 'REFUNDED'
+    && booking.refundRequest?.status === 'PAID';
+  const expiredUnpaid = booking.status === 'EXPIRED'
+    && booking.paymentStatus === 'UNPAID'
+    && (!booking.payment || booking.payment.status === 'FAILED');
+  return tripHasEnded || refundSettled || expiredUnpaid;
+}
+
 export default function Bookings() {
   const t = useT();
   const { view } = useLocalSearchParams<{ view?: string }>();
@@ -20,7 +35,7 @@ export default function Bookings() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ['bookings'],
-    queryFn: () => api(`/api/bookings${showingHistory ? '?status=CANCELLED' : ''}`, { schema: BookingListSchema }),
+    queryFn: () => api('/api/bookings', { schema: BookingListSchema }),
     enabled: Boolean(user),
   });
   const [cancelId, setCancelId] = useState<string | null>(null);
@@ -103,8 +118,7 @@ export default function Bookings() {
   });
 
   const confirmDelete = (b: Booking) => {
-    const unpaidActive = ['PENDING', 'CONFIRMED'].includes(b.status) && b.payment?.status !== 'PAID';
-    Alert.alert(t('bookingHistory'), unpaidActive ? t('confirmUnpaid') : t('confirmDelete'), [
+    Alert.alert(t('bookingHistory'), 'Remove this ticket from your history? This cannot be undone from your side.', [
       { text: t('cancel'), style: 'cancel' },
       { text: t('remove'), style: 'destructive', onPress: () => remove.mutate(b.id) },
     ]);
@@ -128,7 +142,7 @@ export default function Bookings() {
       {visibleBookings.map((b) => {
         const isPaid = b.paymentStatus === 'PAID' && b.payment?.status === 'PAID';
         const canCancel = b.status === 'CONFIRMED' && isPaid && !b.refundRequest;
-        const canDelete = ['CANCELLED', 'REFUNDED'].includes(b.status);
+        const canDelete = canHideBooking(b, now);
         const cancellationStep = ({ REQUESTED: 1, PROCESSING: 2, APPROVED: 3, PAID: 4 } as Record<string, number>)[b.refundRequest?.status ?? ''];
         const holdSecondsRemaining = b.holdExpiresAt ? Math.max(0, Math.ceil((Date.parse(b.holdExpiresAt) - now) / 1000)) : 0;
         const canPay = b.status === 'PENDING' && b.paymentStatus === 'UNPAID' && holdSecondsRemaining > 0;
@@ -157,7 +171,7 @@ export default function Bookings() {
               {canCancel ? <Button small variant="amber" title={t('requestCancel')} onPress={() => { setCancelId(b.id); setCancelSeats((b.passengerInfo as { seatNumbers?: string[] }).seatNumbers ?? []); setCancelReason('CHANGE_OF_PLANS'); setCancelNote(''); setAcceptedCancelTerms(false); setMessage(null); }} /> : null}
               {canPay ? <Button small title={pay.isPending ? 'Opening secure checkout…' : 'Pay now'} loading={pay.isPending} onPress={() => pay.mutate(b.id)} /> : null}
               {['CONFIRMED', 'CANCELLATION_REQUESTED', 'BOARDED', 'COMPLETED'].includes(b.status) && isPaid ? <Button small variant="outline" title="View ticket" onPress={() => router.push(`/ticket/${b.id}`)} /> : null}
-              {canDelete ? <Button small variant="danger" title={b.status === 'PENDING' ? t('cancelDelete') : t('deleteHistory')} disabled={remove.isPending} onPress={() => confirmDelete(b)} /> : null}
+              {canDelete ? <Button small variant="danger" title="Delete" disabled={remove.isPending} onPress={() => confirmDelete(b)} /> : null}
               <Button small variant="outline" title={t('reportIssue')} onPress={() => router.push({ pathname: '/support', params: { bookingId: b.id } })} />
             </View>
 

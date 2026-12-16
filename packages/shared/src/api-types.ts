@@ -212,6 +212,7 @@ export const BookingDetailSchema = z.object({
   bookingCode: z.string().optional(),
   status: z.enum(["PENDING", "CONFIRMED", "CANCELLATION_REQUESTED", "REFUND_PROCESSING", "FAILED", "BOARDED", "COMPLETED", "CANCELLED", "REFUNDED", "EXPIRED"]),
   paymentStatus: z.enum(["UNPAID", "PAID", "FAILED", "REFUNDED"]).optional(),
+  refundStatus: z.string().optional(),
   holdExpiresAt: z.string().nullable().optional(),
   totalAmount: z.union([z.string(), z.number()]),
   createdAt: z.string(),

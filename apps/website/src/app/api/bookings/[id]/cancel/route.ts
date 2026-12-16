@@ -23,8 +23,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const user = await getCustomSession();
   if (!user) return NextResponse.json({ error: "Log in to view the refund estimate", code: "UNAUTHENTICATED" }, { status: 401 });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID" }, { status: 400 });
-  const booking = await prisma.booking.findFirst({ where: { id: params.id, userId: user.id, status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } }, include: { seats: { select: { seatNumber: true } }, priceBreakdown: { select: { seatNumber: true, total: true } }, trip: { select: { departureTime: true } } } });
+  const booking = await prisma.booking.findFirst({ where: { id: params.id, userId: user.id, status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } }, include: { seats: { select: { seatNumber: true } }, boardingRecords: { select: { id: true } }, priceBreakdown: { select: { seatNumber: true, total: true } }, trip: { select: { departureTime: true } } } });
   if (!booking) return NextResponse.json({ error: "A paid booking is required", code: "NOT_CANCELLABLE" }, { status: 404 });
+  if (booking.boardingRecords.length) return NextResponse.json({ error: "A booking with boarded passengers cannot be cancelled or refunded.", code: "ALREADY_BOARDED" }, { status: 409 });
   const selectedSeats = new URL(req.url).searchParams.get("seats")?.split(",").filter(Boolean) ?? booking.seats.map((seat) => seat.seatNumber);
   const current = booking.seats.map((seat) => seat.seatNumber);
   if (!selectedSeats.length || new Set(selectedSeats).size !== selectedSeats.length || selectedSeats.some((seat) => !current.includes(seat))) return NextResponse.json({ error: "Select seats from this booking", code: "INVALID_SEATS" }, { status: 400 });
@@ -49,10 +50,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "Choose a reason, add a note for Other, and accept the cancellation terms." }, { status: 400 });
   }
 
+  const ownedBooking = await prisma.booking.findFirst({ where: { id: params.id, userId: user.id }, select: { id: true, boardingRecords: { select: { id: true } } } });
+  if (!ownedBooking) return NextResponse.json({ error: "A paid booking is required" }, { status: 404 });
+  if (ownedBooking.boardingRecords.length) return NextResponse.json({ error: "A booking with boarded passengers cannot be cancelled or refunded.", code: "ALREADY_BOARDED" }, { status: 409 });
   const existingRequest = await prisma.refundRequest.findUnique({ where: { bookingId: params.id } });
-  if (existingRequest?.userId === user.id) {
-    return NextResponse.json({ success: true, refundId: existingRequest.id, amount: existingRequest.amount.toString(), existing: true });
-  }
+  if (existingRequest?.userId === user.id) return NextResponse.json({ success: true, refundId: existingRequest.id, amount: existingRequest.amount.toString(), existing: true });
 
   const booking = await prisma.booking.findFirst({
     where: { id: params.id, userId: user.id, status: { in: ["CONFIRMED", "CANCELLATION_REQUESTED"] }, paymentStatus: "PAID", payment: { is: { status: "PAID" } } },
@@ -86,7 +88,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const isFullCancellation = selectedSeats.length === currentSeatNumbers.length;
   const reason = parsed.data.reason ?? "OTHER";
   let wasCreated = true;
+  let boardingConflict = false;
   const refund = await prisma.$transaction(async (tx) => {
+    if (await tx.boardingRecord.count({ where: { bookingId: booking.id } })) throw new Error("BOOKING_ALREADY_PARTIALLY_BOARDED");
     const updated = await tx.booking.updateMany({ where: { id: booking.id, userId: user.id, status: "CONFIRMED" }, data: {
       status: "CANCELLATION_REQUESTED", cancellationReason: reason,
       cancellationNote: parsed.data.note ?? null, cancellationRequestedAt: new Date(), refundAmount: amount,
@@ -100,14 +104,17 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     } });
     await tx.bookingAuditLog.create({ data: { bookingId: booking.id, userId: user.id, action: isFullCancellation ? "FULL_CANCELLATION_REQUESTED" : "PARTIAL_CANCELLATION_REQUESTED", metadata: { seatNumbers: selectedSeats, amount: amount.toString(), reason } } });
     return request;
-  }).catch(async (error: unknown) => {
+  }, { isolationLevel: "Serializable" }).catch(async (error: unknown) => {
     const code = (error as { code?: string })?.code;
+    if (error instanceof Error && error.message === "BOOKING_ALREADY_PARTIALLY_BOARDED") { boardingConflict = true; return null; }
+    if (code === "P2034") { wasCreated = false; return prisma.refundRequest.findFirst({ where: { bookingId: booking.id, userId: user.id } }); }
     if (code === "P2002" || (error instanceof Error && error.message === "CANCELLATION_REQUEST_RACE")) {
       wasCreated = false;
       return prisma.refundRequest.findFirst({ where: { bookingId: booking.id, userId: user.id } });
     }
     throw error;
   });
+  if (boardingConflict) return NextResponse.json({ error: "A booking with boarded passengers cannot be cancelled or refunded.", code: "ALREADY_BOARDED" }, { status: 409 });
   if (!refund) return NextResponse.json({ error: "Cancellation request could not be created. Refresh and try again.", code: "REQUEST_CONFLICT" }, { status: 409 });
   if (!wasCreated) return NextResponse.json({ success: true, refundId: refund.id, amount: refund.amount.toString(), existing: true });
   await notifyCancellationRequest({ busOwnerAdminId: booking.trip.bus.ownerId, busOwnerPhone: booking.trip.bus.ownerPhone, bookingId: booking.id, customerName: user.name, customerEmail: user.email, customerPhone: user.phone || null, busNumber: booking.trip.bus.busNumber, source: booking.trip.route.source, destination: booking.trip.route.destination, departureTime: booking.trip.departureTime });

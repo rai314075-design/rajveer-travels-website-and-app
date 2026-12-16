@@ -15,6 +15,8 @@ type Ticket = {
     route: { source: string; destination: string; pickupPoint: string | null; dropPoint: string | null };
   };
   seatNumbers: string[];
+  boardedSeatNumbers: string[];
+  remainingSeatNumbers: string[];
   qrToken?: string;
   boardedAt: string | null;
 };
@@ -37,13 +39,13 @@ export default function TicketPage({ bookingId }: { bookingId: string }) {
   }, [bookingId]);
 
   useEffect(() => {
-    if (!ticket?.qrToken || ticket.status !== "CONFIRMED") return;
+    if (!ticket?.qrToken || ticket.remainingSeatNumbers.length === 0) return;
     let active = true;
     QRCode.toDataURL(ticket.qrToken, { width: 280, margin: 2, errorCorrectionLevel: "M" })
       .then((value) => { if (active) setQr(value); })
       .catch(() => { if (active) setError("Could not display the ticket QR code."); });
     return () => { active = false; };
-  }, [ticket?.qrToken, ticket?.status]);
+  }, [ticket?.qrToken, ticket?.remainingSeatNumbers.length]);
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-3 py-6 sm:px-6 sm:py-10">
@@ -61,15 +63,17 @@ export default function TicketPage({ bookingId }: { bookingId: string }) {
           <p><strong>Ticket:</strong> {ticket.ticketCode}</p>
           <p><strong>Status:</strong> {ticket.status}</p>
           <p><strong>Seats:</strong> {ticket.seatNumbers.join(", ")}</p>
+          <p><strong>Used:</strong> {ticket.boardedSeatNumbers.length ? ticket.boardedSeatNumbers.join(", ") : "None"}</p>
+          <p><strong>Remaining:</strong> {ticket.remainingSeatNumbers.length ? ticket.remainingSeatNumbers.join(", ") : "None"}</p>
           <p><strong>Amount paid:</strong> Rs. {ticket.totalAmount}</p>
           <p><strong>Bus type:</strong> {ticket.trip.bus.type.replace(/_/g, " ")}</p>
         </section>
-        {ticket.status === "CONFIRMED" && qr && <section className="flex flex-col items-center gap-3 rounded-2xl border bg-white p-5 text-center">
+        {ticket.remainingSeatNumbers.length > 0 && qr && <section className="flex flex-col items-center gap-3 rounded-2xl border bg-white p-5 text-center">
           <h2 className="font-bold">Show this QR code when boarding</h2>
           <img src={qr} alt="Signed ticket QR code" className="h-64 w-64 max-w-full" />
           <p className="max-w-sm text-xs text-gray-500">This QR contains a signed ticket identifier only, not passenger details.</p>
         </section>}
-        {ticket.boardedAt && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-800">Boarded at {new Date(ticket.boardedAt).toLocaleString()}.</p>}
+        {ticket.boardedSeatNumbers.length > 0 && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-800">Used seats: {ticket.boardedSeatNumbers.join(", ")}.</p>}
       </>}
     </main>
   );

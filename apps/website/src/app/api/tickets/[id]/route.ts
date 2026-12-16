@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { signTicketQr } from "@/lib/ticket";
 import { isValidRecordId } from "@/lib/recordId";
+import { getBoardingState } from "@/lib/boarding";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
     },
     include: {
       seats: { select: { seatNumber: true } },
+      boardingRecords: { select: { seatNumber: true, boardedAt: true, boardedBy: true } },
       ticket: { select: { qrToken: true, pnr: true } },
       refundRequest: { select: { status: true, amount: true, adminMessage: true } },
       trip: {
@@ -41,6 +43,13 @@ export async function GET(_request: Request, { params }: { params: { id: string 
     : Array.isArray(savedSeatNumbers) ? savedSeatNumbers.filter((seat): seat is string => typeof seat === "string") : [];
   const ticketCode = booking.bookingCode;
   if (!ticketCode) return NextResponse.json({ error: "Confirmed ticket code is unavailable" }, { status: 409 });
+  const boardingState = getBoardingState({
+    seatNumbers,
+    records: booking.boardingRecords,
+    legacyStatus: booking.status,
+    legacyBoardedAt: booking.boardedAt,
+    legacyBoardedBy: booking.boardedBy,
+  });
   let qrToken = booking.ticket?.qrToken;
   if (!qrToken) {
     qrToken = await signTicketQr({
@@ -80,6 +89,8 @@ export async function GET(_request: Request, { params }: { params: { id: string 
         : null,
       trip: booking.trip,
       seatNumbers,
+      boardedSeatNumbers: boardingState.boardedSeatNumbers,
+      remainingSeatNumbers: boardingState.remainingSeatNumbers,
       qrToken,
     },
   });

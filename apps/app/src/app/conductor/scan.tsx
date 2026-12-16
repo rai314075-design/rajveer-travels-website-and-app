@@ -19,6 +19,8 @@ type ScanResult = {
   travelDate?: string;
   departureTime?: string;
   seats?: string[];
+  boardedSeatNumbers?: string[];
+  remainingSeatNumbers?: string[];
   seatTypes?: { seatNumber: string; type: string }[];
   amountPaid?: number;
   paymentStatus?: string;
@@ -70,8 +72,8 @@ export default function ConductorScanScreen() {
     setBusy(true);
     setError("");
     try {
-      const data = await api<{ boardedAt: string }>("/api/conductor/board", { method: "POST", body: { bookingId: result.bookingId, stopDistanceKm: Number(stopDistanceKm) } });
-      setResult({ ...result, boardedAt: data.boardedAt });
+      const data = await api<{ boardedAt: string; boardedSeatNumbers: string[]; remainingSeatNumbers: string[] }>("/api/conductor/board", { method: "POST", body: { bookingId: result.bookingId, stopDistanceKm: Number(stopDistanceKm) } });
+      setResult({ ...result, boardedAt: data.remainingSeatNumbers.length ? undefined : data.boardedAt, boardedSeatNumbers: data.boardedSeatNumbers, remainingSeatNumbers: data.remainingSeatNumbers });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not mark as boarded.");
     } finally {
@@ -112,15 +114,16 @@ export default function ConductorScanScreen() {
         <Card style={{ gap: 10, borderColor: result.valid ? colors.green200 : colors.red200 }}>
           <Text style={{ textAlign: "center", fontSize: 28, fontWeight: "900", color: result.valid ? colors.green700 : colors.red700 }}>{result.valid ? "VALID" : "INVALID"}</Text>
           {result.valid ? <>
-            <Text style={{ textAlign: "center", color: colors.green700 }}>{result.boardedAt ? "Already boarded" : "Ready for boarding"}</Text>
+            <Text style={{ textAlign: "center", color: colors.green700 }}>{result.remainingSeatNumbers?.length === 0 ? "All seats already used" : result.boardedSeatNumbers?.length ? "Partially boarded" : "Ready for boarding"}</Text>
             <Text style={{ color: colors.gray700 }}>Passenger: {result.customerName}</Text>
             <Text style={{ color: colors.gray700 }}>Phone: {result.phone || "—"}</Text>
             <Text style={{ color: colors.gray700 }}>Bus: {result.busNumber} · {result.route?.source} → {result.route?.destination}</Text>
             <Text style={{ color: colors.gray700 }}>Date/time: {result.travelDate ? new Date(result.travelDate).toLocaleDateString() : "—"} · {result.departureTime ? formatDateTime(result.departureTime) : "—"}</Text>
             <Text style={{ color: colors.gray700 }}>Seats: {result.seats?.map((seat) => `${seat} (${result.seatTypes?.find((item) => item.seatNumber === seat)?.type ?? "Seat"})`).join(", ")}</Text>
             <Text style={{ color: colors.gray700 }}>Boarding: {result.pickup?.name || "Route start"} · Drop: {result.drop?.name || "Route end"}</Text>
+            <Text style={{ color: colors.gray700 }}>Already used seats: {result.boardedSeatNumbers?.join(", ") || "None"} · Remaining: {result.remainingSeatNumbers?.join(", ") || "None"}</Text>
             <Text style={{ color: colors.gray700 }}>Paid: {formatINR(result.amountPaid ?? 0)} · {result.paymentStatus}</Text>
-            {!result.boardedAt ? <Button title="Mark as boarded" loading={busy} onPress={() => void markBoarded()} /> : null}
+            {!!result.remainingSeatNumbers?.length ? <Button title="Mark remaining seats boarded" loading={busy} onPress={() => void markBoarded()} /> : null}
           </> : <Text style={{ textAlign: "center", color: colors.red700 }}>{result.reason}</Text>}
           <Button title="Scan next ticket" variant="outline" onPress={() => { setResult(null); setManualToken(""); scanLock.current = false; }} />
         </Card>

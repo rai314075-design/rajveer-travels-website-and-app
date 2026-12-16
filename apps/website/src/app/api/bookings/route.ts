@@ -49,6 +49,7 @@ export async function GET(req: Request) {
     const rows = await client.booking.findMany({
       where: {
         userId: sessionUser.id,
+        hiddenByUserAt: null,
         ...(validStatus ? { status: { in: [validStatus] } } : {}),
       },
       orderBy: { createdAt: "desc" },
@@ -56,6 +57,7 @@ export async function GET(req: Request) {
         id: true,
         status: true,
         paymentStatus: true,
+        refundStatus: true,
         bookingCode: true,
         holdExpiresAt: true,
         payment: { select: { status: true } },
