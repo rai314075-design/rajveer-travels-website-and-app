@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { verifyPaymentCheckoutToken } from "@/lib/paymentCheckoutToken";
+import { verifyPaymentCheckoutToken, type PaymentCheckoutClaims } from "@/lib/paymentCheckoutToken";
 import { confirmRazorpayPayment, PaymentConfirmationError } from "@/lib/bookingPayment";
 import { fetchRazorpayPayment, verifyRazorpaySignature } from "@/lib/razorpay";
 import { invalidateSeatCache } from "@/lib/redis";
@@ -10,13 +10,20 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const token = req.nextUrl.searchParams.get("token") ?? "";
+  let claims: PaymentCheckoutClaims;
   try {
-    const claims = await verifyPaymentCheckoutToken(token);
-    const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: claims.orderId } });
-    if (!payment || payment.bookingId !== claims.bookingId || payment.status === "PAID") return NextResponse.json({ error: "Checkout is no longer available" }, { status: 409 });
-    return NextResponse.json({ keyId: process.env.RAZORPAY_KEY_ID, orderId: claims.orderId, amount: Math.round(Number(payment.amount) * 100), currency: "INR", bookingId: claims.bookingId }, { headers: { "Cache-Control": "no-store" } });
+    claims = await verifyPaymentCheckoutToken(token);
   } catch {
     return NextResponse.json({ error: "Payment checkout link expired. Return to the app and try again." }, { status: 401 });
+  }
+
+  try {
+    const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: claims.orderId }, include: { booking: { select: { userId: true } } } });
+    if (!payment || payment.bookingId !== claims.bookingId || payment.booking.userId !== claims.userId || payment.status === "PAID") return NextResponse.json({ error: "Checkout is no longer available" }, { status: 409 });
+    return NextResponse.json({ keyId: process.env.RAZORPAY_KEY_ID, orderId: claims.orderId, amount: Math.round(Number(payment.amount) * 100), currency: "INR", bookingId: claims.bookingId }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("Unable to load hosted checkout", error);
+    return NextResponse.json({ error: "Payment checkout is temporarily unavailable" }, { status: 503 });
   }
 }
 

@@ -9,6 +9,7 @@ import { nanoid } from "nanoid";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
 
 export class PaymentConfirmationError extends Error {}
+export class DuplicatePaymentConfirmationError extends PaymentConfirmationError {}
 
 export async function expireBookingHold(bookingId: string) {
   const now = new Date();
@@ -88,7 +89,7 @@ export async function confirmRazorpayPayment(input: {
     });
     if (!payment) throw new PaymentConfirmationError("Payment order not found");
     if (payment.status === "PAID") {
-      if (payment.razorpayPaymentId !== input.paymentId) throw new PaymentConfirmationError("Order was paid with a different payment");
+      if (payment.razorpayPaymentId !== input.paymentId) throw new DuplicatePaymentConfirmationError("Order was paid with a different payment");
       if (!payment.booking.bookingCode || payment.booking.paymentStatus !== "PAID") {
         throw new PaymentConfirmationError("Paid booking is missing its confirmed ticket data");
       }

@@ -53,13 +53,15 @@ export default async function SettingsPage() {
           </span>
           <span className="text-brand-700">Open</span>
         </a>
-        <a href="/api/logout" className="flex items-center justify-between p-5 text-red-700 hover:bg-red-50">
-          <span>
-            <strong className="block">Log out</strong>
-            <span className="text-sm text-red-600">End your current session.</span>
-          </span>
-          <span>Sign out</span>
-        </a>
+        <form method="post" action="/api/logout">
+          <button type="submit" className="flex w-full items-center justify-between p-5 text-left text-red-700 hover:bg-red-50">
+            <span>
+              <strong className="block">Log out</strong>
+              <span className="text-sm text-red-600">End your current session.</span>
+            </span>
+            <span>Sign out</span>
+          </button>
+        </form>
       </div>
 
       <BookingHistoryClient initialBookings={bookings as any} />

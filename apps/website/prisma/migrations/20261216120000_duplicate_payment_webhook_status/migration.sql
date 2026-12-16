@@ -1,0 +1,1 @@
+ALTER TYPE "PaymentWebhookStatus" ADD VALUE 'DUPLICATE_PAYMENT';

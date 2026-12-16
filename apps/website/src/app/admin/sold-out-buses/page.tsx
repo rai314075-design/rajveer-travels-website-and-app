@@ -7,7 +7,7 @@ export default async function AdminSoldOutBusesPage() {
   const sessionUser = await getCustomSession();
   if (!sessionUser) redirect("/");
   const admin = await prisma.user.findUnique({ where: { id: sessionUser.id }, select: { role: true } });
-  if (admin?.role !== "ADMIN" && admin?.role !== "SUPER_ADMIN") redirect("/");
+  if (admin?.role !== "SUPER_ADMIN") redirect("/");
 
   const buses = await prisma.bus.findMany({
     where: { isSoldOut: true },

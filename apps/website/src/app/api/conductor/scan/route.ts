@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   const isQr = token.split(".").length === 3;
   let payload: Awaited<ReturnType<typeof verifyTicketQr>> | null = null;
   if (isQr) {
-    if (!process.env.TICKET_QR_SECRET && !process.env.JWT_SECRET) {
+    if (!process.env.TICKET_QR_SECRET) {
       return NextResponse.json({ error: "Ticket QR verification is not configured." }, { status: 503 });
     }
     try {

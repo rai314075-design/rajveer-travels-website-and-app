@@ -663,4 +663,5 @@ enum PaymentWebhookStatus {
   RECEIVED
   PROCESSED
   FAILED
+  DUPLICATE_PAYMENT
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyRazorpayWebhookSignature } from "@/lib/razorpay";
-import { confirmRazorpayPayment, PaymentConfirmationError, recordRazorpayFailure } from "@/lib/bookingPayment";
+import { confirmRazorpayPayment, DuplicatePaymentConfirmationError, PaymentConfirmationError, recordRazorpayFailure } from "@/lib/bookingPayment";
 import { invalidateSeatCache } from "@/lib/redis";
 import { fetchRazorpayOrderPayments } from "@/lib/razorpay";
 import { createUserNotification, notifyMainAdmins } from "@/lib/userNotifications";
@@ -53,6 +53,12 @@ export async function POST(req: NextRequest) {
           ? payment
           : (await fetchRazorpayOrderPayments(orderId)).items.find((item) => item.status === "captured");
         if (!captured?.id || !Number.isSafeInteger(captured.amount)) throw new Error("Captured payment is missing payment or amount details");
+        if (captured.currency !== "INR") {
+          const reason = `Captured payment currency mismatch for event ${eventId}`;
+          console.error("Razorpay payment requires reconciliation", { eventId, reason });
+          await prisma.paymentWebhookEvent.update({ where: { gatewayEventId: eventId }, data: { status: "FAILED", error: reason } });
+          return NextResponse.json({ success: true, reconciliationRequired: true });
+        }
         const result = await confirmRazorpayPayment({ orderId, paymentId: captured.id, amountPaise: captured.amount! });
         const booking = await prisma.booking.findUnique({ where: { id: result.bookingId }, select: { tripId: true } });
         if (booking) await invalidateSeatCache(booking.tripId);
@@ -131,6 +137,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown webhook processing failure";
+    if (error instanceof DuplicatePaymentConfirmationError) {
+      const reconciliationMessage = `${message}; refund required for the second captured payment.`;
+      await prisma.paymentWebhookEvent.update({ where: { gatewayEventId: eventId }, data: { status: "DUPLICATE_PAYMENT", error: reconciliationMessage } }).catch((writeError) => console.error("Unable to flag duplicate Razorpay payment for refund", { eventId, writeError }));
+      console.error("Duplicate Razorpay payment requires refund", { eventId, reason: reconciliationMessage });
+      return NextResponse.json({ success: true, duplicatePayment: true, refundRequired: true });
+    }
     await prisma.paymentWebhookEvent.update({ where: { gatewayEventId: eventId }, data: { status: "FAILED", error: message } }).catch((writeError) => console.error("Unable to mark webhook failed", writeError));
     if (error instanceof PaymentConfirmationError) {
       console.error("Razorpay captured payment could not be settled", { eventId, reason: message });

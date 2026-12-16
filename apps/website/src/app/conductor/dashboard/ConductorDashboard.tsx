@@ -180,7 +180,7 @@ export default function ConductorDashboard() {
     <main className="mx-auto max-w-6xl space-y-6 px-3 py-5 sm:px-6 sm:py-8">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">Boarding control</p><h1 className="mt-1 text-2xl font-bold text-gray-950">Conductor dashboard</h1></div>
-        <div className="flex gap-4"><a href="/" className="text-sm font-semibold text-brand-700">View Rajveer Travels</a><a href="/api/logout" className="text-sm font-semibold text-gray-600">Sign out</a></div>
+        <div className="flex gap-4"><a href="/" className="text-sm font-semibold text-brand-700">View Rajveer Travels</a><form method="post" action="/api/logout"><button type="submit" className="text-sm font-semibold text-gray-600">Sign out</button></form></div>
       </header>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 

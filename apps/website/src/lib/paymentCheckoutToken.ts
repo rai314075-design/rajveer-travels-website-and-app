@@ -1,4 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
+import { getRequiredSecret } from "@/lib/secrets";
 
 export interface PaymentCheckoutClaims {
   bookingId: string;
@@ -7,23 +8,30 @@ export interface PaymentCheckoutClaims {
   returnUri: string;
 }
 
+const ISSUER = "rajveer-travels-api";
+const AUDIENCE = "rajveer-travels-payment-checkout";
+
 function secret() {
-  const value = process.env.JWT_SECRET;
-  if (!value) throw new Error("JWT_SECRET is not configured");
-  return new TextEncoder().encode(value);
+  return new TextEncoder().encode(getRequiredSecret("PAYMENT_CHECKOUT_SECRET"));
 }
 
 export async function signPaymentCheckoutToken(claims: PaymentCheckoutClaims) {
   return new SignJWT({ ...claims, typ: "payment_checkout" })
-    .setProtectedHeader({ alg: "HS256" })
+    .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+    .setIssuer(ISSUER)
+    .setAudience(AUDIENCE)
     .setIssuedAt()
     .setExpirationTime("3m")
     .sign(secret());
 }
 
 export async function verifyPaymentCheckoutToken(token: string): Promise<PaymentCheckoutClaims> {
-  const { payload } = await jwtVerify(token, secret(), { algorithms: ["HS256"] });
-  if (payload.typ !== "payment_checkout" || typeof payload.bookingId !== "string" || typeof payload.orderId !== "string" || typeof payload.userId !== "string" || typeof payload.returnUri !== "string") {
+  const { payload, protectedHeader } = await jwtVerify(token, secret(), {
+    algorithms: ["HS256"],
+    issuer: ISSUER,
+    audience: AUDIENCE,
+  });
+  if (protectedHeader.typ !== "JWT" || payload.typ !== "payment_checkout" || typeof payload.exp !== "number" || typeof payload.bookingId !== "string" || typeof payload.orderId !== "string" || typeof payload.userId !== "string" || typeof payload.returnUri !== "string") {
     throw new Error("Invalid payment checkout token");
   }
   return { bookingId: payload.bookingId, orderId: payload.orderId, userId: payload.userId, returnUri: payload.returnUri };

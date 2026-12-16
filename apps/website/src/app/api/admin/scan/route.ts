@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
   let qrPayload: Awaited<ReturnType<typeof verifyTicketQr>> | null = null;
 
   if (isQrPayload) {
-    if (!process.env.TICKET_QR_SECRET && !process.env.JWT_SECRET) {
+    if (!process.env.TICKET_QR_SECRET) {
       return NextResponse.json({ error: "Ticket QR verification is not configured" }, { status: 503 });
     }
     try {

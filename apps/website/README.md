@@ -23,7 +23,8 @@ the payment verify route.
    - `AUTH0_*` — from your Auth0 application dashboard (Regular Web App)
   - `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID` — Firebase Web App settings for phone OTP verification
    - `RAZORPAY_*` — from your Razorpay dashboard (test mode keys to start)
-   - `JWT_SECRET`, `MAIN_ADMIN_EMAIL`, `SUPER_ADMIN_NAME`, `SUPER_ADMIN_PASSWORD` — used by the seed script to create or promote the main admin
+   - `MOBILE_TOKEN_SECRET`, `PAYMENT_CHECKOUT_SECRET`, `TICKET_QR_SECRET` — independent random secrets of at least 32 bytes
+   - `MAIN_ADMIN_EMAIL`, `SUPER_ADMIN_NAME`, `SUPER_ADMIN_PASSWORD` — used by the seed script to create or promote the main admin
 3. `npx prisma migrate deploy` — applies the checked-in Postgres migrations.
 4. `npx prisma db seed` — creates or promotes the main admin specified by `MAIN_ADMIN_EMAIL`.
 
