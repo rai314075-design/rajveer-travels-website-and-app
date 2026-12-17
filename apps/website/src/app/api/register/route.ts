@@ -6,8 +6,6 @@ export const dynamic = "force-dynamic";
 
 
 export async function POST(req: NextRequest) {
-  const rate = await authLimiter.limit();
-  if (!rate.success) return RateLimiter.createRateLimitResponse(rate);
   const body = await req.json();
   const { name, email, password, phone } = body as {
     name: string;
@@ -23,7 +21,11 @@ export async function POST(req: NextRequest) {
   // The email is fixed at registration and is stored lowercased so logins and
   // uniqueness checks always agree on the same value.
   const normalizedEmail = email.trim().toLowerCase();
-  const userRate = await authUserHourlyLimiter.limit(normalizedEmail);
+  const [rate, userRate] = await Promise.all([
+    authLimiter.limit(),
+    authUserHourlyLimiter.limit(normalizedEmail),
+  ]);
+  if (!rate.success) return RateLimiter.createRateLimitResponse(rate);
   if (!userRate.success) return RateLimiter.createRateLimitResponse(userRate);
   const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) {

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { searchIpLimiter, searchLimiter, RateLimiter } from "@/lib/rate-limiter";
-import { getCustomSession } from "@/lib/session";
+import { searchIpLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { logRedactedError } from "@rajveer/shared";
 
@@ -17,9 +16,6 @@ export const revalidate = 60;
 export async function GET(req: NextRequest) {
   const ipRate = await searchIpLimiter.limit();
   if (!ipRate.success) return RateLimiter.createRateLimitResponse(ipRate);
-  const session = await getCustomSession();
-  const userRate = session ? await searchLimiter.limit(session.id) : null;
-  if (userRate && !userRate.success) return RateLimiter.createRateLimitResponse(userRate);
   const { searchParams } = new URL(req.url);
   const source = searchParams.get("source")?.trim();
   const destination = searchParams.get("destination")?.trim();
@@ -127,7 +123,6 @@ export async function GET(req: NextRequest) {
       }
     });
     Object.entries(ipRate.headers).forEach(([key, value]) => response.headers.set(key, value));
-    if (userRate) Object.entries(userRate.headers).forEach(([key, value]) => response.headers.set(key, value));
     return response;
   } catch (error) {
     logRedactedError("Failed to load trips search data", error);

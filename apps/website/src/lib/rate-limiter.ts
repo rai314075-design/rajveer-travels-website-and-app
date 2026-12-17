@@ -33,6 +33,7 @@ export class RateLimiter {
           redis: new Redis({ url, token }),
           limiter: Ratelimit.slidingWindow(config.requests, `${config.windowMs / 1000}s`),
           prefix: config.prefix ?? "rl",
+          timeout: 1000,
         })
       : null;
     if (!this.ratelimit && process.env.NODE_ENV === "production") {
@@ -51,8 +52,12 @@ export class RateLimiter {
   async limit(identity?: string): Promise<RateLimitResult & { headers: Record<string, string> }> {
     const clientId = identity ?? await this.getClientId();
     if (this.ratelimit) {
+      const startedAt = performance.now();
+      const callerStack = new Error().stack ?? "";
+      const route = callerStack.match(/(?:src[\\/])?app[\\/]api[\\/].*?[\\/]route\.(?:ts|js)/)?.[0]?.replace(/\\/g, "/") ?? "unknown-api-route";
       try {
         const result = await this.ratelimit.limit(clientId);
+        if (result.reason === "timeout") return this.unavailableResult(new Error("Upstash rate limiter timed out"));
         return {
           success: result.success,
           limit: result.limit,
@@ -68,6 +73,8 @@ export class RateLimiter {
         };
       } catch (error) {
         return this.unavailableResult(error);
+      } finally {
+        console.info(`[rate-limit-timing] route=${route} elapsedMs=${(performance.now() - startedAt).toFixed(1)}`);
       }
     }
 

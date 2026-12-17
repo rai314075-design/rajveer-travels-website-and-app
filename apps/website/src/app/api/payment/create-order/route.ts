@@ -21,9 +21,11 @@ export async function POST(req: NextRequest) {
   if (returnUri && !isAllowedPaymentReturnUri(returnUri)) {
     return NextResponse.json({ error: "Invalid payment return URI" }, { status: 400 });
   }
-  const limit = await paymentLimiter.limit(bookingId);
+  const [limit, userLimit] = await Promise.all([
+    paymentLimiter.limit(bookingId),
+    paymentUserHourlyLimiter.limit(session.id),
+  ]);
   if (!limit.success) return RateLimiter.createRateLimitResponse(limit);
-  const userLimit = await paymentUserHourlyLimiter.limit(session.id);
   if (!userLimit.success) return RateLimiter.createRateLimitResponse(userLimit);
 
   try {

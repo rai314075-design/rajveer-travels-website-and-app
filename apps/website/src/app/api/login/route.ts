@@ -9,8 +9,6 @@ export const dynamic = "force-dynamic";
 
 
 export async function POST(req: NextRequest) {
-  const rateResult = await authLimiter.limit();
-  if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
   const isJson = req.headers.get("content-type")?.includes("application/json") ?? false;
   const body = isJson
     ? await req.json()
@@ -22,7 +20,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
   }
 
-  const userRate = await authUserHourlyLimiter.limit(email.trim().toLowerCase());
+  const [rateResult, userRate] = await Promise.all([
+    authLimiter.limit(),
+    authUserHourlyLimiter.limit(email.trim().toLowerCase()),
+  ]);
+  if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
   if (!userRate.success) return RateLimiter.createRateLimitResponse(userRate);
 
   const normalizedEmail = email.trim().toLowerCase();

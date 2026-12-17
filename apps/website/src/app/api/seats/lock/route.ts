@@ -35,14 +35,16 @@ const lockSchema = z.object({
  * lock so that concurrent requests are serialised by Postgres.
  */
 export async function POST(req: NextRequest) {
-  const ipRate = await seatHoldIpLimiter.limit();
-  if (!ipRate.success) return RateLimiter.createRateLimitResponse(ipRate);
   // Authenticate — only logged-in users can hold locks
   const sessionUser = await getCustomSession();
   if (!sessionUser) {
     return NextResponse.json({ error: "Log in to lock seats" }, { status: 401 });
   }
-  const userRate = await seatHoldUserLimiter.limit(sessionUser.id);
+  const [ipRate, userRate] = await Promise.all([
+    seatHoldIpLimiter.limit(),
+    seatHoldUserLimiter.limit(sessionUser.id),
+  ]);
+  if (!ipRate.success) return RateLimiter.createRateLimitResponse(ipRate);
   if (!userRate.success) return RateLimiter.createRateLimitResponse(userRate);
 
   const dbUser = await prisma.user.findUnique({
