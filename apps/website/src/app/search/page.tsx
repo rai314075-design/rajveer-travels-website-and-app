@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
+import { BusSearchResults } from "./BusSearchResults";
 
 export default async function SearchPage({
   searchParams,
@@ -84,6 +85,17 @@ export default async function SearchPage({
       ? Math.max(0, toKm - fromKm) * Number(trip.pricePerKm ?? trip.bus.pricePerKm ?? 0) + Math.min(Number(trip.bus.seaterAddOn), Number(trip.bus.sleeperAddOn))
       : Number(trip.minPrice ?? trip.bus.minimumFare ?? trip.fare);
     return { ...trip, bus: { ...trip.bus, isSoldOut: availableSeats === 0 }, fare: minimumPrice, availableSeats, availableFromSuggestion, searchedFrom: from?.city ?? source ?? trip.route.source, searchedTo: to?.city ?? destination ?? trip.route.destination };
+  }));
+  const serializableTrips = trips.map((trip) => ({
+    id: trip.id,
+    departureTime: trip.departureTime.toISOString(),
+    arrivalTime: trip.arrivalTime.toISOString(),
+    fare: trip.fare,
+    availableSeats: trip.availableSeats,
+    availableFromSuggestion: trip.availableFromSuggestion,
+    searchedFrom: trip.searchedFrom,
+    searchedTo: trip.searchedTo,
+    bus: { operator: trip.bus.operator, busNumber: trip.bus.busNumber, type: trip.bus.type, description: trip.bus.description, isSoldOut: trip.bus.isSoldOut },
   }));
 
   return (
