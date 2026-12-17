@@ -52,8 +52,6 @@ export async function GET(req: NextRequest) {
           description: true,
           isActive: true,
           amenities: true,
-          upiId: true,
-          paymentQrUrl: true,
           ownerPhone: true,
           isSoldOut: true,
           soldOutAt: true,

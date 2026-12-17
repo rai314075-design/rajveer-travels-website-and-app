@@ -12,10 +12,12 @@ type Props = {
 export default function HeaderNav({ sessionUser, user }: Props) {
   const [open, setOpen] = useState(false);
   const { hindi } = useLanguage();
+  const hasConductorAccess = user?.role === "CONDUCTOR" || user?.role === "SUPER_ADMIN";
 
   const links = [
     { href: "/search", label: hindi ? "बस बुक करें" : "Book a Bus" },
     ...(sessionUser ? [{ href: "/support", label: hindi ? "सहायता" : "Help" }] : []),
+    ...(hasConductorAccess ? [{ href: "/conductor/dashboard", label: "Conductor Dashboard" }] : []),
     ...(user?.role === "ADMIN" || user?.role === "SUPER_ADMIN"
       ? [{ href: "/admin", label: hindi ? "डैशबोर्ड" : "Dashboard" }]
       : []),
@@ -31,7 +33,9 @@ export default function HeaderNav({ sessionUser, user }: Props) {
           <a
             key={link.href}
             href={link.href}
-            className="whitespace-nowrap rounded-lg bg-white/15 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-white/25 active:scale-95"
+            className={link.href === "/conductor/dashboard"
+              ? "whitespace-nowrap rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-brand-700 shadow-sm transition hover:bg-orange-50 active:scale-95"
+              : "whitespace-nowrap rounded-lg bg-white/15 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-white/25 active:scale-95"}
           >
             {link.label}
           </a>
@@ -69,7 +73,9 @@ export default function HeaderNav({ sessionUser, user }: Props) {
               key={link.href}
               href={link.href}
               onClick={() => setOpen(false)}
-              className="block px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15"
+              className={link.href === "/conductor/dashboard"
+                ? "block bg-white px-4 py-2.5 text-sm font-semibold text-brand-700 transition hover:bg-orange-50"
+                : "block px-4 py-2.5 text-sm font-medium text-white transition hover:bg-white/15"}
             >
               {link.label}
             </a>

@@ -12,8 +12,6 @@ type Bus = {
   totalSeats: number;
   operator: string;
   description?: string | null;
-  upiId?: string | null;
-  paymentQrUrl?: string | null;
   ownerPhone?: string | null;
   routeId: string | null;
   route: RouteOption | null;
@@ -47,8 +45,6 @@ export default function AdminBusesPage() {
     totalSeats: 40,
     description: "",
     amenities: "",
-    upiId: "",
-    paymentQrUrl: "",
     ownerPhone: "",
     routeId: "",
   });
@@ -105,7 +101,7 @@ export default function AdminBusesPage() {
         setError(data?.error?.formErrors?.join(", ") || "Failed to add bus");
         return;
       }
-      setForm({ busNumber: "", type: "AC_SEATER", totalSeats: 40, description: "", amenities: "", upiId: "", paymentQrUrl: "", ownerPhone: "", routeId: "" });
+      setForm({ busNumber: "", type: "AC_SEATER", totalSeats: 40, description: "", amenities: "", ownerPhone: "", routeId: "" });
       queryClient.invalidateQueries({ queryKey: ["admin-buses"] });
     } catch {
       setError("Could not connect to the server. Try again.");
@@ -259,18 +255,6 @@ export default function AdminBusesPage() {
           className="w-full min-w-0 border rounded-lg px-3 py-2 text-sm md:col-span-2"
         />
         <input
-          placeholder="UPI ID (name@upi)"
-          value={form.upiId}
-          onChange={(e) => setForm({ ...form, upiId: e.target.value })}
-          className="w-full min-w-0 border rounded-lg px-3 py-2 text-sm"
-        />
-        <input
-          placeholder="QR image URL"
-          value={form.paymentQrUrl}
-          onChange={(e) => setForm({ ...form, paymentQrUrl: e.target.value })}
-          className="w-full min-w-0 border rounded-lg px-3 py-2 text-sm"
-        />
-        <input
           placeholder="Owner phone number"
           value={form.ownerPhone}
           onChange={(e) => setForm({ ...form, ownerPhone: e.target.value })}
@@ -305,13 +289,7 @@ export default function AdminBusesPage() {
                 Operator contacts and amenities
               </button>
             </div>
-            <div className="flex min-w-0 items-start justify-between gap-4 md:justify-end">
-              <div className="min-w-0 break-words text-left md:text-right">
-              {b.upiId && <div className="text-sm text-brand-700">UPI: {b.upiId}</div>}
-              {b.paymentQrUrl && (
-                <img src={b.paymentQrUrl} alt={`${b.busNumber} payment QR`} className="h-16 w-16 object-cover rounded border mt-1 ml-auto" />
-              )}
-              </div>
+            <div className="flex min-w-0 items-start justify-end gap-4">
               <button
                 type="button"
                 onClick={() => setDeleteConfirm({ open: true, bus: b })}

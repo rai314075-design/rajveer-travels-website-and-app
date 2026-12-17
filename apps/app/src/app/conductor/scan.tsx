@@ -6,7 +6,7 @@ import { Button, Card, Field, Heading, Notice, Screen } from "@/components/ui";
 import { api } from "@/lib/api";
 import { formatINR, formatDateTime } from "@/lib/format";
 import { colors } from "@/lib/theme";
-import { useAuth } from "@/lib/auth";
+import { hasConductorAccess, useAuth } from "@/lib/auth";
 
 type ScanResult = {
   valid: boolean;
@@ -39,7 +39,7 @@ export default function ConductorScanScreen() {
   const [error, setError] = useState("");
   const scanLock = useRef(false);
 
-  if (ready && (!user || user.role !== "CONDUCTOR")) {
+  if (ready && !hasConductorAccess(user?.role)) {
     return (
       <Screen>
         <Heading>Conductor access required</Heading>

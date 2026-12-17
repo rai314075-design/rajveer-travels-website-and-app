@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Field, Heading, Notice, Screen, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { hasConductorAccess, useAuth } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { colors } from "@/lib/theme";
 type Passenger = { bookingId: string; ticketCode: string; passengerName: string; phone: string | null; email: string | null; seatNumber: string; pickupPoint: string; pickupDistanceKm: number; dropPoint: string; farePaid: number; boarded: boolean; boardedAt: string | null; trip: { id: string; departureTime: string; bus: { busNumber: string }; route: { source: string; destination: string } } };
@@ -17,11 +17,11 @@ export default function ConductorTripBookingsScreen() {
   const [boarded, setBoarded] = useState<"all" | "boarded" | "not_boarded">("all");
   const [busyKey, setBusyKey] = useState("");
   const [actionError, setActionError] = useState("");
-  useEffect(() => { if (ready && (!user || user.role !== "CONDUCTOR")) router.replace(user ? "/(tabs)" : "/login"); }, [ready, user]);
+  useEffect(() => { if (ready && !hasConductorAccess(user?.role)) router.replace(user ? "/(tabs)" : "/login"); }, [ready, user]);
   const query = useQuery({
     queryKey: ["todays-passengers", "conductor", id, search, page, boarded],
     queryFn: () => api<Response>("/api/conductor/todays-passengers?tripId=" + encodeURIComponent(id) + "&search=" + encodeURIComponent(search) + "&page=" + page + "&pageSize=50&boarded=" + boarded),
-    enabled: ready && user?.role === "CONDUCTOR" && Boolean(id),
+    enabled: ready && hasConductorAccess(user?.role) && Boolean(id),
     refetchInterval: 30_000,
   });
   async function submitBoarding(row: Passenger, undo: boolean) {
@@ -34,7 +34,7 @@ export default function ConductorTripBookingsScreen() {
     finally { setBusyKey(""); }
   }
   if (!ready || query.isLoading) return <Spinner />;
-  if (user?.role !== "CONDUCTOR") return <Screen><Notice tone="warn">Conductor access required.</Notice></Screen>;
+  if (!hasConductorAccess(user?.role)) return <Screen><Notice tone="warn">Conductor access required.</Notice></Screen>;
   if (query.isError || !query.data) return <Screen><Notice tone="error">{query.error instanceof Error ? query.error.message : "Could not load passengers."}</Notice></Screen>;
   const first = query.data.rows[0];
   return <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>

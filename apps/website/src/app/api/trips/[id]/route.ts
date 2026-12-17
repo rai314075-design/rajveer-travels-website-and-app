@@ -40,8 +40,6 @@ export async function GET(
           description: true,
           isActive: true,
           amenities: true,
-          upiId: true,
-          paymentQrUrl: true,
           ownerPhone: true,
           routePoints: { orderBy: [{ type: "asc" }, { order: "asc" }], select: { id: true, type: true, name: true, city: true, address: true, distanceFromStartKm: true, time: true } },
           isSoldOut: true,

@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { FlatList, Image, RefreshControl, Text, View } from 'react-native';
+import { FlatList, RefreshControl, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, Card, Notice, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -93,8 +93,6 @@ export function BusListings() {
           <Text style={{ color: colors.gray500, fontSize: 12 }}>
             {trip.route.pickupPoint || trip.route.source} → {trip.route.dropPoint || trip.route.destination}
           </Text>
-          {trip.bus.upiId ? <Text style={{ color: colors.gray700, fontSize: 12 }}>{t('upi')}: {trip.bus.upiId}</Text> : null}
-          {trip.bus.paymentQrUrl ? <Image source={{ uri: trip.bus.paymentQrUrl }} style={{ width: 64, height: 64, borderRadius: 6 }} /> : null}
           {trip.soldOut && trip.availableFromSuggestion ? <Text onPress={() => router.push(`/search?source=${encodeURIComponent(trip.availableFromSuggestion!)}&destination=${encodeURIComponent(destination)}${date ? `&date=${encodeURIComponent(date)}` : ''}`)} accessibilityRole="link" style={{ color: colors.brand700, fontWeight: '600', paddingVertical: 10 }}>Sold out for {source} → {destination}. Seats free from {trip.availableFromSuggestion}. Tap to search from {trip.availableFromSuggestion}.</Text> : null}
           <Button
             title={trip.soldOut ? t('soldOut') : actionLabel}

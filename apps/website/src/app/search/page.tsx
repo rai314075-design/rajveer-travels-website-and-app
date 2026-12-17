@@ -53,8 +53,6 @@ export default async function SearchPage({
           sleeperAddOn: true,
           isSoldOut: true,
           description: true,
-          upiId: true,
-          paymentQrUrl: true,
           routePoints: { select: { city: true, distanceFromStartKm: true, order: true, type: true } },
         },
       },
@@ -142,16 +140,6 @@ export default async function SearchPage({
                     ? (hindi ? "फोन सत्यापित करें" : "Verify to book")
                     : (hindi ? "लॉग इन करें" : "Log in to book")}
               </a>
-              {trip.bus.upiId && (
-                <p className="text-xs text-gray-700">UPI: {trip.bus.upiId}</p>
-              )}
-              {trip.bus.paymentQrUrl && (
-                <img
-                  src={trip.bus.paymentQrUrl}
-                  alt={`${trip.bus.busNumber} payment QR`}
-                  className="h-16 w-16 rounded border object-cover"
-                />
-              )}
             </div>
           </div>
         ))}

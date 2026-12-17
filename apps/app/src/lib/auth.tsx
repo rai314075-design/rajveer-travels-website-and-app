@@ -332,3 +332,7 @@ export function useAuth(): AuthValue {
   if (!context) throw new Error("useAuth must be used inside <AuthProvider>");
   return context;
 }
+
+export function hasConductorAccess(role: AuthUser["role"] | null | undefined): boolean {
+  return role === "CONDUCTOR" || role === "SUPER_ADMIN";
+}

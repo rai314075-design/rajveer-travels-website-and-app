@@ -1,11 +1,11 @@
-import { Redirect, Stack, router } from 'expo-router';
-import { useEffect } from 'react';
+import { Stack, router } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import NetInfo from '@react-native-community/netinfo';
 import { StatusBar } from 'expo-status-bar';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AuthProvider, useAuth } from '@/lib/auth';
+import { AuthProvider, hasConductorAccess, useAuth } from '@/lib/auth';
 import { useT } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
 import { Provider } from 'react-redux';
@@ -82,15 +82,25 @@ function AuthDeepLinkDiagnostics() {
 function RootStack() {
   const { ready, user } = useAuth();
   const t = useT();
-  if (!ready) {
+  const launchRedirectHandled = useRef(false);
+  const [launchRedirectComplete, setLaunchRedirectComplete] = useState(false);
+
+  useEffect(() => {
+    if (!ready || launchRedirectHandled.current) return;
+    // Consume this check once per app launch. Returning to the tabs later won't
+    // trigger another redirect to the conductor dashboard.
+    launchRedirectHandled.current = true;
+    if (hasConductorAccess(user?.role)) router.replace('/conductor');
+    setLaunchRedirectComplete(true);
+  }, [ready, user?.role]);
+
+  if (!ready || !launchRedirectComplete) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.gray950, alignItems: 'center', justifyContent: 'center' }}>
         <ActivityIndicator color={colors.brand600} size="large" />
       </View>
     );
   }
-  if (user?.role === 'CONDUCTOR') return <Redirect href="/conductor" />;
-
   return (
     <Stack
       screenOptions={{

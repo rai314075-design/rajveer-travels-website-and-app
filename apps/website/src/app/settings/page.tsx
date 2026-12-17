@@ -40,6 +40,7 @@ export default async function SettingsPage() {
       refundRequest: { select: { status: true } },
     },
   });
+  const hasConductorAccess = sessionUser.role === "CONDUCTOR" || sessionUser.role === "SUPER_ADMIN";
 
   return (
     <section className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
@@ -48,6 +49,13 @@ export default async function SettingsPage() {
       <p className="mt-2 text-gray-500">Manage your account, bookings and sign-in options.</p>
 
       <div className="mt-8 divide-y rounded-2xl border border-gray-200 bg-white shadow-sm">
+        {hasConductorAccess && <a href="/conductor/dashboard" className="flex items-center justify-between bg-brand-50 p-5 transition hover:bg-brand-100">
+          <span>
+            <strong className="block text-brand-800">Conductor Dashboard</strong>
+            <span className="text-sm text-brand-700">Review trips and check passengers in.</span>
+          </span>
+          <span className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white">Open</span>
+        </a>}
         <a href="/profile" className="flex items-center justify-between p-5 hover:bg-gray-50">
           <span>
             <strong className="block text-gray-900">Profile</strong>

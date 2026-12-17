@@ -14,8 +14,6 @@ const busSchema = z.object({
   totalSeats: z.number().int().positive(),
   description: z.string().trim().max(1000).optional().or(z.literal("")),
   amenities: z.array(z.string()).optional(),
-  upiId: z.string().trim().max(255).optional().or(z.literal("")),
-  paymentQrUrl: z.string().trim().max(2048).optional().or(z.literal("")),
   ownerPhone: z.string().trim().max(30).optional().or(z.literal("")),
   routeId: z.string().min(1).nullable().optional(),
 });
@@ -35,8 +33,6 @@ export async function GET(req: NextRequest) {
       description: true,
       isActive: true,
       amenities: true,
-      upiId: true,
-      paymentQrUrl: true,
       ownerPhone: true,
       routeId: true,
       route: { select: { id: true, source: true, destination: true, pickupPoint: true, dropPoint: true } },
@@ -68,8 +64,6 @@ export async function POST(req: NextRequest) {
     ...parsed.data,
     routeId,
     description: parsed.data.description?.trim() || null,
-    upiId: parsed.data.upiId?.trim() || null,
-    paymentQrUrl: parsed.data.paymentQrUrl?.trim() || null,
     ownerPhone: parsed.data.ownerPhone?.trim() || null,
   };
 
@@ -85,8 +79,6 @@ export async function POST(req: NextRequest) {
         description: true,
         isActive: true,
         amenities: true,
-        upiId: true,
-        paymentQrUrl: true,
         ownerPhone: true,
         routeId: true,
         route: { select: { id: true, source: true, destination: true, pickupPoint: true, dropPoint: true } },

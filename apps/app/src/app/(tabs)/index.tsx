@@ -3,9 +3,10 @@ import { router } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, Eyebrow, Notice } from '@/components/ui';
+import { Button, Card, Eyebrow, Notice } from '@/components/ui';
 import { LegalFooter } from '@/components/LegalFooter';
 import { api } from '@/lib/api';
+import { hasConductorAccess, useAuth } from '@/lib/auth';
 import { nextDays } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { colors, radius } from '@/lib/theme';
@@ -13,6 +14,8 @@ import { RouteListResponseSchema, type RouteSummary } from '@rajveer/shared';
 
 export default function Home() {
   const t = useT();
+  const { user, ready } = useAuth();
+  const showConductorDashboard = ready && hasConductorAccess(user?.role);
   const days = nextDays(14);
   const [source, setSource] = useState('');
   const [destination, setDestination] = useState('');
@@ -81,7 +84,13 @@ export default function Home() {
         ) : null}
       </View>
 
-      <View style={{ paddingHorizontal: 16, marginTop: -28 }}>
+      {showConductorDashboard ? (
+        <View style={{ paddingHorizontal: 16, paddingTop: 14 }}>
+          <Button title="Conductor Dashboard" onPress={() => router.push('/conductor')} />
+        </View>
+      ) : null}
+
+      <View style={{ paddingHorizontal: 16, marginTop: showConductorDashboard ? 14 : -28 }}>
         <Card style={{ padding: 18, gap: 18, borderColor: colors.gray200, shadowColor: colors.gray950, shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 3 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             <View style={{ flex: 1, gap: 4 }}>

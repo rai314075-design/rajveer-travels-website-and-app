@@ -26,8 +26,6 @@ export async function GET(
       description: true,
       isActive: true,
       amenities: true,
-      upiId: true,
-      paymentQrUrl: true,
       ownerPhone: true,
       routeId: true,
       route: { select: { id: true, source: true, destination: true, pickupPoint: true, dropPoint: true } },

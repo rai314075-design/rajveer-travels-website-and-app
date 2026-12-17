@@ -18,8 +18,6 @@ export interface TripSummary {
     busNumber: string;
     type: string;
     description: string | null;
-    upiId: string | null;
-    paymentQrUrl: string | null;
   };
   route: {
     source: string;
@@ -42,7 +40,6 @@ export interface TripDetail {
     busNumber: string;
     description: string | null;
     ownerPhone: string | null;
-    upiId: string | null;
     amenities?: string[];
     type?: string;
     hasWifi?: boolean;

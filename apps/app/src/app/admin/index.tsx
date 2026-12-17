@@ -15,8 +15,6 @@ type Bus = {
   totalSeats: number;
   operator?: string;
   description?: string | null;
-  upiId?: string | null;
-  paymentQrUrl?: string | null;
   ownerPhone?: string | null;
   routeId: string | null;
   route: RouteOption | null;
@@ -55,8 +53,6 @@ export default function AdminBusesScreen() {
   const [type, setType] = useState<BusType>('AC_SEATER');
   const [totalSeats, setTotalSeats] = useState('40');
   const [description, setDescription] = useState('');
-  const [upiId, setUpiId] = useState('');
-  const [paymentQrUrl, setPaymentQrUrl] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
   const [routeId, setRouteId] = useState('');
 
@@ -74,15 +70,13 @@ export default function AdminBusesScreen() {
         method: 'POST',
         body: {
           busNumber: busNumber.trim(), type, totalSeats: seatCount,
-          description, upiId, paymentQrUrl, ownerPhone, routeId: routeId || null,
+          description, ownerPhone, routeId: routeId || null,
         },
       });
       queryClient.setQueryData<Bus[]>(['admin-buses'], (current = []) => [created, ...current.filter((bus) => bus.id !== created.id)]);
       setBusNumber('');
       setTotalSeats('40');
       setDescription('');
-      setUpiId('');
-      setPaymentQrUrl('');
       setOwnerPhone('');
       setRouteId('');
       setSuccess(`${created.busNumber} was added to the shared fleet.`);
@@ -156,8 +150,6 @@ export default function AdminBusesScreen() {
         </View>
         <Field label="Total seats" value={totalSeats} onChangeText={setTotalSeats} keyboardType="number-pad" />
         <Field label="Description (optional)" value={description} onChangeText={setDescription} multiline maxLength={1000} placeholder="Amenities and onboard services" />
-        <Field label="UPI ID (optional)" value={upiId} onChangeText={setUpiId} autoCapitalize="none" placeholder="name@upi" />
-        <Field label="Payment QR image URL (optional)" value={paymentQrUrl} onChangeText={setPaymentQrUrl} autoCapitalize="none" keyboardType="url" />
         <Field label="Owner phone (optional)" value={ownerPhone} onChangeText={setOwnerPhone} keyboardType="phone-pad" />
         {error || busesQuery.error || routesQuery.error ? <Notice tone="error">{error || (busesQuery.error instanceof Error ? busesQuery.error.message : routesQuery.error instanceof Error ? routesQuery.error.message : 'Could not load buses or routes.')}</Notice> : null}
         {success ? <Notice tone="success">{success}</Notice> : null}
@@ -171,8 +163,6 @@ export default function AdminBusesScreen() {
           <Badge label={`${busTypes.find((item) => item.value === bus.type)?.label ?? bus.type} · ${bus.totalSeats} seats`} tone="brand" />
           {bus.operator ? <Text style={{ color: colors.gray600 }}>{bus.operator}</Text> : null}
           {bus.description ? <Text style={{ color: colors.gray600 }}>{bus.description}</Text> : null}
-          {bus.upiId ? <Text style={{ color: colors.brand700 }}>UPI: {bus.upiId}</Text> : null}
-          {bus.paymentQrUrl ? <Text style={{ color: colors.gray600 }} numberOfLines={2}>Payment QR: {bus.paymentQrUrl}</Text> : null}
           {bus.ownerPhone ? <Text style={{ color: colors.gray600 }}>Owner: {bus.ownerPhone}</Text> : null}
           {bus.route ? <Text style={{ color: colors.gray600 }}>Default route: {bus.route.source} → {bus.route.destination}</Text> : null}
           <Button title="Remove bus" variant="danger" small onPress={() => removeBus(bus)} />

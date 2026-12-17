@@ -4,7 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Badge, Button, Card, Heading, Notice, Screen, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { hasConductorAccess, useAuth } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { colors } from "@/lib/theme";
 
@@ -29,11 +29,11 @@ export default function ConductorDashboardScreen() {
   const query = useQuery({
     queryKey: ["conductor-dashboard", date],
     queryFn: () => api<Dashboard>(`/api/conductor/dashboard?date=${encodeURIComponent(date)}`),
-    enabled: ready && user?.role === "CONDUCTOR",
+    enabled: ready && hasConductorAccess(user?.role),
     refetchInterval: 30_000,
   });
   useEffect(() => {
-    if (ready && user?.role !== "CONDUCTOR") router.replace(user ? "/(tabs)" : "/login");
+    if (ready && !hasConductorAccess(user?.role)) router.replace(user ? "/(tabs)" : "/login");
   }, [ready, user]);
 
   function shiftDate(days: number) {
@@ -43,14 +43,15 @@ export default function ConductorDashboardScreen() {
   }
 
   if (!ready || query.isLoading) return <Spinner />;
-  if (user?.role !== "CONDUCTOR") {
+  if (!hasConductorAccess(user?.role)) {
     return <Screen><Notice tone="warn">Conductor access required.</Notice><Button title={user ? "Back to home" : "Sign in"} onPress={() => router.replace(user ? "/(tabs)" : "/login")} /></Screen>;
   }
 
   return (
     <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
       <Text style={{ color: colors.brand700, fontSize: 12, fontWeight: "700", letterSpacing: 1.5 }}>BOARDING CONTROL</Text>
-      <Heading>Welcome, {user.name}</Heading>
+      <Heading>Welcome, {user?.name}</Heading>
+      <Button title="Back to my account" variant="outline" onPress={() => router.replace("/(tabs)")} />
       <Button title="Sign out" variant="outline" onPress={() => void signOut()} />
       <Text style={{ color: colors.gray600 }}>Trips from 3 hours before to 2 hours after departure.</Text>
       {query.isError ? <Notice tone="error">{query.error instanceof Error ? query.error.message : "Could not load trips."}</Notice> : null}

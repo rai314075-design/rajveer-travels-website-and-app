@@ -57,7 +57,19 @@ export async function GET(req: NextRequest) {
         departureTime: { gt: new Date() },
       },
       include: {
-        bus: { include: { routePoints: { orderBy: { order: "asc" } } } },
+        bus: {
+          select: {
+            operator: true,
+            busNumber: true,
+            type: true,
+            description: true,
+            minimumFare: true,
+            pricePerKm: true,
+            seaterAddOn: true,
+            sleeperAddOn: true,
+            routePoints: { orderBy: { order: "asc" }, select: { city: true, distanceFromStartKm: true, order: true, type: true } },
+          },
+        },
         route: true,
         vehicle: { include: { seatTemplates: true } },
         seats: { select: { status: true, seatNumber: true } },
@@ -99,8 +111,6 @@ export async function GET(req: NextRequest) {
           busNumber: trip.bus.busNumber,
           type: trip.bus.type,
           description: trip.bus.description,
-          upiId: trip.bus.upiId,
-          paymentQrUrl: trip.bus.paymentQrUrl,
         },
         route: {
           source: trip.route.source,

@@ -4,7 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { LoginPrompt } from '@/components/LoginPrompt';
 import { LegalFooter } from '@/components/LegalFooter';
 import { Card, Heading, Screen } from '@/components/ui';
-import { useAuth } from '@/lib/auth';
+import { hasConductorAccess, useAuth } from '@/lib/auth';
 import { useT } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
 
@@ -75,9 +75,9 @@ export default function SettingsHome() {
         <SettingsRow icon="time-outline" title={t('bookingHistory')} subtitle={t('bookingHistorySub')} onPress={() => router.push('/settings/bookings?view=history')} />
         <View style={{ height: 1, backgroundColor: colors.gray100 }} />
         <SettingsRow icon="notifications-outline" title={t('notifications')} onPress={() => router.push('/notifications')} />
-        {user.role === 'CONDUCTOR' ? <>
+        {hasConductorAccess(user.role) ? <>
           <View style={{ height: 1, backgroundColor: colors.gray100 }} />
-          <SettingsRow icon="scan-outline" title="Conductor dashboard" subtitle="Review trips and check passengers in" onPress={() => router.push('/conductor')} />
+          <SettingsRow icon="scan-outline" title="Conductor Dashboard" subtitle="Review trips and check passengers in" onPress={() => router.push('/conductor')} />
         </> : null}
         <View style={{ height: 1, backgroundColor: colors.gray100 }} />
         <SettingsRow icon="log-out-outline" title={t('logout')} subtitle={t('logoutSub')} onPress={() => void logout()} danger />
