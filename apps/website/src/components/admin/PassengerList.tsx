@@ -1,7 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { maskPassengerPhone } from "@/lib/todaysPassengers";
+
+function maskPassengerPhone(value: string | null) {
+  if (!value) return null;
+  const digits = value.replace(/\D/g, "");
+  if (digits.length < 5) return "*".repeat(Math.max(4, digits.length));
+  return `${digits.slice(0, 2)}${"*".repeat(Math.max(4, digits.length - 4))}${digits.slice(-2)}`;
+}
 
 type Row = { bookingId: string; ticketCode: string; passengerName: string; phone: string | null; email: string | null; seatNumber: string; pickupPoint: string; pickupDistanceKm: number; dropPoint: string; farePaid: number; boarded: boolean; boardedAt: string | null; boardedBy: string | null; trip: { id: string; departureTime: string; bus: { busNumber: string; operatorName: string }; route: { source: string; destination: string } } };
 type Payload = { rows: Row[]; page: number; pageSize: number; totalRows: number; totalPages: number; cancelledOrRefundedCount: number; filters: { buses: { id: string; busNumber: string }[]; routes: { id: string; source: string; destination: string }[]; operators?: { id: string; name: string }[] } };
