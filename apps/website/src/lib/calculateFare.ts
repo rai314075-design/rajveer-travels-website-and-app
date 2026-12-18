@@ -1,42 +1,65 @@
 import { Prisma } from "@prisma/client";
 
-type FarePoint = { id: string; type: string; name: string; city: string; address: string | null; time: string | null; distanceFromStartKm: Prisma.Decimal | number };
+export const DEFAULT_BASE_FARE = 799;
+
+type FarePoint = {
+  id: string;
+  type: string;
+  name: string;
+  city: string;
+  address: string | null;
+  time: string | null;
+  order: number;
+  distanceFromStartKm: Prisma.Decimal | number;
+  fare?: Prisma.Decimal | number | null;
+};
+
 type FareTrip = {
   fare: Prisma.Decimal | number;
-  minPrice?: Prisma.Decimal | number | null;
-  pricePerKm?: Prisma.Decimal | number | null;
-  minimumFare?: Prisma.Decimal | number | null;
-  roundingRule?: string | null;
-  feeConfig?: Prisma.JsonValue | null;
-  bus: { pricePerKm: Prisma.Decimal | number | null; minimumFare: Prisma.Decimal | number | null; seaterAddOn?: Prisma.Decimal | number; sleeperAddOn?: Prisma.Decimal | number; roundingRule: string; feeConfig: Prisma.JsonValue | null; routePoints: FarePoint[]; specialFares: { pickupPointId: string; dropPointId: string; price: Prisma.Decimal | number }[] };
+  baseFare?: Prisma.Decimal | number | null;
+  bus: { routePoints: FarePoint[] };
 };
+
+function pointFare(point: FarePoint) {
+  return Number(point.fare ?? (point.order === 0 ? 1 : DEFAULT_BASE_FARE * point.order));
+}
 
 export function calculateFare(trip: FareTrip, pickupId: string, dropId: string, seatCount: number, seatTypes: string[] = []) {
   if (!Number.isSafeInteger(seatCount) || seatCount < 1) throw new Error("Seat count must be a positive integer");
   if (seatTypes.length && seatTypes.length !== seatCount) throw new Error("Seat types must match the selected seats");
-  const pickup = trip.bus.routePoints.find((p) => p.id === pickupId && p.type === "PICKUP");
-  const drop = trip.bus.routePoints.find((p) => p.id === dropId && p.type === "DROP");
+  const pickup = trip.bus.routePoints.find((point) => point.id === pickupId && point.type === "PICKUP");
+  const drop = trip.bus.routePoints.find((point) => point.id === dropId && point.type === "DROP");
   if (!pickup || !drop) throw new Error("Pickup or drop point not found");
   const distanceKm = Number(drop.distanceFromStartKm) - Number(pickup.distanceFromStartKm);
   if (!(distanceKm > 0)) throw new Error("Drop point must be after pickup point");
-  const pricePerKm = Number(trip.pricePerKm ?? trip.bus.pricePerKm ?? 0);
-  const baseFarePerSeat = distanceKm * pricePerKm;
-  const priceLines = Array.from({ length: seatCount }, (_, index) => {
-    const seatType = seatTypes[index] ?? "SEAT";
-    const addOn = seatType === "SLEEPER" ? Number(trip.bus.sleeperAddOn ?? 0) : Number(trip.bus.seaterAddOn ?? 0);
-    return { seatType, baseFare: Math.round(baseFarePerSeat * 100) / 100, addOn: Math.round(addOn * 100) / 100, total: Math.round((baseFarePerSeat + addOn) * 100) / 100 };
-  });
-  const baseAmount = priceLines.reduce((sum, line) => sum + line.baseFare, 0);
-  const addOnAmount = priceLines.reduce((sum, line) => sum + line.addOn, 0);
-  const feeAmount = 0;
-  return { pickup, drop, distanceKm, farePerSeat: priceLines[0]?.total ?? 0, seatCount, priceLines, baseAmount, addOnAmount, feeAmount, totalAmount: Math.round((baseAmount + addOnAmount + feeAmount) * 100) / 100 };
+
+  const configuredFloor = Number(trip.baseFare ?? DEFAULT_BASE_FARE);
+  const minimumFare = Math.max(DEFAULT_BASE_FARE, Number.isFinite(configuredFloor) ? configuredFloor : DEFAULT_BASE_FARE);
+  const rawFare = Number(pickup.distanceFromStartKm) === 0
+    ? pointFare(drop)
+    : pointFare(drop) - pointFare(pickup);
+  const farePerSeat = Math.round(Math.max(minimumFare, rawFare) * 100) / 100;
+  const priceLines = Array.from({ length: seatCount }, (_, index) => ({
+    seatType: seatTypes[index] ?? "SEAT",
+    baseFare: farePerSeat,
+    addOn: 0,
+    total: farePerSeat,
+  }));
+  const baseAmount = farePerSeat * seatCount;
+  return {
+    pickup,
+    drop,
+    distanceKm,
+    farePerSeat,
+    seatCount,
+    priceLines,
+    baseAmount,
+    addOnAmount: 0,
+    feeAmount: 0,
+    totalAmount: baseAmount,
+  };
 }
 
 export async function calculateMinPrice(trip: FareTrip) {
-  const pickups = trip.bus.routePoints.filter((p) => p.type === "PICKUP");
-  const drops = trip.bus.routePoints.filter((p) => p.type === "DROP");
-  const fares = pickups.flatMap((pickup) => drops.filter((drop) => Number(drop.distanceFromStartKm) > Number(pickup.distanceFromStartKm)).map((drop) => {
-    try { return calculateFare(trip, pickup.id, drop.id, 1).farePerSeat; } catch { return Infinity; }
-  }));
-  return fares.length ? Math.min(...fares) : Number(trip.minimumFare ?? trip.bus.minimumFare ?? trip.fare);
+  return Math.max(DEFAULT_BASE_FARE, Number(trip.baseFare ?? DEFAULT_BASE_FARE));
 }

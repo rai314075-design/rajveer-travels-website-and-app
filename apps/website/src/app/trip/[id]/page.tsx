@@ -124,7 +124,7 @@ export default async function TripPage({ params, searchParams }: { params: { id:
       amenities: trip.bus.amenities,
       hasWifi: trip.bus.hasWifi,
       hasChargingPoints: trip.bus.hasChargingPoints,
-      routePoints: routePoints.map((point) => ({ ...point, distanceFromStartKm: Number(point.distanceFromStartKm) })),
+      routePoints: routePoints.map((point) => ({ ...point, distanceFromStartKm: Number(point.distanceFromStartKm), distanceKm: point.distanceKm === null ? null : Number(point.distanceKm), fare: Number(point.fare) })),
     },
     route: {
       source: trip.route.source,
@@ -140,7 +140,7 @@ export default async function TripPage({ params, searchParams }: { params: { id:
     departureTime: formatTime(trip.departureTime),
     arrivalTime: formatTime(trip.arrivalTime),
     fare: Number(trip.fare),
-    baseFare: Number(trip.minPrice ?? trip.bus.minimumFare ?? trip.fare),
+    baseFare: Math.max(799, Number(trip.baseFare ?? trip.minPrice ?? trip.fare)),
     searchedFromKm: sourceAnchor ? Number(sourceAnchor.distanceFromStartKm) : 0,
     searchedToKm: destinationAnchor ? Number(destinationAnchor.distanceFromStartKm) : Math.max(1, ...routePoints.map((point) => Number(point.distanceFromStartKm))),
     searchedFromCity: searchParams.source || trip.route.source,

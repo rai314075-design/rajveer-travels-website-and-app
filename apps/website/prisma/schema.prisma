@@ -288,6 +288,7 @@ model Trip {
   arrivalTime   DateTime
   travelDate    DateTime
   fare          Decimal             @db.Decimal(10, 2)
+  baseFare      Decimal             @default(799) @db.Decimal(10, 2)
   isActive      Boolean             @default(true)
   createdAt     DateTime            @default(now())
   seats         Seat[]
@@ -403,6 +404,7 @@ model BookingSeat {
   createdAt      DateTime      @default(now())
 
   @@unique([bookingId, seatNumber])
+  @@index([tripId, seatNumber])
   @@index([bookingId])
 }
 
@@ -591,6 +593,8 @@ model SeatTemplate {
   yPosition     Int
   reservations  SeatReservation[]
   bookingPrices BookingSeat[]
+
+  @@index([vehicleId, seatNumber])
 }
 
 model RoutePoint {
@@ -602,6 +606,8 @@ model RoutePoint {
   city                String
   address             String?
   distanceFromStartKm Decimal       @db.Decimal(10, 2)
+  distanceKm          Decimal?      @db.Decimal(10, 2)
+  fare                Decimal       @default(1) @db.Decimal(10, 2)
   time                String?
   phone               String?
   order               Int           @default(0)
@@ -644,6 +650,7 @@ model SeatReservation {
 
   @@index([scheduleId, seatTemplateId, fromKm, toKm])
   @@index([scheduleId, status])
+  @@index([scheduleId, status, lockedUntil])
   @@index([lockedUntil])
 }
 

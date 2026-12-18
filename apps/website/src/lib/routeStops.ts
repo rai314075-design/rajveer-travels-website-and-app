@@ -5,10 +5,16 @@ export const RouteStopSchema = z.object({
   name: z.string().trim().min(1).max(120),
   point: z.string().trim().min(1).max(200),
   distanceFromSource: z.number().finite().nonnegative(),
+  distanceKm: z.number().finite().nonnegative().optional(),
+  fare: z.number().finite().positive(),
   order: z.number().int().nonnegative(),
 });
 export const RouteStopsSchema = z.array(RouteStopSchema).min(2).max(100);
 export type RouteStop = z.infer<typeof RouteStopSchema>;
+const LegacyRouteStopsSchema = z.array(z.object({
+  name: z.string(), point: z.string(), distanceFromSource: z.number(), order: z.number().int().nonnegative(),
+  fare: z.number().positive().optional(), distanceKm: z.number().nonnegative().optional(),
+}));
 
 export function validateRouteStops(stops: RouteStop[], source: string, destination: string, distanceKm: number): string | null {
   if (stops[0]?.name.trim().toLocaleLowerCase() !== source.trim().toLocaleLowerCase() || stops[0]?.distanceFromSource !== 0 || stops[0]?.order !== 0) {
@@ -26,6 +32,8 @@ export function validateRouteStops(stops: RouteStop[], source: string, destinati
     names.add(name);
     if (stop.order !== index) return "Stop order must be consecutive, starting from 0.";
     if (index > 0 && stop.distanceFromSource <= stops[index - 1].distanceFromSource) return "Stop distances must increase strictly.";
+    if (!Number.isFinite(stop.fare) || stop.fare <= 0) return `Enter a positive fare for ${stop.name || `stop ${index + 1}`}.`;
+    if (index > 0 && stop.fare <= stops[index - 1].fare) return "Stop fares must increase strictly in stop order.";
   }
   return null;
 }
@@ -33,9 +41,14 @@ export function validateRouteStops(stops: RouteStop[], source: string, destinati
 export function readRouteStops(value: Prisma.JsonValue, source: string, destination: string, distanceKm: number, pickupPoint?: string | null, dropPoint?: string | null): RouteStop[] {
   const parsed = RouteStopsSchema.safeParse(value);
   if (parsed.success && !validateRouteStops(parsed.data, source, destination, distanceKm)) return parsed.data;
+  const legacy = LegacyRouteStopsSchema.safeParse(value);
+  if (legacy.success && legacy.data.length >= 2) {
+    const normalized = legacy.data.map((stop, index) => ({ ...stop, fare: stop.fare ?? (index === 0 ? 1 : 799 * index) }));
+    if (!validateRouteStops(normalized, source, destination, distanceKm)) return normalized;
+  }
   return [
-    { name: source, point: pickupPoint?.trim() || source, distanceFromSource: 0, order: 0 },
-    { name: destination, point: dropPoint?.trim() || destination, distanceFromSource: distanceKm, order: 1 },
+    { name: source, point: pickupPoint?.trim() || source, distanceFromSource: 0, fare: 1, order: 0 },
+    { name: destination, point: dropPoint?.trim() || destination, distanceFromSource: distanceKm, fare: 799, order: 1 },
   ];
 }
 
@@ -54,7 +67,8 @@ export async function syncBusRoutePoints(tx: Prisma.TransactionClient, busId: st
   for (const { stop, type } of desired) {
     const match = existing.find((point) => !usedIds.has(point.id) && point.type === type && point.city.trim().toLocaleLowerCase() === stop.name.trim().toLocaleLowerCase())
       ?? existing.find((point) => !usedIds.has(point.id) && point.type === type && point.order === stop.order);
-    const data = { type, name: stop.point, city: stop.name, distanceFromStartKm: stop.distanceFromSource, order: stop.order };
+    const previousDistance = stop.order > 0 ? stops[stop.order - 1]?.distanceFromSource ?? 0 : 0;
+    const data = { type, name: stop.point, city: stop.name, distanceFromStartKm: stop.distanceFromSource, distanceKm: stop.distanceFromSource - previousDistance, fare: stop.fare, order: stop.order };
     const saved = match
       ? await tx.routePoint.update({ where: { id: match.id }, data })
       : await tx.routePoint.create({ data: { ...data, busId } });

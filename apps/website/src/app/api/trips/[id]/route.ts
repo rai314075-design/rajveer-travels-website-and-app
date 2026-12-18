@@ -27,6 +27,7 @@ export async function GET(
       arrivalTime: true,
       travelDate: true,
       fare: true,
+      baseFare: true,
       isActive: true,
       createdAt: true,
       vehicleId: true,
@@ -41,7 +42,7 @@ export async function GET(
           isActive: true,
           amenities: true,
           ownerPhone: true,
-          routePoints: { orderBy: [{ type: "asc" }, { order: "asc" }], select: { id: true, type: true, name: true, city: true, address: true, distanceFromStartKm: true, time: true } },
+          routePoints: { orderBy: [{ type: "asc" }, { order: "asc" }], select: { id: true, type: true, name: true, city: true, address: true, distanceFromStartKm: true, distanceKm: true, fare: true, time: true } },
           isSoldOut: true,
           soldOutAt: true,
           createdAt: true,
@@ -101,7 +102,9 @@ export async function GET(
   );
   return NextResponse.json({
     ...trip,
-    baseFare: Number(trip.fare),
+    fare: Number(trip.fare),
+    baseFare: Math.max(799, Number(trip.baseFare ?? trip.fare)),
+    bus: { ...trip.bus, routePoints: trip.bus.routePoints.map((point) => ({ ...point, distanceFromStartKm: Number(point.distanceFromStartKm), distanceKm: point.distanceKm === null ? null : Number(point.distanceKm), fare: Number(point.fare) })) },
     seats: trip.seats.map((seat) => {
       const template = templateBySeatNumber.get(seat.seatNumber);
       return {

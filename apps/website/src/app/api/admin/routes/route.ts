@@ -52,8 +52,8 @@ export async function POST(req: NextRequest) {
   }
 
   const stops = parsed.data.stops ?? [
-    { name: parsed.data.source, point: parsed.data.pickupPoint?.trim() || parsed.data.source, distanceFromSource: 0, order: 0 },
-    { name: parsed.data.destination, point: parsed.data.dropPoint?.trim() || parsed.data.destination, distanceFromSource: parsed.data.distanceKm, order: 1 },
+    { name: parsed.data.source, point: parsed.data.pickupPoint?.trim() || parsed.data.source, distanceFromSource: 0, fare: 1, order: 0 },
+    { name: parsed.data.destination, point: parsed.data.dropPoint?.trim() || parsed.data.destination, distanceFromSource: parsed.data.distanceKm, fare: 799, order: 1 },
   ];
   const stopsError = validateRouteStops(stops, parsed.data.source, parsed.data.destination, parsed.data.distanceKm);
   if (stopsError) return NextResponse.json({ error: stopsError }, { status: 400 });

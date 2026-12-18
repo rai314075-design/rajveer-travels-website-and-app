@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { searchIpLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { logRedactedError } from "@rajveer/shared";
+import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 
 // ISR Configuration - revalidate every 60 seconds for trip searches
 export const revalidate = 60;
@@ -63,7 +64,7 @@ export async function GET(req: NextRequest) {
             pricePerKm: true,
             seaterAddOn: true,
             sleeperAddOn: true,
-            routePoints: { orderBy: { order: "asc" }, select: { city: true, distanceFromStartKm: true, order: true, type: true } },
+            routePoints: { orderBy: { order: "asc" }, select: { id: true, name: true, city: true, address: true, time: true, distanceFromStartKm: true, fare: true, order: true, type: true } },
           },
         },
         route: true,
@@ -74,11 +75,14 @@ export async function GET(req: NextRequest) {
     });
 
     const result = await Promise.all(trips.map(async (trip) => {
-      const fromPoint = source ? trip.bus.routePoints.find((p) => p.city.toLocaleLowerCase() === source.toLocaleLowerCase()) : null;
-      const toPoint = destination ? trip.bus.routePoints.find((p) => p.city.toLocaleLowerCase() === destination.toLocaleLowerCase()) : null;
+      const fromPoint = source ? trip.bus.routePoints.find((p) => p.type === "PICKUP" && p.city.toLocaleLowerCase() === source.toLocaleLowerCase()) : null;
+      const toPoint = destination ? trip.bus.routePoints.find((p) => p.type === "DROP" && p.city.toLocaleLowerCase() === destination.toLocaleLowerCase()) : null;
       const fromKm = fromPoint ? Number(fromPoint.distanceFromStartKm) : 0;
       const toKm = toPoint ? Number(toPoint.distanceFromStartKm) : Math.max(1, ...trip.bus.routePoints.map((point) => Number(point.distanceFromStartKm)));
       const seatNumbers = [...new Set(trip.seats.map((seat) => seat.seatNumber))];
+      const shownFare = fromPoint && toPoint
+        ? calculateFare(trip, fromPoint.id, toPoint.id, 1).farePerSeat
+        : Math.max(DEFAULT_BASE_FARE, await calculateMinPrice(trip));
       const availableSeats = toKm > fromKm ? (await Promise.all(seatNumbers.map((seatNumber) => isSeatAvailable(trip.id, seatNumber, fromKm, toKm)))).filter(Boolean).length : 0;
       let availableFromSuggestion: string | null = null;
       if (availableSeats === 0 && destination) {
@@ -92,9 +96,9 @@ export async function GET(req: NextRequest) {
         departureTime: trip.departureTime,
         arrivalTime: trip.arrivalTime,
         travelDate: trip.travelDate,
-        fare: Number(trip.fare),
-        baseFare: trip.bus.routePoints.length ? Math.max(0, toKm - fromKm) * Number(trip.pricePerKm ?? trip.bus.pricePerKm ?? 0) + Math.min(Number(trip.bus.seaterAddOn ?? 0), Number(trip.bus.sleeperAddOn ?? 0)) : Number(trip.minPrice ?? trip.bus.minimumFare ?? trip.fare),
-        minPrice: trip.bus.routePoints.length ? Math.max(0, toKm - fromKm) * Number(trip.pricePerKm ?? trip.bus.pricePerKm ?? 0) + Math.min(Number(trip.bus.seaterAddOn ?? 0), Number(trip.bus.sleeperAddOn ?? 0)) : Number(trip.minPrice ?? trip.bus.minimumFare ?? trip.fare),
+        fare: shownFare,
+        baseFare: shownFare,
+        minPrice: shownFare,
         searchedFrom: fromPoint?.city ?? trip.route.source,
         searchedTo: toPoint?.city ?? trip.route.destination,
         totalSeats: trip.seats.length,

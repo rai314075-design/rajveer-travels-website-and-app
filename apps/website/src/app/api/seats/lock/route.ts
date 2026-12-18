@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { getCustomSession } from "@/lib/session";
 import { invalidateSeatCache } from "@/lib/redis";
 import { seatHoldIpLimiter, seatHoldUserLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { publishBookingEvent } from "@/lib/bookingEvents";
-import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { logRedactedError } from "@rajveer/shared";
+import { calculateFare } from "@/lib/calculateFare";
 
 export const dynamic = "force-dynamic";
 
@@ -30,9 +31,8 @@ const lockSchema = z.object({
  *
  * Concurrency safety:
  * Prisma.$transaction with an explicit async tx callback ensures the
- * SELECT (to check availability) and UPDATE (to set status to LOCKED)
- * run as a single ACID unit. We read the reservations with a row-level
- * lock so that concurrent requests are serialised by Postgres.
+ * Availability checks and reservation inserts run in one ACID unit. Advisory
+ * transaction locks serialize competing requests for the same trip and seat.
  */
 export async function POST(req: NextRequest) {
   // Authenticate — only logged-in users can hold locks
@@ -73,9 +73,10 @@ export async function POST(req: NextRequest) {
     select: {
       id: true,
       departureTime: true,
+      baseFare: true,
       journeyState: { select: { status: true } },
       bus: { include: { routePoints: true } },
-      vehicle: { select: { seatTemplates: { select: { id: true, seatNumber: true } } } },
+      vehicle: { select: { seatTemplates: { select: { id: true, seatNumber: true, type: true } } } },
     },
   });
   if (!trip) {
@@ -89,6 +90,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Seat not found on this trip" }, { status: 404 });
   }
   if (new Set(seatTemplateIds).size !== seatTemplateIds.length) return NextResponse.json({ error: "Seat selections must be unique" }, { status: 400 });
+  let fareQuote: { farePerSeat: number; totalAmount: number; distanceKm: number } | null = null;
+  if (trip.bus.routePoints.length && parsed.data.pickupId && parsed.data.dropId) {
+    const seatTypes = seatTemplateIds.map((id) => trip.vehicle?.seatTemplates.find((template) => template.id === id)?.type);
+    if (seatTypes.some((type) => !type)) return NextResponse.json({ error: "One or more selected seats are invalid" }, { status: 404 });
+    try {
+      const quote = calculateFare(trip, parsed.data.pickupId, parsed.data.dropId, seatTemplateIds.length, seatTypes as string[]);
+      fareQuote = { farePerSeat: quote.farePerSeat, totalAmount: quote.totalAmount, distanceKm: quote.distanceKm };
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "Could not calculate fare" }, { status: 409 });
+    }
+  }
 
   // Use a Prisma transaction to atomically check + lock the seats.
   // This prevents race conditions when multiple users target the same seats.
@@ -96,6 +108,7 @@ export async function POST(req: NextRequest) {
   const lockedUntil = new Date(now.getTime() + LOCK_DURATION_MINUTES * 60 * 1000);
   const lockOwner = sessionUser.id;
   let result: { lockedUntil: string };
+  const transactionStartedAt = performance.now();
   try {
     result = await prisma.$transaction(async (tx) => {
     const templates = (await tx.seatTemplate.findMany({
@@ -116,20 +129,88 @@ export async function POST(req: NextRequest) {
     const fromKm = pickup ? Number(pickup.distanceFromStartKm) : 0;
     const toKm = drop ? Number(drop.distanceFromStartKm) : 1_000_000_000;
     if (toKm <= fromKm) throw new Error("Drop point must be after pickup point");
-    for (const template of templates) {
-      // Serialize all competing interval writes for this trip and seat; the interval query below then decides conflicts.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${tripId}), hashtext(${template.seatNumber}))`;
-      if (!(await isSeatAvailable(tripId, template.seatNumber, fromKm, toKm, { db: tx, now }))) throw new Error("This seat is not available for this stretch, please choose another seat");
-      await tx.seatReservation.create({ data: { scheduleId: tripId, seatTemplateId: template.id, status: "LOCKED", lockedAt: now, lockedUntil, lockedByUserId: sessionUser.id, fromKm, toKm } });
+    // Acquire all per-seat transaction locks in a stable order, then make the
+    // availability checks and reservation insert as batched queries.
+    const seatNumbers = [...new Set(templates.map((template) => template.seatNumber))].sort();
+    if (seatNumbers.length) {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT pg_advisory_xact_lock(hashtext(${tripId}), hashtext(seat_number))
+        FROM unnest(ARRAY[${Prisma.join(seatNumbers)}]::text[]) AS seats(seat_number)
+        ORDER BY seat_number
+      `);
     }
 
-      return { lockedUntil: lockedUntil.toISOString() };
+    const [bookingSeats, reservations, legacySeats] = await Promise.all([
+      tx.bookingSeat.findMany({
+        where: { tripId, seatNumber: { in: seatNumbers }, booking: { status: { in: ["CONFIRMED", "CANCELLATION_REQUESTED", "REFUND_PROCESSING", "BOARDED"] } } },
+        select: { seatNumber: true, fromKm: true, toKm: true },
+      }),
+      tx.seatReservation.findMany({
+        where: {
+          scheduleId: tripId,
+          seatTemplateId: { in: templates.map((template) => template.id) },
+          OR: [
+            { status: { in: ["LOCKED", "PAYMENT_PENDING"] }, lockedUntil: { gt: now } },
+            { status: "BOOKED", booking: { is: { status: { in: ["CONFIRMED", "CANCELLATION_REQUESTED", "REFUND_PROCESSING", "BOARDED"] } } } },
+          ],
+        },
+        select: { seatTemplateId: true, fromKm: true, toKm: true },
+      }),
+      tx.seat.findMany({
+        where: { tripId, seatNumber: { in: seatNumbers }, status: { in: ["BOOKED", "LOCKED"] } },
+        select: { seatNumber: true, status: true, lockedUntil: true, booking: { select: { status: true } } },
+      }),
+    ]);
+
+    const reservedSeatIds = new Set(reservations.filter((reservation) =>
+      reservation.fromKm === null || reservation.toKm === null ||
+      (fromKm < Number(reservation.toKm) && toKm > Number(reservation.fromKm))
+    ).map((reservation) => reservation.seatTemplateId));
+    const blockedSeatNumbers = new Set(bookingSeats.filter((seat) =>
+      seat.fromKm === null || seat.toKm === null ||
+      (fromKm < Number(seat.toKm) && toKm > Number(seat.fromKm))
+    ).map((seat) => seat.seatNumber));
+    for (const seat of legacySeats) {
+      const blockingBooking = seat.booking?.status == null || ["CONFIRMED", "CANCELLATION_REQUESTED", "REFUND_PROCESSING", "BOARDED"].includes(seat.booking.status);
+      if ((seat.status === "LOCKED" && seat.lockedUntil && seat.lockedUntil > now) || (seat.status === "BOOKED" && blockingBooking)) blockedSeatNumbers.add(seat.seatNumber);
+    }
+    if (templates.some((template) => reservedSeatIds.has(template.id) || blockedSeatNumbers.has(template.seatNumber))) {
+      throw new Error("This seat is not available for this stretch, please choose another seat");
+    }
+
+    await tx.seatReservation.createMany({
+      data: templates.map((template) => ({
+        scheduleId: tripId,
+        seatTemplateId: template.id,
+        status: "LOCKED" as const,
+        lockedAt: now,
+        lockedUntil,
+        lockedByUserId: lockOwner,
+        fromKm,
+        toKm,
+      })),
     });
+
+      return { lockedUntil: lockedUntil.toISOString() };
+    }, { maxWait: 5000, timeout: 10000 });
+    console.info(`[seat-lock-timing] tripId=${tripId} elapsedMs=${(performance.now() - transactionStartedAt).toFixed(1)}`);
     await invalidateSeatCache(tripId);
     await publishBookingEvent(tripId, "seat_held", { tripId, seatTemplateIds, holdExpiresAt: result.lockedUntil });
   } catch (error) {
+    console.error("Seat lock transaction failed", {
+      code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
+      message: error instanceof Error ? error.message : String(error),
+      meta: error instanceof Prisma.PrismaClientKnownRequestError ? error.meta : undefined,
+      elapsedMs: Number((performance.now() - transactionStartedAt).toFixed(1)),
+    });
     if (error instanceof Error && (error.message.includes("not available") || error.message.includes("invalid") || error.message.includes("Choose a") || error.message.includes("Drop point"))) {
       return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "One or more seats have already been taken. Please choose different seats." }, { status: 409 });
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2028", "P2034"].includes(error.code)) {
+      return NextResponse.json({ error: "Seat locking is temporarily unavailable. Please try again." }, { status: 503 });
     }
     logRedactedError("Unable to lock seats", error);
     return NextResponse.json({ error: "Unable to lock seats" }, { status: 500 });
@@ -141,6 +222,7 @@ export async function POST(req: NextRequest) {
       message: `Seats held for ${LOCK_DURATION_MINUTES} minutes`,
       lockedUntil: result.lockedUntil,
       expiresAt: result.lockedUntil,
+      fare: fareQuote,
     },
     { status: 200 }
   );

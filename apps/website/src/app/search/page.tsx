@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { BusSearchResults } from "./BusSearchResults";
+import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 
 export default async function SearchPage({
   searchParams,
@@ -40,6 +41,7 @@ export default async function SearchPage({
       departureTime: true,
       arrivalTime: true,
       fare: true,
+      baseFare: true,
       minPrice: true,
       pricePerKm: true,
       seats: { select: { seatNumber: true } },
@@ -54,7 +56,7 @@ export default async function SearchPage({
           sleeperAddOn: true,
           isSoldOut: true,
           description: true,
-          routePoints: { select: { city: true, distanceFromStartKm: true, order: true, type: true } },
+          routePoints: { select: { id: true, name: true, city: true, address: true, time: true, distanceFromStartKm: true, fare: true, order: true, type: true } },
         },
       },
       route: {
@@ -69,8 +71,8 @@ export default async function SearchPage({
     orderBy: { departureTime: "asc" },
   });
   const trips = await Promise.all(candidateTrips.map(async (trip) => {
-    const from = source ? trip.bus.routePoints.find((point) => point.city.toLowerCase() === source.toLowerCase()) : null;
-    const to = destination ? trip.bus.routePoints.find((point) => point.city.toLowerCase() === destination.toLowerCase()) : null;
+    const from = source ? trip.bus.routePoints.find((point) => point.type === "PICKUP" && point.city.toLowerCase() === source.toLowerCase()) : null;
+    const to = destination ? trip.bus.routePoints.find((point) => point.type === "DROP" && point.city.toLowerCase() === destination.toLowerCase()) : null;
     const fromKm = from ? Number(from.distanceFromStartKm) : 0;
     const toKm = to ? Number(to.distanceFromStartKm) : Math.max(1, ...trip.bus.routePoints.map((point) => Number(point.distanceFromStartKm)));
     const availableSeats = toKm > fromKm ? (await Promise.all([...new Set(trip.seats.map((seat) => seat.seatNumber))].map((seat) => isSeatAvailable(trip.id, seat, fromKm, toKm)))).filter(Boolean).length : 0;
@@ -81,9 +83,9 @@ export default async function SearchPage({
         if (count > 0) { availableFromSuggestion = point.city; break; }
       }
     }
-    const minimumPrice = trip.bus.routePoints.length
-      ? Math.max(0, toKm - fromKm) * Number(trip.pricePerKm ?? trip.bus.pricePerKm ?? 0) + Math.min(Number(trip.bus.seaterAddOn), Number(trip.bus.sleeperAddOn))
-      : Number(trip.minPrice ?? trip.bus.minimumFare ?? trip.fare);
+    const minimumPrice = from && to
+      ? calculateFare(trip, from.id, to.id, 1).farePerSeat
+      : Math.max(DEFAULT_BASE_FARE, await calculateMinPrice(trip));
     return { ...trip, bus: { ...trip.bus, isSoldOut: availableSeats === 0 }, fare: minimumPrice, availableSeats, availableFromSuggestion, searchedFrom: from?.city ?? source ?? trip.route.source, searchedTo: to?.city ?? destination ?? trip.route.destination };
   }));
   const serializableTrips = trips.map((trip) => ({
@@ -131,7 +133,7 @@ export default async function SearchPage({
                 {trip.bus.isSoldOut ? <span className="ml-2 rounded-full bg-red-50 px-2 py-1 text-xs font-medium text-red-600">Sold out</span> : null}
               </div>
               <div className="text-right">
-                <p className="text-xs text-gray-500">Starting from</p>
+                <p className="text-xs text-gray-500">{source && destination ? "Fare for searched route" : "Starting from"}</p>
                 <p className="text-2xl font-bold text-brand-700">₹{trip.fare.toString()}</p>
               </div>
             </div>

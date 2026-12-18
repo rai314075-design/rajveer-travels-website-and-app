@@ -210,7 +210,7 @@ export async function POST(req: NextRequest) {
         throw new BookingRequestError("One or more selected seats are not configured for this trip", 409);
       }
 
-      let farePerSeat = Number(trip.fare);
+      let farePerSeat = Math.max(799, Number(trip.baseFare ?? trip.fare));
       let distanceKm: number | null = null;
       let feeAmount = 0;
       let fareSnapshot: ReturnType<typeof calculateFare> | null = null;

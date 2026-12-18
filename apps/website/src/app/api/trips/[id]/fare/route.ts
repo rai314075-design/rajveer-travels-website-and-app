@@ -20,7 +20,11 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (selectedIds.length && (selectedIds.length !== parsed.data.seatCount || selectedTemplates.some((seat) => !seat))) return NextResponse.json({ error: "One or more selected seats are invalid." }, { status: 400 });
     const seatTypes = selectedTemplates.flatMap((seat) => seat ? [seat.type] : []);
     const fare = calculateFare(trip, parsed.data.pickupId, parsed.data.dropId, parsed.data.seatCount, seatTypes);
-    return NextResponse.json(fare, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({
+      ...fare,
+      pickup: { ...fare.pickup, distanceFromStartKm: Number(fare.pickup.distanceFromStartKm), fare: Number(fare.pickup.fare) },
+      drop: { ...fare.drop, distanceFromStartKm: Number(fare.drop.distanceFromStartKm), fare: Number(fare.drop.fare) },
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid fare request" }, { status: 400 });
   }

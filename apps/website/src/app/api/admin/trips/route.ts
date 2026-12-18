@@ -171,6 +171,7 @@ export async function POST(req: NextRequest) {
           departureTime: departure,
           arrivalTime: arrival,
           fare: parsed.data.baseFare ?? parsed.data.fare!,
+          baseFare: Math.max(799, parsed.data.baseFare ?? parsed.data.fare ?? 799),
           vehicleId: vehicle.id,
           seats: {
             create: vehicle.seatTemplates.map((template) => ({

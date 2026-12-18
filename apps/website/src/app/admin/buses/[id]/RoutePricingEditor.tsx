@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-type Point = { id?: string; type: "PICKUP" | "DROP"; name: string; city: string; address: string; distanceFromStartKm: number; time: string; phone: string; order: number };
+type Point = { id?: string; type: "PICKUP" | "DROP"; name: string; city: string; address: string; distanceFromStartKm: number; distanceKm?: number | null; fare: number; time: string; phone: string; order: number };
 type Special = { pickupPointId: string; dropPointId: string; price: number };
 type EditorData = { points: Point[]; specialFares: Special[]; pricePerKm: number; minimumFare: number; seaterAddOn: number; sleeperAddOn: number; roundingRule: "1" | "5" | "10"; feeConfig?: { percentage?: number; fixed?: number } };
-const blank = (type: Point["type"], order: number): Point => ({ type, name: "", city: "", address: "", distanceFromStartKm: 0, time: "", phone: "", order });
+const blank = (type: Point["type"], order: number): Point => ({ type, name: "", city: "", address: "", distanceFromStartKm: 0, fare: Math.max(1, 799 * order), time: "", phone: "", order });
 export function RoutePricingEditor({ busId, canEditFees }: { busId: string; canEditFees: boolean }) {
   const [data, setData] = useState<EditorData>({ points: [], specialFares: [], pricePerKm: 1, minimumFare: 1, seaterAddOn: 0, sleeperAddOn: 0, roundingRule: "1" });
   const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [toast, setToast] = useState(""); const [bulk, setBulk] = useState("");
