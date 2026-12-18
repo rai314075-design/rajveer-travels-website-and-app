@@ -3,6 +3,7 @@ import { TripPublicInfoSchema } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
 import { RateLimiter, tripInfoLimiter } from "@/lib/rate-limiter";
 import { isValidRecordId } from "@/lib/recordId";
+import { normalizeBusImageGallery } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,8 @@ export async function GET(_request: Request, { params }: { params: { id: string 
           amenities: true,
           hasWifi: true,
           hasChargingPoints: true,
+          images: true,
+          imageMetadata: true,
         },
       },
       route: {
@@ -42,7 +45,11 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   });
 
   if (!trip) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
-  const response = TripPublicInfoSchema.parse(trip);
+  const { imageMetadata, images, ...busFields } = trip.bus;
+  const response = TripPublicInfoSchema.parse({
+    ...trip,
+    bus: { ...busFields, imageGallery: normalizeBusImageGallery(images, imageMetadata) },
+  });
   const result = NextResponse.json(response, {
     headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" },
   });

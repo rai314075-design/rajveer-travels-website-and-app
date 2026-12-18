@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { ownedTripWhere } from "@/lib/ownership";
 import { isValidRecordId } from "@/lib/recordId";
+import { normalizeBusImageGallery } from "@rajveer/shared";
 export const dynamic = "force-dynamic";
 
 
@@ -41,6 +42,7 @@ export async function GET(
           description: true,
           registrationNumber: true,
           images: true,
+          imageMetadata: true,
           cancellationPolicy: true,
           luggagePolicy: true,
           boardingInstructions: true,
@@ -106,6 +108,7 @@ export async function GET(
   const templateBySeatNumber = new Map(
     trip.vehicle?.seatTemplates.map((template) => [template.seatNumber, template]) ?? [],
   );
+  const { imageMetadata, ...busFields } = trip.bus;
   return NextResponse.json({
     ...trip,
     travelDate: trip.travelDate.toISOString(),
@@ -113,7 +116,7 @@ export async function GET(
     arrivalTime: trip.arrivalTime.toISOString(),
     fare: Number(trip.fare),
     baseFare: 799,
-    bus: { ...trip.bus, supportPhone: trip.bus.operatorInformation?.supportPhone ?? null, routePoints: trip.bus.routePoints.map((point) => ({ ...point, distanceFromStartKm: Number(point.distanceFromStartKm), distanceKm: point.distanceKm === null ? null : Number(point.distanceKm), fare: Number(point.fare) })) },
+    bus: { ...busFields, imageGallery: normalizeBusImageGallery(trip.bus.images, imageMetadata), supportPhone: trip.bus.operatorInformation?.supportPhone ?? null, routePoints: trip.bus.routePoints.map((point) => ({ ...point, distanceFromStartKm: Number(point.distanceFromStartKm), distanceKm: point.distanceKm === null ? null : Number(point.distanceKm), fare: Number(point.fare) })) },
     seats: trip.seats.map((seat) => {
       const template = templateBySeatNumber.get(seat.seatNumber);
       return {

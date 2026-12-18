@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import { BusImageUploader } from "@/components/admin/BusImageUploader";
+import type { BusImage } from "@rajveer/shared";
 
 type Bus = {
   id: string;
@@ -33,7 +35,7 @@ type EditableBusInfo = {
   supportPhone: string;
   emergencyPhone: string;
   registrationNumber: string;
-  images: string;
+  images: BusImage[];
   cancellationPolicy: string;
   luggagePolicy: string;
   boardingInstructions: string;
@@ -43,7 +45,7 @@ type EditableBusInfo = {
 
 export default function AdminBusesPage() {
   const queryClient = useQueryClient();
-  const busInputClass = "w-full min-w-0 h-10 border rounded-lg px-3 py-2 text-sm";
+  const busInputClass = "w-full min-w-0 min-h-11 border rounded-lg px-3 py-2 text-sm";
   const [form, setForm] = useState({
     busNumber: "",
     type: "AC_SEATER",
@@ -58,6 +60,7 @@ export default function AdminBusesPage() {
   const [busNumberError, setBusNumberError] = useState("");
   const [editingInfo, setEditingInfo] = useState<EditableBusInfo | null>(null);
   const [infoSaving, setInfoSaving] = useState(false);
+  const [uploadsInProgress, setUploadsInProgress] = useState(false);
 
   const { data: busesList = [] } = useQuery<Bus[]>({
     queryKey: ["admin-buses"],
@@ -108,6 +111,7 @@ export default function AdminBusesPage() {
       }
       setForm({ busNumber: "", type: "AC_SEATER", totalSeats: 40, description: "", amenities: "", ownerPhone: "", routeId: "" });
       queryClient.invalidateQueries({ queryKey: ["admin-buses"] });
+      if (typeof data?.id === "string") await editBusInfo({ id: data.id });
     } catch {
       setError("Could not connect to the server. Try again.");
     } finally {
@@ -115,7 +119,7 @@ export default function AdminBusesPage() {
     }
   }
 
-  async function editBusInfo(bus: Bus) {
+  async function editBusInfo(bus: Pick<Bus, "id">) {
     setError("");
     const response = await fetch(`/api/admin/buses/${encodeURIComponent(bus.id)}/info`);
     const data = await response.json().catch(() => null);
@@ -131,7 +135,7 @@ export default function AdminBusesPage() {
       supportPhone: data.supportPhone ?? "",
       emergencyPhone: data.emergencyPhone ?? "",
       registrationNumber: data.registrationNumber ?? "",
-      images: Array.isArray(data.images) ? data.images.join("\n") : "",
+      images: Array.isArray(data.imageGallery) ? data.imageGallery : (Array.isArray(data.images) ? data.images.map((url: string, index: number) => ({ url, label: "Other", isCover: index === 0, publicId: null })) : []),
       cancellationPolicy: data.cancellationPolicy ?? "",
       luggagePolicy: data.luggagePolicy ?? "",
       boardingInstructions: data.boardingInstructions ?? "",
@@ -155,7 +159,7 @@ export default function AdminBusesPage() {
           supportPhone: editingInfo.supportPhone.trim() || null,
           emergencyPhone: editingInfo.emergencyPhone.trim() || null,
           registrationNumber: editingInfo.registrationNumber.trim() || null,
-          images: editingInfo.images.split(/[\n,]/).map((url) => url.trim()).filter(Boolean),
+          imageGallery: editingInfo.images,
           cancellationPolicy: editingInfo.cancellationPolicy.trim() || null,
           luggagePolicy: editingInfo.luggagePolicy.trim() || null,
           boardingInstructions: editingInfo.boardingInstructions.trim() || null,
@@ -242,7 +246,7 @@ export default function AdminBusesPage() {
           aria-label="Default route (optional)"
           value={form.routeId}
           onChange={(e) => setForm({ ...form, routeId: e.target.value })}
-          className="w-full min-w-0 h-10 border rounded-lg px-3 py-2 text-sm"
+          className="w-full min-w-0 min-h-11 border rounded-lg px-3 py-2 text-sm"
         >
           <option value="">No default route</option>
           {routes.map((route) => (
@@ -279,7 +283,7 @@ export default function AdminBusesPage() {
           onChange={(e) => setForm({ ...form, ownerPhone: e.target.value })}
           className="w-full min-w-0 border rounded-lg px-3 py-2 text-sm"
         />
-        <button type="submit" disabled={loading} className="w-full md:col-span-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 disabled:cursor-wait disabled:opacity-50">
+        <button type="submit" disabled={loading} className="sticky bottom-0 z-10 min-h-11 w-full bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 disabled:cursor-wait disabled:opacity-50 md:static md:col-span-2">
           {loading ? "Adding..." : "Add Bus"}
         </button>
       </form>
@@ -324,32 +328,32 @@ export default function AdminBusesPage() {
       </div>
 
       {editingInfo && (
-        <form onSubmit={saveBusInfo} className="mt-6 grid gap-4 rounded-xl border border-brand-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+        <form onSubmit={saveBusInfo} className="mt-6 grid min-w-0 gap-4 rounded-xl border border-brand-200 bg-white p-5 pb-24 shadow-sm md:grid-cols-2">
           <div className="sm:col-span-2">
             <h2 className="text-lg font-semibold text-gray-950">Operator details · {editingInfo.busNumber}</h2>
             <p className="mt-1 text-sm text-gray-500">Existing bookings and tickets can display these contacts after payment is confirmed.</p>
           </div>
           <label className="text-sm font-medium text-gray-700">
             Operator name
-            <input type="text" value={editingInfo.operatorName} onChange={(event) => setEditingInfo({ ...editingInfo, operatorName: event.target.value })} maxLength={120} required minLength={2} className="mt-1 w-full rounded-lg border px-3 py-2" />
+            <input type="text" value={editingInfo.operatorName} onChange={(event) => setEditingInfo({ ...editingInfo, operatorName: event.target.value })} maxLength={120} required minLength={2} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" />
           </label>
           <label className="text-sm font-medium text-gray-700">
             Owner/operator phone
-            <input type="tel" value={editingInfo.ownerPhone} onChange={(event) => setEditingInfo({ ...editingInfo, ownerPhone: event.target.value })} maxLength={30} className="mt-1 w-full rounded-lg border px-3 py-2" />
+            <input type="tel" value={editingInfo.ownerPhone} onChange={(event) => setEditingInfo({ ...editingInfo, ownerPhone: event.target.value })} maxLength={30} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" />
           </label>
           <label className="text-sm font-medium text-gray-700">
             Support contact number
-            <input type="tel" value={editingInfo.supportPhone} onChange={(event) => setEditingInfo({ ...editingInfo, supportPhone: event.target.value })} maxLength={30} className="mt-1 w-full rounded-lg border px-3 py-2" />
+            <input type="tel" value={editingInfo.supportPhone} onChange={(event) => setEditingInfo({ ...editingInfo, supportPhone: event.target.value })} maxLength={30} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" />
           </label>
           <label className="text-sm font-medium text-gray-700">
             Emergency contact number (optional)
-            <input type="tel" value={editingInfo.emergencyPhone} onChange={(event) => setEditingInfo({ ...editingInfo, emergencyPhone: event.target.value })} maxLength={30} className="mt-1 w-full rounded-lg border px-3 py-2" />
+            <input type="tel" value={editingInfo.emergencyPhone} onChange={(event) => setEditingInfo({ ...editingInfo, emergencyPhone: event.target.value })} maxLength={30} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" />
           </label>
-          <label className="text-sm font-medium text-gray-700">Registration number<input type="text" value={editingInfo.registrationNumber} onChange={(event) => setEditingInfo({ ...editingInfo, registrationNumber: event.target.value.toUpperCase() })} maxLength={40} className="mt-1 w-full rounded-lg border px-3 py-2" placeholder="RJ-01-AB-1234" /></label>
-          <label className="text-sm font-medium text-gray-700 sm:col-span-2">Photo URLs (one per line)<textarea value={editingInfo.images} onChange={(event) => setEditingInfo({ ...editingInfo, images: event.target.value })} maxLength={12000} rows={3} placeholder="https://example.com/bus-front.jpg" className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
-          <label className="text-sm font-medium text-gray-700">Cancellation and refund policy<textarea value={editingInfo.cancellationPolicy} onChange={(event) => setEditingInfo({ ...editingInfo, cancellationPolicy: event.target.value })} maxLength={2000} rows={3} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
-          <label className="text-sm font-medium text-gray-700">Luggage policy<textarea value={editingInfo.luggagePolicy} onChange={(event) => setEditingInfo({ ...editingInfo, luggagePolicy: event.target.value })} maxLength={2000} rows={3} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
-          <label className="text-sm font-medium text-gray-700 sm:col-span-2">Boarding instructions<textarea value={editingInfo.boardingInstructions} onChange={(event) => setEditingInfo({ ...editingInfo, boardingInstructions: event.target.value })} maxLength={2000} rows={3} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
+          <label className="text-sm font-medium text-gray-700">Registration number<input type="text" value={editingInfo.registrationNumber} onChange={(event) => setEditingInfo({ ...editingInfo, registrationNumber: event.target.value.toUpperCase() })} maxLength={40} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" placeholder="RJ-01-AB-1234" /></label>
+          <BusImageUploader busId={editingInfo.busId} images={editingInfo.images} onChange={(update) => setEditingInfo((current) => current ? { ...current, images: update(current.images) } : current)} onUploadingChange={setUploadsInProgress} />
+          <label className="text-sm font-medium text-gray-700">Cancellation and refund policy<textarea value={editingInfo.cancellationPolicy} onChange={(event) => setEditingInfo({ ...editingInfo, cancellationPolicy: event.target.value })} maxLength={2000} rows={3} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" /></label>
+          <label className="text-sm font-medium text-gray-700">Luggage policy<textarea value={editingInfo.luggagePolicy} onChange={(event) => setEditingInfo({ ...editingInfo, luggagePolicy: event.target.value })} maxLength={2000} rows={3} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" /></label>
+          <label className="text-sm font-medium text-gray-700 md:col-span-2">Boarding instructions<textarea value={editingInfo.boardingInstructions} onChange={(event) => setEditingInfo({ ...editingInfo, boardingInstructions: event.target.value })} maxLength={2000} rows={3} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" /></label>
           <label className="flex items-center gap-2 text-sm text-gray-700">
             <input type="checkbox" checked={editingInfo.hasWifi} onChange={(event) => setEditingInfo({ ...editingInfo, hasWifi: event.target.checked })} />
             Wi-Fi available
@@ -358,11 +362,11 @@ export default function AdminBusesPage() {
             <input type="checkbox" checked={editingInfo.hasChargingPoints} onChange={(event) => setEditingInfo({ ...editingInfo, hasChargingPoints: event.target.checked })} />
             Charging points available
           </label>
-          <div className="flex gap-3 sm:col-span-2">
-            <button type="submit" disabled={infoSaving} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">
-              {infoSaving ? "Saving..." : "Save operator information"}
+          <div className="sticky bottom-0 z-20 -mx-5 flex gap-3 border-t bg-white/95 px-5 py-3 backdrop-blur md:static md:col-span-2 md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
+            <button type="submit" disabled={infoSaving || uploadsInProgress} className="min-h-11 rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">
+              {uploadsInProgress ? "Wait for photos to finish" : infoSaving ? "Saving..." : "Save operator information"}
             </button>
-            <button type="button" onClick={() => setEditingInfo(null)} className="rounded-lg border px-4 py-2 text-gray-700">
+            <button type="button" onClick={() => setEditingInfo(null)} disabled={uploadsInProgress} className="min-h-11 rounded-lg border px-4 py-2 text-gray-700 disabled:opacity-50">
               Cancel
             </button>
           </div>

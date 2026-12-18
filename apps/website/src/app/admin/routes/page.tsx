@@ -40,17 +40,17 @@ function StopsEditor({ stops, onChange, source, destination, distanceKm, originF
   };
   return <section className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:col-span-6">
     <div><h3 className="font-semibold text-gray-900">Intermediate stops</h3><p className="text-xs text-gray-500">Drag a row to reorder. Distances are measured from {source || "the source"}.</p></div>
-    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_7rem_9rem_auto] gap-2 text-xs font-semibold text-gray-500"><span>Stop / city</span><span>Pickup / drop point</span><span>Distance (km)</span><span>Fare from origin (₹)</span><span /></div>
-    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white px-2 py-2 text-sm"><span>{source || "Source city"}</span><span>{source || "Source point"}</span><span>0 km</span><input aria-label="Origin fare" type="number" min="0.01" step="0.01" required value={originFare} onChange={(event) => onOriginFareChange(Number(event.target.value))} className="w-full rounded border px-2 py-2" /><span>Start</span></div>
-    {stops.map((stop, index) => <div key={`${index}-${stop.name}`} draggable onDragStart={() => setDragged(index)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (dragged !== null) move(dragged, index); setDragged(null); }} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white p-2">
-      <input aria-label={`Stop ${index + 1} city`} placeholder="e.g. Agra" value={stop.name} onChange={(event) => update(index, { name: event.target.value })} className="min-w-0 rounded border px-2 py-2" />
-      <input aria-label={`Stop ${index + 1} point`} placeholder="e.g. Agra bypass parking" value={stop.point} onChange={(event) => update(index, { point: event.target.value })} className="min-w-0 rounded border px-2 py-2" />
-      <input aria-label={`Stop ${index + 1} distance`} type="number" min="0" max={distanceKm} step="0.1" value={stop.distanceFromSource} onChange={(event) => update(index, { distanceFromSource: Number(event.target.value) })} className="w-full rounded border px-2 py-2" />
-      <input aria-label={`Stop ${index + 1} fare from origin`} type="number" min="0.01" step="0.01" required value={stop.fare} onChange={(event) => update(index, { fare: Number(event.target.value) })} className="w-full rounded border px-2 py-2" />
-      <div className="flex gap-1"><button type="button" aria-label="Move stop up" onClick={() => move(index, index - 1)} className="rounded border px-2 py-1">↑</button><button type="button" aria-label="Move stop down" onClick={() => move(index, index + 1)} className="rounded border px-2 py-1">↓</button><button type="button" aria-label="Remove stop" onClick={() => onChange(stops.filter((_, i) => i !== index))} className="rounded border border-red-200 px-2 py-1 text-red-600">×</button></div>
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] gap-2 text-xs font-semibold text-gray-500"><span>Stop / city</span><span>Pickup / drop point</span><span>Distance (km)</span><span>Fare from origin (₹)</span><span /></div>
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white px-2 py-2 text-sm"><span>{source || "Source city"}</span><span>{source || "Source point"}</span><span>0 km</span><input aria-label="Origin fare" type="number" min="0.01" step="0.01" required value={originFare} onChange={(event) => onOriginFareChange(Number(event.target.value))} className="min-h-11 w-full rounded border px-2 py-2" /><span>Start</span></div>
+    {stops.map((stop, index) => <div key={`${index}-${stop.name}`} draggable onDragStart={() => setDragged(index)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (dragged !== null) move(dragged, index); setDragged(null); }} className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white p-2">
+      <input aria-label={`Stop ${index + 1} city`} placeholder="e.g. Agra" value={stop.name} onChange={(event) => update(index, { name: event.target.value })} className="min-h-11 min-w-0 rounded border px-2 py-2" />
+      <input aria-label={`Stop ${index + 1} point`} placeholder="e.g. Agra bypass parking" value={stop.point} onChange={(event) => update(index, { point: event.target.value })} className="min-h-11 min-w-0 rounded border px-2 py-2" />
+      <input aria-label={`Stop ${index + 1} distance`} type="number" min="0" max={distanceKm} step="0.1" value={stop.distanceFromSource} onChange={(event) => update(index, { distanceFromSource: Number(event.target.value) })} className="min-h-11 w-full rounded border px-2 py-2" />
+      <input aria-label={`Stop ${index + 1} fare from origin`} type="number" min="0.01" step="0.01" required value={stop.fare} onChange={(event) => update(index, { fare: Number(event.target.value) })} className="min-h-11 w-full rounded border px-2 py-2" />
+      <div className="flex flex-wrap gap-1"><button type="button" aria-label="Move stop up" onClick={() => move(index, index - 1)} className="min-h-11 min-w-11 rounded border px-2 py-1">↑</button><button type="button" aria-label="Move stop down" onClick={() => move(index, index + 1)} className="min-h-11 min-w-11 rounded border px-2 py-1">↓</button><button type="button" aria-label="Remove stop" onClick={() => onChange(stops.filter((_, i) => i !== index))} className="min-h-11 min-w-11 rounded border border-red-200 px-2 py-1 text-red-600">×</button></div>
     </div>)}
-    <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white px-2 py-2 text-sm"><span>{destination || "Destination city"}</span><span>{destination || "Destination point"}</span><span>{distanceKm || "Total"} km</span><input aria-label="Destination fare from origin" type="number" min="0.01" step="0.01" required value={destinationFare} onChange={(event) => onDestinationFareChange(Number(event.target.value))} className="w-full rounded border px-2 py-2" /><span>End</span></div>
-    <button type="button" onClick={() => { const last = stops[stops.length - 1]?.distanceFromSource ?? 0; const suggested = Math.min(Math.max(last + 1, distanceKm / 2), Math.max(0, distanceKm - 0.1)); const lastFare = stops[stops.length - 1]?.fare ?? originFare; const newFare = lastFare + 799; onChange([...stops, { name: "", point: "", distanceFromSource: suggested, fare: newFare }]); onDestinationFareChange(newFare + 799); }} className="rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700">+ Add stop</button>
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white px-2 py-2 text-sm"><span>{destination || "Destination city"}</span><span>{destination || "Destination point"}</span><span>{distanceKm || "Total"} km</span><input aria-label="Destination fare from origin" type="number" min="0.01" step="0.01" required value={destinationFare} onChange={(event) => onDestinationFareChange(Number(event.target.value))} className="min-h-11 w-full rounded border px-2 py-2" /><span>End</span></div>
+    <button type="button" onClick={() => { const last = stops[stops.length - 1]?.distanceFromSource ?? 0; const suggested = Math.min(Math.max(last + 1, distanceKm / 2), Math.max(0, distanceKm - 0.1)); const lastFare = stops[stops.length - 1]?.fare ?? originFare; const newFare = lastFare + 799; onChange([...stops, { name: "", point: "", distanceFromSource: suggested, fare: newFare }]); onDestinationFareChange(newFare + 799); }} className="min-h-11 rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700">+ Add stop</button>
   </section>;
 }
 
@@ -190,19 +190,19 @@ export default function AdminRoutesPage() {
   }
 
   return (
-    <div>
+    <div className="min-w-0">
       <h1 className="text-2xl font-bold mb-2">Manage Routes</h1>
       <p className="mb-6 max-w-2xl rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Routes are shared route definitions. To assign a route to your bus, open <a href="/admin/trips" className="font-semibold underline">Schedule Trips</a> and choose both the bus and this route.</p>
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow p-4 grid sm:grid-cols-6 gap-3 mb-8">
-        <input placeholder="Source city" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} required className="border rounded-lg px-3 py-2" />
-        <input placeholder="Destination city" value={form.destination} onChange={(e) => setForm({ ...form, destination: e.target.value })} required className="border rounded-lg px-3 py-2" />
-        <input placeholder="Pickup point" value={form.pickupPoint} onChange={(e) => setForm({ ...form, pickupPoint: e.target.value })} className="border rounded-lg px-3 py-2" />
-        <input placeholder="Drop point" value={form.dropPoint} onChange={(e) => setForm({ ...form, dropPoint: e.target.value })} className="border rounded-lg px-3 py-2" />
-        <input type="number" placeholder="Distance (km)" value={form.distanceKm || ""} onChange={(e) => setForm({ ...form, distanceKm: Number(e.target.value) })} required className="border rounded-lg px-3 py-2" />
-        <input type="number" placeholder="Duration (mins)" value={form.durationMins || ""} onChange={(e) => setForm({ ...form, durationMins: Number(e.target.value) })} required className="border rounded-lg px-3 py-2" />
-        <StopsEditor stops={form.stops} onChange={(stops) => setForm({ ...form, stops })} source={form.source} destination={form.destination} distanceKm={form.distanceKm} originFare={form.originFare} destinationFare={form.destinationFare} onOriginFareChange={(originFare) => setForm({ ...form, originFare })} onDestinationFareChange={(destinationFare) => setForm({ ...form, destinationFare })} />
-        <button disabled={loading} className="bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 sm:col-span-6">
+      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow p-4 grid grid-cols-1 md:grid-cols-2 gap-3 mb-8">
+        <input placeholder="Source city" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} required className="min-h-11 min-w-0 border rounded-lg px-3 py-2" />
+        <input placeholder="Destination city" value={form.destination} onChange={(e) => setForm({ ...form, destination: e.target.value })} required className="min-h-11 min-w-0 border rounded-lg px-3 py-2" />
+        <input placeholder="Pickup point" value={form.pickupPoint} onChange={(e) => setForm({ ...form, pickupPoint: e.target.value })} className="min-h-11 min-w-0 border rounded-lg px-3 py-2" />
+        <input placeholder="Drop point" value={form.dropPoint} onChange={(e) => setForm({ ...form, dropPoint: e.target.value })} className="min-h-11 min-w-0 border rounded-lg px-3 py-2" />
+        <input type="number" placeholder="Distance (km)" value={form.distanceKm || ""} onChange={(e) => setForm({ ...form, distanceKm: Number(e.target.value) })} required className="min-h-11 min-w-0 border rounded-lg px-3 py-2" />
+        <input type="number" placeholder="Duration (mins)" value={form.durationMins || ""} onChange={(e) => setForm({ ...form, durationMins: Number(e.target.value) })} required className="min-h-11 min-w-0 border rounded-lg px-3 py-2" />
+        <div className="min-w-0 md:col-span-2"><StopsEditor stops={form.stops} onChange={(stops) => setForm({ ...form, stops })} source={form.source} destination={form.destination} distanceKm={form.distanceKm} originFare={form.originFare} destinationFare={form.destinationFare} onOriginFareChange={(originFare) => setForm({ ...form, originFare })} onDestinationFareChange={(destinationFare) => setForm({ ...form, destinationFare })} /></div>
+          <button disabled={loading} className="sticky bottom-0 z-10 min-h-11 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 md:static md:col-span-2">
           {loading ? "Adding..." : "Add Route"}
         </button>
       </form>
@@ -225,42 +225,42 @@ export default function AdminRoutesPage() {
                 {r.scheduledTripCount} scheduled trip{r.scheduledTripCount === 1 ? "" : "s"} · View trips →
               </a>
             </div>
-            <div className="flex items-center gap-4 text-gray-500">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 text-gray-500">
               <span>{r.distanceKm} km</span>
               <span>{r.durationMins} mins</span>
-              <button type="button" onClick={() => void editRouteInfo(r)} className="rounded-lg border border-brand-200 px-3 py-1 text-sm font-medium text-brand-700 hover:bg-brand-50">
+              <button type="button" onClick={() => void editRouteInfo(r)} className="min-h-11 rounded-lg border border-brand-200 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
                 Boarding and drop details
               </button>
-              <button type="button" onClick={() => { setEditingStopsId(editingStopsId === r.id ? null : r.id); setEditingStops(r.stops.slice(1, -1).map(({ name, point, distanceFromSource, fare }) => ({ name, point, distanceFromSource, fare }))); setEditingDistance(r.distanceKm); setEditingOriginFare(r.stops[0]?.fare ?? 1); setEditingDestinationFare(r.stops[r.stops.length - 1]?.fare ?? 799); }} className="rounded-lg border border-brand-200 px-3 py-1 text-sm font-medium text-brand-700 hover:bg-brand-50">
+              <button type="button" onClick={() => { setEditingStopsId(editingStopsId === r.id ? null : r.id); setEditingStops(r.stops.slice(1, -1).map(({ name, point, distanceFromSource, fare }) => ({ name, point, distanceFromSource, fare }))); setEditingDistance(r.distanceKm); setEditingOriginFare(r.stops[0]?.fare ?? 1); setEditingDestinationFare(r.stops[r.stops.length - 1]?.fare ?? 799); }} className="min-h-11 rounded-lg border border-brand-200 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
                 Edit stops
               </button>
-              <button type="button" onClick={() => handleRemove(r)} disabled={removingId === r.id} className="rounded-lg border border-red-200 px-3 py-1 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
+              <button type="button" onClick={() => handleRemove(r)} disabled={removingId === r.id} className="min-h-11 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
                 {removingId === r.id ? "Removing..." : "Remove"}
               </button>
             </div>
           </div>
-          {editingStopsId === r.id && <div className="space-y-3 border-t bg-gray-50 p-4">
-            <label className="block max-w-xs text-sm font-medium">Route total distance (km)<input type="number" min="1" step="1" value={editingDistance} onChange={(event) => setEditingDistance(Number(event.target.value))} className="mt-1 w-full rounded border px-3 py-2" /></label>
+          {editingStopsId === r.id && <div className="min-w-0 space-y-3 border-t bg-gray-50 p-4">
+            <label className="block max-w-xs text-sm font-medium">Route total distance (km)<input type="number" min="1" step="1" value={editingDistance} onChange={(event) => setEditingDistance(Number(event.target.value))} className="mt-1 min-h-11 w-full rounded border px-3 py-2" /></label>
             <StopsEditor stops={editingStops} onChange={setEditingStops} source={r.source} destination={r.destination} distanceKm={editingDistance} originFare={editingOriginFare} destinationFare={editingDestinationFare} onOriginFareChange={setEditingOriginFare} onDestinationFareChange={setEditingDestinationFare} />
-            <div className="flex gap-2"><button type="button" disabled={savingStops} onClick={() => void saveStops(r)} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{savingStops ? "Saving..." : "Save stops"}</button><button type="button" onClick={() => setEditingStopsId(null)} className="rounded-lg border px-4 py-2">Cancel</button></div>
+            <div className="sticky bottom-0 z-20 -mx-4 flex gap-2 border-t bg-white/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0"><button type="button" disabled={savingStops} onClick={() => void saveStops(r)} className="min-h-11 rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{savingStops ? "Saving..." : "Save stops"}</button><button type="button" onClick={() => setEditingStopsId(null)} className="min-h-11 rounded-lg border px-4 py-2">Cancel</button></div>
           </div>}
           </div>
         ))}
         {routes.length === 0 && <p className="p-4 text-gray-400">No routes added yet.</p>}
       </div>
       {editingInfo && (
-        <form onSubmit={saveRouteInfo} className="mt-6 grid gap-3 rounded-xl border border-brand-200 bg-white p-5 shadow-sm sm:grid-cols-2">
+        <form onSubmit={saveRouteInfo} className="mt-6 grid min-w-0 gap-3 rounded-xl border border-brand-200 bg-white p-5 pb-24 shadow-sm md:grid-cols-2">
           <div className="sm:col-span-2">
             <h2 className="text-lg font-semibold text-gray-950">{editingInfo.source} → {editingInfo.destination}</h2>
             <p className="mt-1 text-sm text-gray-500">The pickup and drop names are managed on the route; add optional street addresses and Google Maps links here.</p>
           </div>
-          <label className="text-sm font-medium text-gray-700">Pickup address<input value={editingInfo.pickupAddress} onChange={(event) => setEditingInfo({ ...editingInfo, pickupAddress: event.target.value })} maxLength={300} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
-          <label className="text-sm font-medium text-gray-700">Pickup Google Maps link<input type="url" value={editingInfo.pickupMapsUrl} onChange={(event) => setEditingInfo({ ...editingInfo, pickupMapsUrl: event.target.value })} maxLength={2048} className="mt-1 w-full rounded-lg border px-3 py-2" placeholder="https://maps.google.com/..." /></label>
-          <label className="text-sm font-medium text-gray-700">Drop address<input value={editingInfo.dropAddress} onChange={(event) => setEditingInfo({ ...editingInfo, dropAddress: event.target.value })} maxLength={300} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
-          <label className="text-sm font-medium text-gray-700">Drop Google Maps link<input type="url" value={editingInfo.dropMapsUrl} onChange={(event) => setEditingInfo({ ...editingInfo, dropMapsUrl: event.target.value })} maxLength={2048} className="mt-1 w-full rounded-lg border px-3 py-2" placeholder="https://maps.google.com/..." /></label>
-          <div className="flex gap-3 sm:col-span-2">
-            <button type="submit" disabled={savingInfo} className="rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{savingInfo ? "Saving..." : "Save route details"}</button>
-            <button type="button" onClick={() => setEditingInfo(null)} className="rounded-lg border px-4 py-2 text-gray-700">Cancel</button>
+          <label className="text-sm font-medium text-gray-700">Pickup address<input value={editingInfo.pickupAddress} onChange={(event) => setEditingInfo({ ...editingInfo, pickupAddress: event.target.value })} maxLength={300} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" /></label>
+          <label className="text-sm font-medium text-gray-700">Pickup Google Maps link<input type="url" value={editingInfo.pickupMapsUrl} onChange={(event) => setEditingInfo({ ...editingInfo, pickupMapsUrl: event.target.value })} maxLength={2048} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" placeholder="https://maps.google.com/..." /></label>
+          <label className="text-sm font-medium text-gray-700">Drop address<input value={editingInfo.dropAddress} onChange={(event) => setEditingInfo({ ...editingInfo, dropAddress: event.target.value })} maxLength={300} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" /></label>
+          <label className="text-sm font-medium text-gray-700">Drop Google Maps link<input type="url" value={editingInfo.dropMapsUrl} onChange={(event) => setEditingInfo({ ...editingInfo, dropMapsUrl: event.target.value })} maxLength={2048} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" placeholder="https://maps.google.com/..." /></label>
+          <div className="sticky bottom-0 z-20 -mx-5 flex gap-3 border-t bg-white/95 px-5 py-3 backdrop-blur md:static md:col-span-2 md:mx-0 md:border-0 md:bg-transparent md:p-0">
+            <button type="submit" disabled={savingInfo} className="min-h-11 rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{savingInfo ? "Saving..." : "Save route details"}</button>
+            <button type="button" onClick={() => setEditingInfo(null)} className="min-h-11 rounded-lg border px-4 py-2 text-gray-700">Cancel</button>
           </div>
         </form>
       )}

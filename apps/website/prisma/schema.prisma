@@ -215,6 +215,7 @@ model Bus {
   totalSeats          Int
   description         String?
   images              String[]             @default([])
+  imageMetadata       Json                 @default("[]")
   cancellationPolicy  String?
   luggagePolicy       String?
   boardingInstructions String?

@@ -187,26 +187,26 @@ export default function AdminTripsPage() {
   }
 
   return (
-    <div>
+    <div className="min-w-0">
       <h1 className="text-2xl font-bold mb-2">Schedule Trips</h1>
       <p className="mb-6 max-w-2xl rounded-lg bg-blue-50 p-3 text-sm text-blue-900">This is where a route becomes connected to a specific bus. Choose the bus, route, and matching seat layout before scheduling.</p>
       {filteredRoute && <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-100 bg-brand-50 px-4 py-3 text-sm text-brand-900"><span>Showing trips for <strong>{filteredRoute.source} → {filteredRoute.destination}</strong></span><a href="/admin/trips" className="font-semibold underline">Show all trips</a></div>}
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow p-4 grid sm:grid-cols-3 gap-3 mb-8">
-        <select value={form.busId} onChange={(e) => setForm({ ...form, busId: e.target.value, vehicleId: "" })} required className="border rounded-lg px-3 py-2">
+      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow p-4 grid grid-cols-1 md:grid-cols-2 gap-3 mb-8">
+        <select value={form.busId} onChange={(e) => setForm({ ...form, busId: e.target.value, vehicleId: "" })} required className="min-h-11 min-w-0 border rounded-lg px-3 py-2">
           <option value="">Select bus</option>
           {buses.map((b) => (
             <option key={b.id} value={b.id}>{b.busNumber}</option>
           ))}
         </select>
-        <select value={form.routeId} onChange={(e) => setForm({ ...form, routeId: e.target.value })} required className="border rounded-lg px-3 py-2">
+        <select value={form.routeId} onChange={(e) => setForm({ ...form, routeId: e.target.value })} required className="min-h-11 min-w-0 border rounded-lg px-3 py-2">
           <option value="">Select route</option>
           {routes.map((r) => (
             <option key={r.id} value={r.id}>{r.source} → {r.destination}</option>
           ))}
         </select>
         <div>
-          <select value={form.vehicleId} onChange={(e) => setForm({ ...form, vehicleId: e.target.value })} required disabled={!selectedBus || matchingLayouts.length === 0} className="w-full border rounded-lg px-3 py-2 disabled:bg-gray-100">
+          <select value={form.vehicleId} onChange={(e) => setForm({ ...form, vehicleId: e.target.value })} required disabled={!selectedBus || matchingLayouts.length === 0} className="min-h-11 w-full min-w-0 border rounded-lg px-3 py-2 disabled:bg-gray-100">
             <option value="">{selectedBus ? "Select this bus's seat layout" : "Select a bus first"}</option>
             {matchingLayouts.map((vehicle) => (
               <option key={vehicle.id} value={vehicle.id}>
@@ -222,11 +222,11 @@ export default function AdminTripsPage() {
             <a href="/admin/bus/create" className="mt-1 inline-block text-xs font-semibold text-brand-700 hover:text-brand-900">Create a layout for a bus</a>
           )}
         </div>
-        <input type="date" min={minTravelDate} value={form.travelDate} onChange={(e) => setForm({ ...form, travelDate: e.target.value })} required className="border rounded-lg px-3 py-2" />
-        <input type="time" placeholder="Departure" value={form.departureTime} onChange={(e) => setForm({ ...form, departureTime: e.target.value })} required className="border rounded-lg px-3 py-2" />
-        <input type="time" placeholder="Arrival" value={form.arrivalTime} onChange={(e) => setForm({ ...form, arrivalTime: e.target.value })} required className="border rounded-lg px-3 py-2" />
-        <input type="number" placeholder="Base fare per seat (₹)" value={form.fare} onChange={(e) => setForm({ ...form, fare: e.target.value })} required className="border rounded-lg px-3 py-2" />
-        <button disabled={loading} className="bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 sm:col-span-3">
+        <input type="date" min={minTravelDate} value={form.travelDate} onChange={(e) => setForm({ ...form, travelDate: e.target.value })} required className="min-h-11 min-w-0 border rounded-lg px-3 py-2" />
+        <input type="time" placeholder="Departure" value={form.departureTime} onChange={(e) => setForm({ ...form, departureTime: e.target.value })} required className="min-h-11 min-w-0 border rounded-lg px-3 py-2" />
+        <input type="time" placeholder="Arrival" value={form.arrivalTime} onChange={(e) => setForm({ ...form, arrivalTime: e.target.value })} required className="min-h-11 min-w-0 border rounded-lg px-3 py-2" />
+        <input type="number" placeholder="Base fare per seat (₹)" value={form.fare} onChange={(e) => setForm({ ...form, fare: e.target.value })} required className="min-h-11 min-w-0 border rounded-lg px-3 py-2" />
+        <button disabled={loading} className="sticky bottom-0 z-10 min-h-11 bg-brand-600 hover:bg-brand-700 text-white rounded-lg px-4 py-2 md:static md:col-span-2">
           {loading ? "Scheduling..." : "Schedule Trip"}
         </button>
       </form>
@@ -240,8 +240,8 @@ export default function AdminTripsPage() {
           const journeyStatus = journeyStatusByTrip.get(t.id) ?? "UPCOMING";
           const nextStatuses = TRIP_JOURNEY_TRANSITIONS[journeyStatus as TripJourneyStatus];
           return (
-          <div key={t.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
-            <span className="font-medium">{t.bus.busNumber} — {t.route.source} → {t.route.destination}</span>
+          <div key={t.id} className="min-w-0 p-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+            <span className="min-w-0 break-words font-medium">{t.bus.busNumber} — {t.route.source} → {t.route.destination}</span>
             <span className="text-gray-500">{formatDate(t.travelDate)}</span>
             {new Date(t.departureTime).getTime() < Date.now() && <span className="rounded-full bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600">Past trip</span>}
             <span className="text-gray-500">{formatDateTime(t.departureTime)}</span>
@@ -257,18 +257,18 @@ export default function AdminTripsPage() {
                   if (status === "COMPLETED" && !window.confirm(`Mark ${t.bus.busNumber} as completed?`)) return;
                   statusMutation.mutate({ tripId: t.id, status });
                 }}
-                className="rounded-lg border border-gray-300 px-2 py-1 text-xs"
+                className="min-h-11 rounded-lg border border-gray-300 px-3 py-2 text-xs"
               >
                 <option value={journeyStatus}>{journeyStatus.replace(/_/g, " ")}</option>
                 {nextStatuses.map((status) => <option key={status} value={status}>{status.replace(/_/g, " ")}</option>)}
               </select>
             </label>
-            <a href={`/admin/trips/${encodeURIComponent(t.id)}/occupancy`} className="rounded-lg border border-brand-200 px-3 py-1 font-medium text-brand-700 hover:bg-brand-50">Seat occupancy</a>
+            <a href={`/admin/trips/${encodeURIComponent(t.id)}/occupancy`} className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 px-3 py-2 font-medium text-brand-700 hover:bg-brand-50">Seat occupancy</a>
             <button
               type="button"
               onClick={() => confirmDeleteTrip(t)}
               disabled={deleteMutation.isPending}
-              className="rounded-lg border border-red-200 px-3 py-1 font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+              className="min-h-11 rounded-lg border border-red-200 px-3 py-2 font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
             >
               {deleteMutation.isPending ? "Deleting..." : "Delete"}
             </button>

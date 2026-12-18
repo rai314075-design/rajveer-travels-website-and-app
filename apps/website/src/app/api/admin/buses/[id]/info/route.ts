@@ -7,14 +7,20 @@ import { requireAdmin } from "@/lib/requireAdmin";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { ownedBusWhere } from "@/lib/ownership";
 import { isValidRecordId } from "@/lib/recordId";
+import { BusImageSchema, normalizeBusImageGallery } from "@rajveer/shared";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
 const phonePattern = /^\+?[0-9][0-9\s()-]{6,28}[0-9]$/;
+const imageGallerySchema = z.array(BusImageSchema).max(10).superRefine((images, context) => {
+  const coverCount = images.filter((image) => image.isCover).length;
+  if (images.length && coverCount !== 1) context.addIssue({ code: "custom", message: "Choose exactly one cover photo." });
+});
 const busInfoSchema = OperatorInformationUpdateSchema.extend({
   registrationNumber: z.string().trim().max(40).nullable().optional(),
-  images: z.array(z.string().url().max(2048)).max(12).optional(),
+  images: z.array(z.string().url().max(2048)).max(10).optional(),
+  imageGallery: imageGallerySchema.optional(),
   cancellationPolicy: z.string().trim().max(2000).nullable().optional(),
   luggagePolicy: z.string().trim().max(2000).nullable().optional(),
   boardingInstructions: z.string().trim().max(2000).nullable().optional(),
@@ -33,6 +39,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
       ownerPhone: true,
       registrationNumber: true,
       images: true,
+      imageMetadata: true,
       cancellationPolicy: true,
       luggagePolicy: true,
       boardingInstructions: true,
@@ -52,6 +59,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     ownerPhone: bus.ownerPhone,
     registrationNumber: bus.registrationNumber,
     images: bus.images,
+    imageGallery: normalizeBusImageGallery(bus.images, bus.imageMetadata),
     cancellationPolicy: bus.cancellationPolicy,
     luggagePolicy: bus.luggagePolicy,
     boardingInstructions: bus.boardingInstructions,
@@ -73,12 +81,18 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
 
   const parsed = busInfoSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  if (parsed.data.imageGallery?.some((image) => image.publicId !== null && (!image.publicId.startsWith("rajveer-travels/buses/") || !image.url.startsWith("https://res.cloudinary.com/")))) {
+    return NextResponse.json({ error: "Uploaded photos must use secure Cloudinary URLs from the bus photo folder." }, { status: 400 });
+  }
 
   const operatorName = parsed.data.operatorName.trim();
   const ownerPhone = parsed.data.ownerPhone?.trim() || null;
   const supportPhone = parsed.data.supportPhone?.trim() || null;
   const emergencyPhone = parsed.data.emergencyPhone?.trim() || null;
   const registrationNumber = parsed.data.registrationNumber?.trim() || null;
+  const nextGallery = parsed.data.imageGallery ?? (parsed.data.images
+    ? normalizeBusImageGallery(parsed.data.images, null)
+    : undefined);
   if ([ownerPhone, supportPhone, emergencyPhone].some((phone) => phone !== null && !phonePattern.test(phone))) {
     return NextResponse.json({ error: "Enter a valid contact number, including the country code when applicable." }, { status: 400 });
   }
@@ -103,19 +117,20 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
         operator: operatorName,
         ownerPhone,
         registrationNumber,
-        ...(parsed.data.images ? { images: parsed.data.images } : {}),
+        ...(nextGallery ? { images: nextGallery.map((image) => image.url), imageMetadata: nextGallery } : {}),
         cancellationPolicy: parsed.data.cancellationPolicy?.trim() || null,
         luggagePolicy: parsed.data.luggagePolicy?.trim() || null,
         boardingInstructions: parsed.data.boardingInstructions?.trim() || null,
         hasWifi: parsed.data.hasWifi,
         hasChargingPoints: parsed.data.hasChargingPoints,
       },
-      select: { id: true, busNumber: true, operator: true, ownerPhone: true, registrationNumber: true, images: true, cancellationPolicy: true, luggagePolicy: true, boardingInstructions: true, hasWifi: true, hasChargingPoints: true },
+      select: { id: true, busNumber: true, operator: true, ownerPhone: true, registrationNumber: true, images: true, imageMetadata: true, cancellationPolicy: true, luggagePolicy: true, boardingInstructions: true, hasWifi: true, hasChargingPoints: true },
     });
     return { ...updatedBus, ...operatorInformation };
   });
 
-  const response = NextResponse.json(result, { headers: { "Cache-Control": "private, no-store" } });
+  const { imageMetadata, ...busFields } = result;
+  const response = NextResponse.json({ ...busFields, imageGallery: normalizeBusImageGallery(result.images, imageMetadata) }, { headers: { "Cache-Control": "private, no-store" } });
   Object.entries(rateResult.headers).forEach(([key, value]) => response.headers.set(key, value));
   return response;
 }

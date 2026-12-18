@@ -111,3 +111,12 @@ src/
   models/            Mongoose models (Review, Notification)
 prisma/schema.prisma  Postgres schema
 ```
+# Bus photo uploads
+
+Configure these server-side environment variable names in the website's local server environment and Render Web Service. Do not add a `NEXT_PUBLIC_` prefix; the API secret must remain server-only:
+
+- `CLOUDINARY_CLOUD_NAME`
+- `CLOUDINARY_API_KEY`
+- `CLOUDINARY_API_SECRET`
+
+Bus photos are uploaded through the authenticated admin API, validated as JPG, PNG, or WebP (maximum 5 MB), then stored in Cloudinary's `rajveer-travels/buses` folder. The database migration adds the JSON metadata field and is not applied automatically by this feature.

@@ -6,13 +6,15 @@ import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useDispatch, useSelector } from "react-redux";
 import { clearSeatCart, toggleSeat } from "@rajveer/shared";
+import type { BusImage } from "@rajveer/shared";
 import type { RootState } from "@rajveer/shared";
 import type { SeatState } from "@/types/seat";
 import { SeatMap } from "@/components/seats/SeatMap";
+import { BusPhotoGallery } from "@/components/BusPhotoGallery";
 
 interface TripData {
   id: string;
-  bus: { operator: string; busNumber: string; registrationNumber: string | null; supportPhone: string | null; description: string | null; type: string; amenities: string[]; hasWifi: boolean; hasChargingPoints: boolean; images: string[]; cancellationPolicy: string | null; luggagePolicy: string | null; boardingInstructions: string | null; routePoints: Array<{ id: string; type: string; name: string; city: string; address: string | null; distanceFromStartKm: number; distanceKm: number | null; fare: number; order: number; time: string | null }> };
+  bus: { operator: string; busNumber: string; registrationNumber: string | null; supportPhone: string | null; description: string | null; type: string; amenities: string[]; hasWifi: boolean; hasChargingPoints: boolean; images: string[]; imageGallery?: BusImage[]; cancellationPolicy: string | null; luggagePolicy: string | null; boardingInstructions: string | null; routePoints: Array<{ id: string; type: string; name: string; city: string; address: string | null; distanceFromStartKm: number; distanceKm: number | null; fare: number; order: number; time: string | null }> };
   route: { source: string; destination: string; pickupPoint: string | null; dropPoint: string | null; pickupAddress: string | null; pickupMapsUrl: string | null; dropAddress: string | null; dropMapsUrl: string | null };
   travelDate: string;
   departureTime: string;
@@ -120,6 +122,7 @@ export function TripClient({ trip, userId, tripId }: { trip: TripData; userId: s
   detailsQuery.set("source", activeFromCity);
   detailsQuery.set("destination", activeToCity);
   detailsQuery.set("date", trip.dateParam);
+  const imageGallery = trip.bus.imageGallery ?? trip.bus.images.map((url, index) => ({ url, label: "Other" as const, isCover: index === 0, publicId: null }));
 
   return <div className="min-h-screen bg-gray-50 pb-24"><div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
     <a href="/search" className="text-sm font-medium text-brand-700">← Back to available buses</a>
@@ -132,7 +135,7 @@ export function TripClient({ trip, userId, tripId }: { trip: TripData; userId: s
       <p className="mt-2 text-sm text-gray-300">Showing seats for {activeFromCity} → {activeToCity}</p>
     </header>
 
-    {trip.bus.images.length > 0 && <section aria-label="Bus photo gallery" className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3">{trip.bus.images.slice(0, 6).map((image, index) => <img key={`${image}-${index}`} src={image} alt={`${trip.bus.operator} bus photo ${index + 1}`} className="h-40 w-full rounded-xl object-cover sm:h-52" loading={index > 0 ? "lazy" : "eager"} />)}</section>}
+    <BusPhotoGallery images={imageGallery} busName={trip.bus.operator} />
     <div className="mb-5 grid gap-4 lg:grid-cols-2">
       <section className="rounded-2xl border bg-white p-5"><h2 className="text-lg font-bold">Trip details</h2><div className="mt-3 grid grid-cols-2 gap-3 text-sm"><div><p className="text-gray-500">Bus</p><p className="font-semibold">{trip.bus.operator}</p></div><div><p className="text-gray-500">Type</p><p className="font-semibold">{trip.bus.type.replace(/_/g, " ")}</p></div><div><p className="text-gray-500">Registration</p><p className="font-semibold">{trip.bus.registrationNumber || trip.bus.busNumber}</p></div><div><p className="text-gray-500">Date</p><p className="font-semibold">{trip.travelDate}</p></div><div><p className="text-gray-500">Departure</p><p className="font-semibold">{trip.departureTime}</p></div><div><p className="text-gray-500">Arrival</p><p className="font-semibold">{trip.arrivalTime}</p></div><div><p className="text-gray-500">Duration</p><p className="font-semibold">{durationLabel}</p></div></div>{trip.bus.description && <p className="mt-4 text-sm leading-6 text-gray-700">{trip.bus.description}</p>}<p className="mt-3 text-sm"><span className="text-gray-500">Pickup:</span> <strong>{searchedPickup?.name ?? trip.route.pickupPoint ?? activeFromCity}</strong></p><p className="mt-1 text-sm"><span className="text-gray-500">Drop:</span> <strong>{searchedDrop?.name ?? trip.route.dropPoint ?? activeToCity}</strong></p></section>
       <section className="rounded-2xl border bg-white p-5"><h2 className="text-lg font-bold">Fare</h2><p className="mt-2 text-2xl font-extrabold text-brand-700">Starting from ₹{trip.baseFare}</p>{searchedPickup && searchedDrop && <div className="mt-3 rounded-xl bg-brand-50 p-3 text-sm"><p className="font-semibold">{activeFromCity} → {activeToCity}</p>{searchedFare.isLoading ? <p className="mt-1 animate-pulse text-gray-500">Calculating fare…</p> : searchedFare.data ? <><p className="mt-1">₹{searchedFare.data.farePerSeat} per seat · {searchedFare.data.distanceKm} km</p>{requestedSeatCount > 1 && <p className="font-semibold">For {requestedSeatCount} seats: ₹{searchedFare.data.totalAmount}</p>}</> : searchedFare.isError ? <p className="mt-1 text-amber-800">{searchedFare.error.message}</p> : null}</div>}</section>
