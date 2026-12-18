@@ -33,8 +33,7 @@ export function calculateFare(trip: FareTrip, pickupId: string, dropId: string, 
   const distanceKm = Number(drop.distanceFromStartKm) - Number(pickup.distanceFromStartKm);
   if (!(distanceKm > 0)) throw new Error("Drop point must be after pickup point");
 
-  const configuredFloor = Number(trip.baseFare ?? DEFAULT_BASE_FARE);
-  const minimumFare = Math.max(DEFAULT_BASE_FARE, Number.isFinite(configuredFloor) ? configuredFloor : DEFAULT_BASE_FARE);
+  const minimumFare = DEFAULT_BASE_FARE;
   const rawFare = Number(pickup.distanceFromStartKm) === 0
     ? pointFare(drop)
     : pointFare(drop) - pointFare(pickup);
@@ -60,6 +59,6 @@ export function calculateFare(trip: FareTrip, pickupId: string, dropId: string, 
   };
 }
 
-export async function calculateMinPrice(trip: FareTrip) {
-  return Math.max(DEFAULT_BASE_FARE, Number(trip.baseFare ?? DEFAULT_BASE_FARE));
+export async function calculateMinPrice(_trip: FareTrip) {
+  return DEFAULT_BASE_FARE;
 }

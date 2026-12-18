@@ -2,6 +2,9 @@ import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { TripClient } from "./TripClient";
 import { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { isValidRecordId } from "@/lib/recordId";
+import { DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 
 interface TripData {
   id: string;
@@ -10,11 +13,17 @@ interface TripData {
     busNumber: string;
     description: string | null;
     ownerPhone: string | null;
+    supportPhone: string | null;
+    registrationNumber: string | null;
     type: string;
     amenities: string[];
     hasWifi: boolean;
     hasChargingPoints: boolean;
-    routePoints: Array<{ id: string; type: string; name: string; city: string; address: string | null; distanceFromStartKm: number; time: string | null }>;
+    images: string[];
+    cancellationPolicy: string | null;
+    luggagePolicy: string | null;
+    boardingInstructions: string | null;
+    routePoints: Array<{ id: string; type: string; name: string; city: string; address: string | null; distanceFromStartKm: number; distanceKm: number | null; fare: number; order: number; time: string | null }>;
   };
   route: {
     source: string;
@@ -31,6 +40,9 @@ interface TripData {
   arrivalTime: string; // HH:mm
   fare: number;
   baseFare: number;
+  durationMinutes: number;
+  dateParam: string;
+  requestedSeats: string;
   seats: Array<{
     id: string;
     seatNumber: string;
@@ -63,6 +75,7 @@ function formatTime(date: Date): string {
 }
 
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
+  if (!isValidRecordId(params.id)) return { title: "Trip Not Found | Rajveer Travels" };
   const trip = await prisma.trip.findUnique({
     where: { id: params.id },
     include: { bus: true, route: true },
@@ -73,14 +86,17 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   };
 }
 
-export default async function TripPage({ params, searchParams }: { params: { id: string }; searchParams: { source?: string; destination?: string } }) {
+export default async function TripPage({ params, searchParams }: { params: { id: string }; searchParams: { source?: string; destination?: string; from?: string; to?: string; date?: string; seats?: string } }) {
   const tripId = params.id;
+  if (!isValidRecordId(tripId)) notFound();
+  const searchedFrom = searchParams.from ?? searchParams.source;
+  const searchedTo = searchParams.to ?? searchParams.destination;
 
   // Fetch trip data
   const trip = await prisma.trip.findUnique({
     where: { id: tripId },
     include: {
-      bus: { include: { routePoints: { orderBy: [{ type: "asc" }, { order: "asc" }] } } },
+      bus: { include: { routePoints: { orderBy: [{ type: "asc" }, { order: "asc" }] }, operatorInformation: true } },
       route: true,
       vehicle: { include: { seatTemplates: true } },
       seats: {
@@ -94,25 +110,15 @@ export default async function TripPage({ params, searchParams }: { params: { id:
     },
   });
 
-  if (!trip) {
-    return (
-      <div className="p-8">
-        <h1 className="text-2xl font-bold">Trip not found</h1>
-        <p>The requested trip does not exist or has no bus assigned.</p>
-        <a href="/" className="text-brand-600 hover:text-purple-600">
-          ← Back to home
-        </a>
-      </div>
-    );
-  }
+  if (!trip) notFound();
 
   // Check auth server-side
   const sessionUser = await getCustomSession();
   const userId = sessionUser?.id ?? null;
 
   const routePoints = trip.bus.routePoints;
-  const sourceAnchor = routePoints.find((point) => searchParams.source && point.city.toLowerCase() === searchParams.source.toLowerCase());
-  const destinationAnchor = routePoints.find((point) => searchParams.destination && point.city.toLowerCase() === searchParams.destination.toLowerCase());
+  const sourceAnchor = routePoints.find((point) => point.type === "PICKUP" && searchedFrom && point.city.toLowerCase() === searchedFrom.toLowerCase());
+  const destinationAnchor = routePoints.find((point) => point.type === "DROP" && searchedTo && point.city.toLowerCase() === searchedTo.toLowerCase());
   const tripData: TripData = {
     id: trip.id,
     bus: {
@@ -120,10 +126,16 @@ export default async function TripPage({ params, searchParams }: { params: { id:
       busNumber: trip.bus.busNumber,
       description: trip.bus.description,
       ownerPhone: trip.bus.ownerPhone,
+      supportPhone: trip.bus.operatorInformation?.supportPhone ?? null,
+      registrationNumber: trip.bus.registrationNumber,
       type: trip.bus.type,
       amenities: trip.bus.amenities,
       hasWifi: trip.bus.hasWifi,
       hasChargingPoints: trip.bus.hasChargingPoints,
+      images: trip.bus.images.filter((image) => /^https?:\/\//i.test(image)),
+      cancellationPolicy: trip.bus.cancellationPolicy,
+      luggagePolicy: trip.bus.luggagePolicy,
+      boardingInstructions: trip.bus.boardingInstructions,
       routePoints: routePoints.map((point) => ({ ...point, distanceFromStartKm: Number(point.distanceFromStartKm), distanceKm: point.distanceKm === null ? null : Number(point.distanceKm), fare: Number(point.fare) })),
     },
     route: {
@@ -140,11 +152,14 @@ export default async function TripPage({ params, searchParams }: { params: { id:
     departureTime: formatTime(trip.departureTime),
     arrivalTime: formatTime(trip.arrivalTime),
     fare: Number(trip.fare),
-    baseFare: Math.max(799, Number(trip.baseFare ?? trip.minPrice ?? trip.fare)),
+    baseFare: DEFAULT_BASE_FARE,
+    durationMinutes: Math.max(0, Math.round((trip.arrivalTime.getTime() - trip.departureTime.getTime()) / 60_000)),
+    dateParam: searchParams.date ?? trip.travelDate.toISOString().slice(0, 10),
+    requestedSeats: searchParams.seats ?? "",
     searchedFromKm: sourceAnchor ? Number(sourceAnchor.distanceFromStartKm) : 0,
     searchedToKm: destinationAnchor ? Number(destinationAnchor.distanceFromStartKm) : Math.max(1, ...routePoints.map((point) => Number(point.distanceFromStartKm))),
-    searchedFromCity: searchParams.source || trip.route.source,
-    searchedToCity: searchParams.destination || trip.route.destination,
+    searchedFromCity: searchedFrom || trip.route.source,
+    searchedToCity: searchedTo || trip.route.destination,
     seats: trip.vehicle?.seatTemplates.length
       ? trip.vehicle.seatTemplates.map((template) => ({
           id: template.id,

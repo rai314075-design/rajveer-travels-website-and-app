@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useDispatch } from "react-redux";
 import { clearSeatCart } from "@rajveer/shared";
 import { CreateBookingResponseSchema } from "@rajveer/shared";
@@ -38,6 +38,7 @@ function flowHeader(trip: TripFlowData, step: string, seats: Array<{ seatNumber:
 
 export function BoardingStep({ tripId, seatIds }: { tripId: string; seatIds: string[] }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { data: trip, error: loadError } = useTripFlowData(tripId);
   const [pickupId, setPickupId] = useState("");
   const [dropId, setDropId] = useState("");
@@ -48,12 +49,14 @@ export function BoardingStep({ tripId, seatIds }: { tripId: string; seatIds: str
   const pickups = points.filter((point) => point.type === "PICKUP" && point.distanceFromStartKm < Math.max(...points.map((item) => item.distanceFromStartKm)));
   const drops = points.filter((point) => point.type === "DROP");
   const selectedSeats = (trip?.seats ?? []).filter((seat) => seatIds.includes(seat.seatTemplateId)).sort((a, b) => seatIds.indexOf(a.seatTemplateId) - seatIds.indexOf(b.seatTemplateId));
+  const searchedFrom = searchParams.get("from") ?? searchParams.get("source");
+  const searchedTo = searchParams.get("to") ?? searchParams.get("destination");
 
   useEffect(() => {
     if (!pickups.length || !drops.length) return;
-    setPickupId((current) => pickups.some((point) => point.id === current) ? current : pickups[0].id);
-    setDropId((current) => drops.some((point) => point.id === current) ? current : drops[drops.length - 1].id);
-  }, [trip?.id, pickups.length, drops.length]);
+    setPickupId((current) => pickups.some((point) => point.id === current) ? current : pickups.find((point) => point.city.toLowerCase() === searchedFrom?.toLowerCase())?.id ?? pickups[0].id);
+    setDropId((current) => drops.some((point) => point.id === current) ? current : drops.find((point) => point.city.toLowerCase() === searchedTo?.toLowerCase())?.id ?? drops[drops.length - 1].id);
+  }, [trip?.id, pickups.length, drops.length, searchedFrom, searchedTo]);
 
   const pickup = pickups.find((point) => point.id === pickupId);
   const validDrops = drops.filter((point) => Boolean(pickup) && point.distanceFromStartKm > (pickup?.distanceFromStartKm ?? Infinity));
@@ -82,10 +85,15 @@ export function BoardingStep({ tripId, seatIds }: { tripId: string; seatIds: str
       if (!response.ok) {
         const message = body?.error || "A selected seat is no longer available for this stretch.";
         setError(message);
-        if (response.status === 409) router.push(`/trip/${encodeURIComponent(tripId)}?availabilityError=${encodeURIComponent(message)}`);
+        if (response.status === 409) { const params = new URLSearchParams(searchParams.toString()); params.set("availabilityError", message); router.push(`/trip/${encodeURIComponent(tripId)}?${params.toString()}`); }
         return;
       }
-      const query = new URLSearchParams({ seats: seatIds.join(","), pickupId, dropId });
+      const query = new URLSearchParams(searchParams.toString());
+      query.set("seats", seatIds.join(","));
+      query.set("pickupId", pickupId);
+      query.set("dropId", dropId);
+      if (pickup) query.set("source", pickup.city);
+      if (drop) query.set("destination", drop.city);
       router.push(`/trip/${encodeURIComponent(tripId)}/passengers?${query.toString()}`);
     } catch { setError("Could not hold the selected seats. Please retry."); }
     finally { setBusy(false); }
@@ -98,6 +106,7 @@ export function BoardingStep({ tripId, seatIds }: { tripId: string; seatIds: str
 
 export function PassengerDetailsStep({ tripId, seatIds, pickupId, dropId, accountEmail }: { tripId: string; seatIds: string[]; pickupId: string; dropId: string; accountEmail: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const dispatch = useDispatch();
   const { data: trip, error: loadError } = useTripFlowData(tripId);
   const [passengers, setPassengers] = useState<Passenger[]>([]);
@@ -135,7 +144,7 @@ export function PassengerDetailsStep({ tripId, seatIds, pickupId, dropId, accoun
       const body = await response.json().catch(() => null);
       if (!response.ok) {
         const message = body?.error || "Could not create your booking.";
-        if (response.status === 409) router.push(`/trip/${encodeURIComponent(tripId)}?availabilityError=${encodeURIComponent(message)}`);
+        if (response.status === 409) { const params = new URLSearchParams(searchParams.toString()); params.set("availabilityError", message); router.push(`/trip/${encodeURIComponent(tripId)}?${params.toString()}`); }
         throw new Error(message);
       }
       const result = CreateBookingResponseSchema.parse(body);

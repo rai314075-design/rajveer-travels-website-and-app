@@ -1,13 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
-import { BusSearchResults } from "./BusSearchResults";
 import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
+import Link from "next/link";
 
 export default async function SearchPage({
   searchParams,
 }: {
-  searchParams: { source?: string; destination?: string; date?: string };
+  searchParams: { source?: string; destination?: string; date?: string; seats?: string };
 }) {
   const { source, destination, date } = searchParams;
   const user = await getCustomSession();
@@ -124,8 +124,9 @@ export default async function SearchPage({
       {trips.length === 0 && <div className="rounded-xl border border-dashed border-gray-300 bg-white p-10 text-center text-gray-500">{hindi ? "इस मार्ग और तारीख के लिए कोई बस नहीं मिली।" : "No buses found for this route/date."}</div>}
 
       <div className="space-y-4">
-        {trips.map((trip) => (
-          <div key={trip.id} className="flex flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+        {trips.map((trip) => {
+          const detailQuery = new URLSearchParams({ ...(source ? { source } : {}), ...(destination ? { destination } : {}), ...(date ? { date } : {}), ...(searchParams.seats ? { seats: searchParams.seats } : {}) });
+          return <Link key={trip.id} href={`/trip/${encodeURIComponent(trip.id)}?${detailQuery.toString()}`} className="group flex flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-semibold text-gray-950">{trip.bus.operator} · {trip.bus.busNumber}</p>
@@ -145,18 +146,12 @@ export default async function SearchPage({
               {trip.searchedFrom} → {trip.searchedTo}
             </p>
             <p className="mt-1 text-xs text-gray-600">{trip.availableSeats} seats available for this stretch</p>
-            {trip.availableFromSuggestion && <a className="mt-2 inline-block text-sm font-semibold text-brand-700 underline" href={`/search?${new URLSearchParams({ ...(trip.availableFromSuggestion ? { source: trip.availableFromSuggestion } : {}), ...(destination ? { destination } : {}), ...(date ? { date } : {}) }).toString()}`}>Sold out for {source} → {destination}. Seats free from {trip.availableFromSuggestion}. Search from {trip.availableFromSuggestion}</a>}
+            {trip.availableFromSuggestion && <span className="mt-2 inline-block text-sm font-semibold text-brand-700">Seats free from {trip.availableFromSuggestion}. Open trip details to see this route.</span>}
             <div className="mt-4 flex flex-wrap items-center gap-3">
-      <a href={canBook ? `/trip/${trip.id}?${new URLSearchParams({ ...(source ? { source } : {}), ...(destination ? { destination } : {}) }).toString()}` : user ? "/profile" : "/login"} className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-                {canBook
-                  ? (hindi ? "सीट चुनें" : "Select seats")
-                  : user
-                    ? (hindi ? "फोन सत्यापित करें" : "Verify to book")
-                    : (hindi ? "लॉग इन करें" : "Log in to book")}
-              </a>
+                    <span className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white group-hover:bg-brand-700">View bus and trip details</span>
             </div>
-          </div>
-        ))}
+          </Link>;
+        })}
       </div>
     </section>
   );

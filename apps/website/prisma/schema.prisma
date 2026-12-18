@@ -210,9 +210,14 @@ model Bus {
   id                  String               @id @default(cuid())
   operator            String               @default("Rajveer Travels")
   busNumber           String               @unique
+  registrationNumber  String?              @unique
   type                BusType
   totalSeats          Int
   description         String?
+  images              String[]             @default([])
+  cancellationPolicy  String?
+  luggagePolicy       String?
+  boardingInstructions String?
   isActive            Boolean              @default(true)
   amenities           String[]             @default([])
   hasWifi             Boolean              @default(false)

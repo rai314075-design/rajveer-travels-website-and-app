@@ -32,6 +32,11 @@ type EditableBusInfo = {
   ownerPhone: string;
   supportPhone: string;
   emergencyPhone: string;
+  registrationNumber: string;
+  images: string;
+  cancellationPolicy: string;
+  luggagePolicy: string;
+  boardingInstructions: string;
   hasWifi: boolean;
   hasChargingPoints: boolean;
 };
@@ -125,6 +130,11 @@ export default function AdminBusesPage() {
       ownerPhone: data.ownerPhone ?? "",
       supportPhone: data.supportPhone ?? "",
       emergencyPhone: data.emergencyPhone ?? "",
+      registrationNumber: data.registrationNumber ?? "",
+      images: Array.isArray(data.images) ? data.images.join("\n") : "",
+      cancellationPolicy: data.cancellationPolicy ?? "",
+      luggagePolicy: data.luggagePolicy ?? "",
+      boardingInstructions: data.boardingInstructions ?? "",
       hasWifi: data.hasWifi,
       hasChargingPoints: data.hasChargingPoints,
     });
@@ -144,13 +154,22 @@ export default function AdminBusesPage() {
           ownerPhone: editingInfo.ownerPhone.trim() || null,
           supportPhone: editingInfo.supportPhone.trim() || null,
           emergencyPhone: editingInfo.emergencyPhone.trim() || null,
+          registrationNumber: editingInfo.registrationNumber.trim() || null,
+          images: editingInfo.images.split(/[\n,]/).map((url) => url.trim()).filter(Boolean),
+          cancellationPolicy: editingInfo.cancellationPolicy.trim() || null,
+          luggagePolicy: editingInfo.luggagePolicy.trim() || null,
+          boardingInstructions: editingInfo.boardingInstructions.trim() || null,
           hasWifi: editingInfo.hasWifi,
           hasChargingPoints: editingInfo.hasChargingPoints,
         }),
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) {
-        setError(data?.error || "Could not save operator information.");
+        const problem = data?.error;
+        const validationMessage = problem && typeof problem === "object"
+          ? [...(Array.isArray(problem.formErrors) ? problem.formErrors : []), ...Object.values(problem.fieldErrors ?? {}).flat()].find((message) => typeof message === "string")
+          : null;
+        setError(typeof problem === "string" ? problem : validationMessage || "Could not save operator information.");
         return;
       }
       setEditingInfo(null);
@@ -326,6 +345,11 @@ export default function AdminBusesPage() {
             Emergency contact number (optional)
             <input type="tel" value={editingInfo.emergencyPhone} onChange={(event) => setEditingInfo({ ...editingInfo, emergencyPhone: event.target.value })} maxLength={30} className="mt-1 w-full rounded-lg border px-3 py-2" />
           </label>
+          <label className="text-sm font-medium text-gray-700">Registration number<input type="text" value={editingInfo.registrationNumber} onChange={(event) => setEditingInfo({ ...editingInfo, registrationNumber: event.target.value.toUpperCase() })} maxLength={40} className="mt-1 w-full rounded-lg border px-3 py-2" placeholder="RJ-01-AB-1234" /></label>
+          <label className="text-sm font-medium text-gray-700 sm:col-span-2">Photo URLs (one per line)<textarea value={editingInfo.images} onChange={(event) => setEditingInfo({ ...editingInfo, images: event.target.value })} maxLength={12000} rows={3} placeholder="https://example.com/bus-front.jpg" className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
+          <label className="text-sm font-medium text-gray-700">Cancellation and refund policy<textarea value={editingInfo.cancellationPolicy} onChange={(event) => setEditingInfo({ ...editingInfo, cancellationPolicy: event.target.value })} maxLength={2000} rows={3} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
+          <label className="text-sm font-medium text-gray-700">Luggage policy<textarea value={editingInfo.luggagePolicy} onChange={(event) => setEditingInfo({ ...editingInfo, luggagePolicy: event.target.value })} maxLength={2000} rows={3} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
+          <label className="text-sm font-medium text-gray-700 sm:col-span-2">Boarding instructions<textarea value={editingInfo.boardingInstructions} onChange={(event) => setEditingInfo({ ...editingInfo, boardingInstructions: event.target.value })} maxLength={2000} rows={3} className="mt-1 w-full rounded-lg border px-3 py-2" /></label>
           <label className="flex items-center gap-2 text-sm text-gray-700">
             <input type="checkbox" checked={editingInfo.hasWifi} onChange={(event) => setEditingInfo({ ...editingInfo, hasWifi: event.target.checked })} />
             Wi-Fi available
