@@ -133,7 +133,7 @@ export async function POST(req: NextRequest) {
     // availability checks and reservation insert as batched queries.
     const seatNumbers = [...new Set(templates.map((template) => template.seatNumber))].sort();
     if (seatNumbers.length) {
-      await tx.$queryRaw(Prisma.sql`
+      await tx.$executeRaw(Prisma.sql`
         SELECT pg_advisory_xact_lock(hashtext(${tripId}), hashtext(seat_number))
         FROM unnest(ARRAY[${Prisma.join(seatNumbers)}]::text[]) AS seats(seat_number)
         ORDER BY seat_number
