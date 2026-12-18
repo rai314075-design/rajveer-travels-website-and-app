@@ -59,6 +59,7 @@ export function BoardingStep({ tripId, seatIds }: { tripId: string; seatIds: str
   }, [trip?.id, pickups.length, drops.length, searchedFrom, searchedTo]);
 
   const pickup = pickups.find((point) => point.id === pickupId);
+  const drop = drops.find((point) => point.id === dropId);
   const validDrops = drops.filter((point) => Boolean(pickup) && point.distanceFromStartKm > (pickup?.distanceFromStartKm ?? Infinity));
   useEffect(() => {
     if (!pickupId || !validDrops.length) { setFare(null); return; }

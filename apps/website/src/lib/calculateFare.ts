@@ -15,7 +15,6 @@ type FarePoint = {
 };
 
 type FareTrip = {
-  fare: Prisma.Decimal | number;
   baseFare?: Prisma.Decimal | number | null;
   bus: { routePoints: FarePoint[] };
 };
