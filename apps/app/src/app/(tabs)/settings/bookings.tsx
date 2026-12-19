@@ -11,6 +11,7 @@ import { useT } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
 import { BookingListSchema, BookingPaymentStateSchema, formatSeatLockCountdown, type Booking } from '@rajveer/shared';
 import { payForBooking } from '@/lib/payments';
+import { BusPhotoThumbnail } from '@/components/BusPhotoThumbnail';
 
 function canHideBooking(booking: Booking, now: number) {
   const tripHasEnded = Date.parse(booking.trip.departureTime) <= now
@@ -150,6 +151,7 @@ export default function Bookings() {
         return (
           <Card key={b.id} style={{ gap: 6 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+            <BusPhotoThumbnail url={b.trip.bus.imageGallery?.[0]?.url} width={56} />
               <Text style={{ flex: 1, fontWeight: '700', fontSize: 16, color: colors.gray950 }}>
                 {b.trip.route.source} <Text style={{ color: colors.gray400, fontWeight: '400' }}>â†’</Text> {b.trip.route.destination}
               </Text>

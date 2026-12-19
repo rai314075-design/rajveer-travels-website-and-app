@@ -5,6 +5,7 @@ import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { logRedactedError } from "@rajveer/shared";
 import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 import { getCustomSession } from "@/lib/session";
+import { normalizeBusImageGallery } from "@rajveer/shared";
 
 // ISR Configuration - revalidate every 60 seconds for trip searches
 export const revalidate = 60;
@@ -61,6 +62,8 @@ export async function GET(req: NextRequest) {
             busNumber: true,
             type: true,
             description: true,
+            images: true,
+            imageMetadata: true,
             minimumFare: true,
             pricePerKm: true,
             seaterAddOn: true,
@@ -112,6 +115,7 @@ export async function GET(req: NextRequest) {
           busNumber: trip.bus.busNumber,
           type: trip.bus.type,
           description: trip.bus.description,
+          imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata),
         },
         route: {
           source: trip.route.source,

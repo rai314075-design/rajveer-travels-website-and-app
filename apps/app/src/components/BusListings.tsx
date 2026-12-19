@@ -7,6 +7,8 @@ import { useAuth } from '@/lib/auth';
 import { formatINR, formatTime } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
+import { Image } from 'expo-image';
+import { cloudinaryImageUrl } from '@rajveer/shared';
 import type { TripSummary } from '@/lib/types';
 
 export function BusListings() {
@@ -68,6 +70,9 @@ export function BusListings() {
       }
       renderItem={({ item: trip }) => (
         <Card style={{ gap: 8, opacity: trip.soldOut ? 0.6 : 1, paddingHorizontal: 0 }}>
+          <View style={{ width: '100%', height: 180, aspectRatio: 16 / 9, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.gray100, alignItems: 'center', justifyContent: 'center' }}>
+            {trip.bus.imageGallery?.[0]?.url ? <Image source={{ uri: cloudinaryImageUrl(trip.bus.imageGallery[0].url, 800) }} contentFit="cover" transition={180} style={{ width: '100%', height: '100%' }} /> : <Text style={{ fontSize: 36, color: colors.gray500 }}>🚌</Text>}
+          </View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
             <View style={{ flex: 1, gap: 6 }}>
               <Text style={{ fontWeight: '700', fontSize: 16, color: colors.gray950 }}>{trip.bus.operator} · {trip.bus.busNumber}</Text>

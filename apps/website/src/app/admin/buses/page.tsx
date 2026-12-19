@@ -5,6 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { BusImageUploader } from "@/components/admin/BusImageUploader";
+import { BusPhotoField } from "@/components/admin/BusPhotoField";
+import { BusCoverPhotoEditor } from "@/components/admin/BusCoverPhotoEditor";
+import { uploadFile } from "@/components/admin/BusImageUploader";
 import type { BusImage } from "@rajveer/shared";
 
 type Bus = {
@@ -61,6 +64,8 @@ export default function AdminBusesPage() {
   const [editingInfo, setEditingInfo] = useState<EditableBusInfo | null>(null);
   const [infoSaving, setInfoSaving] = useState(false);
   const [uploadsInProgress, setUploadsInProgress] = useState(false);
+  const [busPhoto, setBusPhoto] = useState<File | null>(null);
+  const [photoProgress, setPhotoProgress] = useState<number | null>(null);
 
   const { data: busesList = [] } = useQuery<Bus[]>({
     queryKey: ["admin-buses"],
@@ -109,9 +114,49 @@ export default function AdminBusesPage() {
         setError(data?.error?.formErrors?.join(", ") || "Failed to add bus");
         return;
       }
+      const selectedPhoto = busPhoto;
       setForm({ busNumber: "", type: "AC_SEATER", totalSeats: 40, description: "", amenities: "", ownerPhone: "", routeId: "" });
       queryClient.invalidateQueries({ queryKey: ["admin-buses"] });
-      if (typeof data?.id === "string") await editBusInfo({ id: data.id });
+      if (typeof data?.id === "string") {
+        if (selectedPhoto) {
+          setPhotoProgress(0);
+          let photoSaved = false;
+          try {
+            const uploaded = await uploadFile(data.id, selectedPhoto, setPhotoProgress);
+            const infoResponse = await fetch(`/api/admin/buses/${encodeURIComponent(data.id)}/info`);
+            const info = await infoResponse.json().catch(() => null);
+            if (!infoResponse.ok) throw new Error(info?.error || "Could not load the bus to save its photo.");
+            const imageGallery = Array.isArray(info.imageGallery) ? info.imageGallery : [];
+            const saveResponse = await fetch(`/api/admin/buses/${encodeURIComponent(data.id)}/info`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                operatorName: info.operator,
+                ownerPhone: info.ownerPhone ?? null,
+                supportPhone: info.supportPhone ?? null,
+                emergencyPhone: info.emergencyPhone ?? null,
+                registrationNumber: info.registrationNumber ?? null,
+                hasWifi: Boolean(info.hasWifi),
+                hasChargingPoints: Boolean(info.hasChargingPoints),
+                cancellationPolicy: info.cancellationPolicy ?? null,
+                luggagePolicy: info.luggagePolicy ?? null,
+                boardingInstructions: info.boardingInstructions ?? null,
+                imageGallery: [...imageGallery, { url: uploaded.url, publicId: uploaded.publicId, label: "Other", isCover: imageGallery.length === 0 }],
+              }),
+            });
+            const saved = await saveResponse.json().catch(() => null);
+            if (!saveResponse.ok) throw new Error(typeof saved?.error === "string" ? saved.error : "Photo upload succeeded but could not be saved to the bus.");
+            photoSaved = true;
+          } catch (photoError) {
+            setError(`Bus added, but its photo could not be saved. ${photoError instanceof Error ? photoError.message : "Please try again from Edit Bus."}`);
+          } finally {
+            setPhotoProgress(photoSaved ? 100 : null);
+          }
+        }
+        await editBusInfo({ id: data.id });
+        setBusPhoto(null);
+        setPhotoProgress(null);
+      }
     } catch {
       setError("Could not connect to the server. Try again.");
     } finally {
@@ -215,6 +260,7 @@ export default function AdminBusesPage() {
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow p-4 grid grid-cols-1 md:grid-cols-2 gap-3 mb-8">
+        <BusPhotoField file={busPhoto} onFileChange={setBusPhoto} progress={photoProgress} />
         <div className="space-y-1">
           <label htmlFor="bus-number" className="text-sm font-medium text-gray-700">Bus number</label>
           <input
@@ -350,7 +396,8 @@ export default function AdminBusesPage() {
             <input type="tel" value={editingInfo.emergencyPhone} onChange={(event) => setEditingInfo({ ...editingInfo, emergencyPhone: event.target.value })} maxLength={30} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" />
           </label>
           <label className="text-sm font-medium text-gray-700">Registration number<input type="text" value={editingInfo.registrationNumber} onChange={(event) => setEditingInfo({ ...editingInfo, registrationNumber: event.target.value.toUpperCase() })} maxLength={40} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" placeholder="RJ-01-AB-1234" /></label>
-          <BusImageUploader busId={editingInfo.busId} images={editingInfo.images} onChange={(update) => setEditingInfo((current) => current ? { ...current, images: update(current.images) } : current)} onUploadingChange={setUploadsInProgress} />
+          <BusCoverPhotoEditor busId={editingInfo.busId} images={editingInfo.images} onChange={(update) => setEditingInfo((current) => current ? { ...current, images: update(current.images) } : current)} onUploadingChange={setUploadsInProgress} />
+          <BusImageUploader hideCoverPreview busId={editingInfo.busId} images={editingInfo.images} onChange={(update) => setEditingInfo((current) => current ? { ...current, images: update(current.images) } : current)} onUploadingChange={setUploadsInProgress} />
           <label className="text-sm font-medium text-gray-700">Cancellation and refund policy<textarea value={editingInfo.cancellationPolicy} onChange={(event) => setEditingInfo({ ...editingInfo, cancellationPolicy: event.target.value })} maxLength={2000} rows={3} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" /></label>
           <label className="text-sm font-medium text-gray-700">Luggage policy<textarea value={editingInfo.luggagePolicy} onChange={(event) => setEditingInfo({ ...editingInfo, luggagePolicy: event.target.value })} maxLength={2000} rows={3} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" /></label>
           <label className="text-sm font-medium text-gray-700 md:col-span-2">Boarding instructions<textarea value={editingInfo.boardingInstructions} onChange={(event) => setEditingInfo({ ...editingInfo, boardingInstructions: event.target.value })} maxLength={2000} rows={3} className="mt-1 min-h-11 w-full rounded-lg border px-3 py-2" /></label>

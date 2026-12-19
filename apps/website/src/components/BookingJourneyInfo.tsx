@@ -3,6 +3,7 @@
 import type { BookingJourneyDetails } from "@rajveer/shared";
 import { useLanguage } from "@/components/LanguageProvider";
 import { formatDateTime } from "@/lib/formatDate";
+import { BusPhotoFrame } from "@/components/BusPhotoFrame";
 
 function ContactLink({ label, phone }: { label: string; phone: string | null }) {
   if (!phone) return null;
@@ -29,6 +30,7 @@ export default function BookingJourneyInfo({ details }: { details: BookingJourne
 
       <section>
         <h4 className="font-semibold text-gray-900">{hindi ? "बस और मार्ग विवरण" : "Bus and route details"}</h4>
+        <BusPhotoFrame url={details.bus.imageGallery[0]?.url} alt={details.bus.busNumber} width={120} aspect="square" className="mt-2 w-16" />
         <p className="mt-1 text-sm text-gray-700">{details.bus.type.replace(/_/g, " ")} · {details.bus.busNumber}</p>
         <p className="mt-1 text-sm text-gray-600">
           {[...details.bus.amenities, ...(details.bus.hasWifi ? ["Wi-Fi"] : []), ...(details.bus.hasChargingPoints ? ["Charging points"] : [])]

@@ -11,6 +11,7 @@ import { BookingJourneyInfo } from '@/components/BookingJourneyInfo';
 import { api } from '@/lib/api';
 import { Badge, Card, Heading, Notice, Row, Screen, Spinner } from '@/components/ui';
 import { colors } from '@/lib/theme';
+import { BusPhotoThumbnail } from '@/components/BusPhotoThumbnail';
 
 function statusLabel(status: PassengerTicket['status']) {
   return status === 'CANCELLED' || status === 'REFUNDED' ? 'Cancelled' : status.charAt(0) + status.slice(1).toLowerCase();
@@ -73,6 +74,7 @@ export default function TicketScreen() {
         <Text style={{ color: colors.gray500 }}>{ticket.trip.bus.busNumber} · {formatDateTime(ticket.trip.departureTime)}</Text>
         <Badge label={statusLabel(ticket.status)} tone={ticket.status === 'CONFIRMED' ? 'green' : ticket.status === 'CANCELLED' || ticket.status === 'EXPIRED' ? 'danger' : 'blue'} />
       </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><BusPhotoThumbnail url={ticket.trip.bus.imageGallery?.[0]?.url} width={56} /><Text style={{ color: colors.gray700, fontWeight: '600' }}>{ticket.trip.bus.operator} · {ticket.trip.bus.busNumber}</Text></View>
       <Card>
         <Row label="Passenger" value={typeof ticket.passengerInfo === 'object' && ticket.passengerInfo && 'name' in ticket.passengerInfo ? String((ticket.passengerInfo as { name?: string }).name ?? 'Passenger') : 'Passenger'} />
         <Row label="Seats" value={ticket.seatNumbers.join(', ')} />

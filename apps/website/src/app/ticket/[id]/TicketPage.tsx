@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
+import { BusPhotoFrame } from "@/components/BusPhotoFrame";
+import type { BusImage } from "@rajveer/shared";
 
 type Ticket = {
   id: string;
@@ -11,7 +13,7 @@ type Ticket = {
   trip: {
     departureTime: string;
     arrivalTime: string;
-    bus: { busNumber: string; operator: string; type: string };
+    bus: { busNumber: string; operator: string; type: string; imageGallery?: BusImage[] };
     route: { source: string; destination: string; pickupPoint: string | null; dropPoint: string | null };
   };
   seatNumbers: string[];
@@ -54,9 +56,9 @@ export default function TicketPage({ bookingId }: { bookingId: string }) {
       {!ticket && !error ? <p className="rounded-xl bg-white p-6 text-gray-600">Loading ticket…</p> : null}
       {ticket && <>
         <section className="rounded-2xl bg-gray-950 p-5 text-white sm:p-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-orange-300">{ticket.trip.bus.operator}</p>
-          <h1 className="mt-2 text-2xl font-bold">{ticket.trip.route.source} → {ticket.trip.route.destination}</h1>
-          <p className="mt-2 text-gray-300">{ticket.trip.bus.busNumber} · {new Date(ticket.trip.departureTime).toLocaleString()}</p>
+          <div className="flex items-center gap-3"><BusPhotoFrame url={ticket.trip.bus.imageGallery?.[0]?.url} alt={`${ticket.trip.bus.operator} ${ticket.trip.bus.busNumber}`} width={120} aspect="square" className="w-16 shrink-0" /><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-orange-300">{ticket.trip.bus.operator}</p><h1 className="mt-2 text-xl font-bold">{ticket.trip.bus.busNumber}</h1></div></div>
+          <h2 className="mt-3 text-2xl font-bold">{ticket.trip.route.source} → {ticket.trip.route.destination}</h2>
+          <p className="mt-2 text-gray-300">{new Date(ticket.trip.departureTime).toLocaleString()}</p>
           <p className="mt-1 text-sm text-gray-300">{ticket.trip.route.pickupPoint || ticket.trip.route.source} → {ticket.trip.route.dropPoint || ticket.trip.route.destination}</p>
         </section>
         <section className="space-y-2 rounded-2xl border bg-white p-5">

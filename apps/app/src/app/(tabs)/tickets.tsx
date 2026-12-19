@@ -10,6 +10,7 @@ import { useAuth } from '@/lib/auth';
 import { ApiError, api } from '@/lib/api';
 import { BookingJourneyDetailsResponseSchema } from '@rajveer/shared';
 import { BookingJourneyInfo } from '@/components/BookingJourneyInfo';
+import { BusPhotoThumbnail } from '@/components/BusPhotoThumbnail';
 
 type Filter = 'upcoming' | 'past' | 'cancelled';
 
@@ -65,6 +66,7 @@ export default function TicketsScreen() {
       {query.isSuccess && tickets.length === 0 ? <Notice tone="info">No tickets in this section.</Notice> : null}
       {tickets.map((ticket) => (
         <Card key={ticket.id}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><BusPhotoThumbnail url={ticket.trip.bus.imageGallery?.[0]?.url} width={56} /><Text style={{ color: colors.gray700, fontWeight: '600' }}>{ticket.trip.bus.operator} · {ticket.trip.bus.busNumber}</Text></View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
             <Text style={{ flex: 1, fontSize: 16, fontWeight: '700', color: colors.gray950 }}>
               {ticket.trip.route.source} → {ticket.trip.route.destination}

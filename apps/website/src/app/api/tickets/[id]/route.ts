@@ -4,6 +4,7 @@ import { getCustomSession } from "@/lib/session";
 import { signTicketQr } from "@/lib/ticket";
 import { isValidRecordId } from "@/lib/recordId";
 import { getBoardingState } from "@/lib/boarding";
+import { normalizeBusImageGallery } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
       trip: {
         select: {
           id: true, departureTime: true, arrivalTime: true,
-          bus: { select: { busNumber: true, operator: true, type: true } },
+          bus: { select: { busNumber: true, operator: true, type: true, images: true, imageMetadata: true } },
           route: { select: { source: true, destination: true, pickupPoint: true, dropPoint: true } },
         },
       },
@@ -87,7 +88,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
       cancellation: booking.refundRequest
         ? { status: booking.refundRequest.status, amount: Number(booking.refundRequest.amount), message: booking.refundRequest.adminMessage }
         : null,
-      trip: booking.trip,
+      trip: { ...booking.trip, bus: { ...booking.trip.bus, imageGallery: normalizeBusImageGallery(booking.trip.bus.images, booking.trip.bus.imageMetadata) } },
       seatNumbers,
       boardedSeatNumbers: boardingState.boardedSeatNumbers,
       remainingSeatNumbers: boardingState.remainingSeatNumbers,

@@ -18,6 +18,7 @@ export interface TripSummary {
     busNumber: string;
     type: string;
     description: string | null;
+    imageGallery?: import('@rajveer/shared').BusImage[];
   };
   route: {
     source: string;

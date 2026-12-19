@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { normalizeBusImageGallery } from "@rajveer/shared";
 
 const activeBookingStatuses = new Set(["CONFIRMED", "BOARDED", "COMPLETED"]);
 const inJourneyStatuses = new Set(["STARTED", "ON_TIME", "DELAYED", "ARRIVING"]);
@@ -28,6 +29,8 @@ export async function getBookingJourneyDetails(userId: string, bookingId?: strin
               amenities: true,
               hasWifi: true,
               hasChargingPoints: true,
+              images: true,
+              imageMetadata: true,
               ownerPhone: true,
               operatorInformation: { select: { supportPhone: true, emergencyPhone: true } },
             },
@@ -103,6 +106,7 @@ export async function getBookingJourneyDetails(userId: string, bookingId?: strin
         type: booking.trip.bus.type,
         description: booking.trip.bus.description,
         amenities: booking.trip.bus.amenities,
+        imageGallery: normalizeBusImageGallery(booking.trip.bus.images, booking.trip.bus.imageMetadata),
         hasWifi: booking.trip.bus.hasWifi,
         hasChargingPoints: booking.trip.bus.hasChargingPoints,
       },

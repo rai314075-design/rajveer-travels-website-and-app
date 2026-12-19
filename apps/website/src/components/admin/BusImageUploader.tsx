@@ -32,7 +32,7 @@ function resizePhoto(file: File): Promise<File> {
   });
 }
 
-function uploadFile(busId: string, file: File, onProgress: (progress: number) => void): Promise<{ url: string; publicId: string }> {
+export function uploadFile(busId: string, file: File, onProgress: (progress: number) => void): Promise<{ url: string; publicId: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/api/admin/buses/${encodeURIComponent(busId)}/images`);
@@ -60,11 +60,13 @@ export function BusImageUploader({
   images,
   onChange,
   onUploadingChange,
+  hideCoverPreview = false,
 }: {
   busId: string;
   images: BusImage[];
   onChange: (update: (current: BusImage[]) => BusImage[]) => void;
   onUploadingChange: (uploading: boolean) => void;
+  hideCoverPreview?: boolean;
 }) {
   const [uploading, setUploading] = useState<UploadingImage[]>([]);
   const [uploadError, setUploadError] = useState("");
@@ -73,6 +75,7 @@ export function BusImageUploader({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const busy = uploading.length > 0;
+  const visibleImages = hideCoverPreview ? images.filter((image) => !image.isCover) : images;
 
   useEffect(() => {
     if (!liveCamera) return;
@@ -170,8 +173,8 @@ export function BusImageUploader({
       {!cameraError && <button type="button" onClick={captureLivePhoto} className="mt-3 min-h-11 rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white">Capture photo</button>}
     </div>}
     {uploadError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{uploadError}</p>}
-    {images.length > 0 && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-      {images.map((image, index) => <article key={image.publicId ?? image.url} className="min-w-0 overflow-hidden rounded-xl border bg-white">
+    {visibleImages.length > 0 && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      {visibleImages.map((image, index) => <article key={image.publicId ?? image.url} className="min-w-0 overflow-hidden rounded-xl border bg-white">
         <img src={image.url} alt={`${image.label} bus photo ${index + 1}`} className="h-32 w-full object-cover" />
         <div className="space-y-2 p-2">
           <label className="block text-xs font-medium text-gray-600">Photo label

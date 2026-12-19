@@ -8,6 +8,7 @@ import { checkoutGetIpLimiter, checkoutGetUserLimiter, paymentConfirmLimiter, Ra
 import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
 import { logRedactedError } from "@rajveer/shared";
 import { getCustomSession } from "@/lib/session";
+import { normalizeBusImageGallery } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
   try {
     const limited = await enforceUserAndIpRateLimits(claims.userId, checkoutGetUserLimiter, checkoutGetIpLimiter);
     if (limited) return limited;
-    const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: claims.orderId }, include: { booking: { select: { userId: true, status: true, paymentStatus: true, holdExpiresAt: true, seatReservations: { select: { bookingId: true, lockedByUserId: true, lockedUntil: true, status: true } } } } } });
+    const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: claims.orderId }, include: { booking: { select: { userId: true, status: true, paymentStatus: true, holdExpiresAt: true, seatReservations: { select: { bookingId: true, lockedByUserId: true, lockedUntil: true, status: true } }, trip: { select: { bus: { select: { operator: true, busNumber: true, images: true, imageMetadata: true } }, route: { select: { source: true, destination: true } } } } } } } });
     if (!payment || payment.bookingId !== claims.bookingId || payment.booking.userId !== claims.userId || payment.status === "PAID") return NextResponse.json({ error: "Checkout is no longer available" }, { status: 409 });
     const now = new Date();
     const holdsAreLive = payment.booking.seatReservations.length > 0 && payment.booking.seatReservations.every((hold) =>
@@ -35,7 +36,9 @@ export async function GET(req: NextRequest) {
     if (payment.booking.status !== "PENDING" || payment.booking.paymentStatus !== "UNPAID" || !payment.booking.holdExpiresAt || payment.booking.holdExpiresAt <= now || !holdsAreLive) {
       return NextResponse.json({ error: "Your seat hold expired. Return to seat selection and choose the seats again." }, { status: 409 });
     }
-    return NextResponse.json({ keyId: process.env.RAZORPAY_KEY_ID, orderId: claims.orderId, amount: Math.round(Number(payment.amount) * 100), currency: "INR", bookingId: claims.bookingId }, { headers: { "Cache-Control": "no-store" } });
+    const { bus, route } = payment.booking.trip;
+    const imageGallery = normalizeBusImageGallery(bus.images, bus.imageMetadata);
+    return NextResponse.json({ keyId: process.env.RAZORPAY_KEY_ID, orderId: claims.orderId, amount: Math.round(Number(payment.amount) * 100), currency: "INR", bookingId: claims.bookingId, bus: { operator: bus.operator, busNumber: bus.busNumber, route, photoUrl: imageGallery[0]?.url ?? null } }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     logRedactedError("Unable to load hosted checkout", error);
     return NextResponse.json({ error: "Payment checkout is temporarily unavailable" }, { status: 503 });

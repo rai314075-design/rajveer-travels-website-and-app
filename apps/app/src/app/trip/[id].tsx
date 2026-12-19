@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoginPrompt } from '@/components/LoginPrompt';
 import { SeatMap } from '@/components/SeatMap';
 import { BusPhotoGallery, BusPhotoGalleryPlaceholder } from '@/components/BusPhotoGallery';
+import { BusPhotoThumbnail } from '@/components/BusPhotoThumbnail';
 import { BookingJourneyInfo } from '@/components/BookingJourneyInfo';
 import { Button, Card, Eyebrow, Heading, Notice, Row, Screen, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -270,7 +271,7 @@ export default function TripScreen() {
           <Text style={{ color: colors.gray300, backgroundColor: colors.gray900, borderRadius: radius.sm, padding: 10, marginTop: 4 }}>{data.bus.description}</Text>
         ) : null}
       </View>
-      {publicInfo.isLoading ? <BusPhotoGalleryPlaceholder /> : publicInfo.data?.bus.imageGallery.length ? <BusPhotoGallery images={publicInfo.data.bus.imageGallery} busName={data.bus.operator} /> : null}
+      {publicInfo.isLoading ? <BusPhotoGalleryPlaceholder /> : publicInfo.data ? <BusPhotoGallery images={publicInfo.data.bus.imageGallery ?? []} busName={data.bus.operator} /> : null}
       {publicInfo.data ? (
         <Card style={{ gap: 8 }}>
           <Text style={{ color: colors.gray950, fontWeight: '700' }}>Bus and route details</Text>
@@ -294,6 +295,7 @@ export default function TripScreen() {
         </Card>
       ) : result ? (
         <Card style={{ backgroundColor: colors.green50, borderColor: colors.green200, gap: 12 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><BusPhotoThumbnail url={publicInfo.data?.bus.imageGallery?.[0]?.url} /><View style={{ flex: 1 }}><Text style={{ color: colors.gray950, fontWeight: '700' }}>{data.bus.operator} · {data.bus.busNumber}</Text><Text style={{ color: colors.gray600, fontSize: 12 }}>{data.route.source} → {data.route.destination}</Text></View></View>
           <Text style={{ color: colors.green700, fontWeight: '700', letterSpacing: 1.5, fontSize: 12, textTransform: 'uppercase' }}>{isConfirmed ? t('bookingConfirmed') : paymentFailed ? `PAYMENT ${bookingStatus.data?.status}` : 'SEATS HELD'}</Text>
           <Text style={{ color: colors.green900, fontSize: 22, fontWeight: '700' }}>{isConfirmed ? t('ticketBooked') : paymentFailed ? 'Payment failed or expired. No ticket was issued.' : 'Complete payment to confirm your ticket'}</Text>
           <Text style={{ color: colors.green900 }}>{paymentComplete ? t('ownerCallSoon') : seatLock.secondsRemaining > 0 ? `Hold expires in ${seatLock.formatCountdown}.` : 'The seat hold has expired.'}</Text>

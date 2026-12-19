@@ -3,6 +3,7 @@ import type { BookingJourneyDetails } from '@rajveer/shared';
 import { formatDateTime } from '@/lib/format';
 import { colors } from '@/lib/theme';
 import { Card, Heading } from '@/components/ui';
+import { BusPhotoThumbnail } from '@/components/BusPhotoThumbnail';
 
 function ContactRow({ label, phone }: { label: string; phone: string | null }) {
   if (!phone) return null;
@@ -41,6 +42,7 @@ export function BookingJourneyInfo({ details }: { details: BookingJourneyDetails
 
       <View style={{ borderTopWidth: 1, borderTopColor: colors.gray100, paddingTop: 10, gap: 5 }}>
         <Text style={{ color: colors.gray950, fontWeight: '700' }}>Bus and route details</Text>
+        <BusPhotoThumbnail url={details.bus.imageGallery[0]?.url} width={64} />
         <Text style={{ color: colors.gray600 }}>{details.bus.type.replace(/_/g, ' ')} · {details.bus.busNumber}</Text>
         <Text style={{ color: colors.gray600 }}>{amenities.join(' · ') || 'No amenities listed'}</Text>
         <Text style={{ color: colors.gray700, fontWeight: '600' }}>Boarding · {details.route.pickupPoint || details.route.source}</Text>

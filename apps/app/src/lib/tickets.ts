@@ -40,7 +40,7 @@ export interface PassengerTicket {
     id: string;
     departureTime: string;
     arrivalTime: string;
-    bus: { busNumber: string; operator: string; type: string };
+    bus: { busNumber: string; operator: string; type: string; imageGallery?: import('@rajveer/shared').BusImage[] };
     route: { source: string; destination: string; pickupPoint: string | null; dropPoint: string | null };
   };
 }

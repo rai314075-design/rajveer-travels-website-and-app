@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
+import { normalizeBusImageGallery } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ function serializeTicket(booking: {
     id: string;
     departureTime: Date;
     arrivalTime: Date;
-    bus: { busNumber: string; operator: string; type: string };
+    bus: { busNumber: string; operator: string; type: string; images: string[]; imageMetadata: unknown };
     route: { source: string; destination: string; pickupPoint: string | null; dropPoint: string | null };
   };
 }) {
@@ -49,6 +50,7 @@ function serializeTicket(booking: {
         busNumber: booking.trip.bus.busNumber,
         operator: booking.trip.bus.operator,
         type: booking.trip.bus.type,
+        imageGallery: normalizeBusImageGallery(booking.trip.bus.images, booking.trip.bus.imageMetadata),
       },
       route: {
         source: booking.trip.route.source,
@@ -80,7 +82,7 @@ async function getTickets(userId: string) {
           id: true,
           departureTime: true,
           arrivalTime: true,
-          bus: { select: { busNumber: true, operator: true, type: true } },
+          bus: { select: { busNumber: true, operator: true, type: true, images: true, imageMetadata: true } },
           route: { select: { source: true, destination: true, pickupPoint: true, dropPoint: true } },
         },
       },

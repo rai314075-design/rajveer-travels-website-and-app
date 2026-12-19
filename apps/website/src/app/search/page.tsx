@@ -4,6 +4,8 @@ import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { normalizeBusImageGallery } from "@rajveer/shared";
+import { BusPhotoFrame } from "@/components/BusPhotoFrame";
 
 export default async function SearchPage({
   searchParams,
@@ -63,6 +65,8 @@ export default async function SearchPage({
           sleeperAddOn: true,
           isSoldOut: true,
           description: true,
+          images: true,
+          imageMetadata: true,
           routePoints: { select: { id: true, name: true, city: true, address: true, time: true, distanceFromStartKm: true, fare: true, order: true, type: true } },
         },
       },
@@ -93,7 +97,7 @@ export default async function SearchPage({
     const minimumPrice = from && to
       ? calculateFare(trip, from.id, to.id, 1).farePerSeat
       : Math.max(DEFAULT_BASE_FARE, await calculateMinPrice(trip));
-    return { ...trip, bus: { ...trip.bus, isSoldOut: availableSeats === 0 }, fare: minimumPrice, availableSeats, availableFromSuggestion, searchedFrom: from?.city ?? source ?? trip.route.source, searchedTo: to?.city ?? destination ?? trip.route.destination };
+    return { ...trip, bus: { ...trip.bus, isSoldOut: availableSeats === 0, imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata) }, fare: minimumPrice, availableSeats, availableFromSuggestion, searchedFrom: from?.city ?? source ?? trip.route.source, searchedTo: to?.city ?? destination ?? trip.route.destination };
   }));
   const serializableTrips = trips.map((trip) => ({
     id: trip.id,
@@ -104,7 +108,7 @@ export default async function SearchPage({
     availableFromSuggestion: trip.availableFromSuggestion,
     searchedFrom: trip.searchedFrom,
     searchedTo: trip.searchedTo,
-    bus: { operator: trip.bus.operator, busNumber: trip.bus.busNumber, type: trip.bus.type, description: trip.bus.description, isSoldOut: trip.bus.isSoldOut },
+    bus: { operator: trip.bus.operator, busNumber: trip.bus.busNumber, type: trip.bus.type, description: trip.bus.description, isSoldOut: trip.bus.isSoldOut, imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata) },
   }));
 
   return (
@@ -134,6 +138,7 @@ export default async function SearchPage({
         {trips.map((trip) => {
           const detailQuery = new URLSearchParams({ ...(source ? { source } : {}), ...(destination ? { destination } : {}), ...(date ? { date } : {}), ...(searchParams.seats ? { seats: searchParams.seats } : {}) });
           return <Link key={trip.id} href={`/trip/${encodeURIComponent(trip.id)}?${detailQuery.toString()}`} className="group flex flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
+            <BusPhotoFrame url={trip.bus.imageGallery[0]?.url} alt={`${trip.bus.operator} ${trip.bus.busNumber}`} width={800} aspect="video" className="mb-4 w-full max-w-md" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-semibold text-gray-950">{trip.bus.operator} · {trip.bus.busNumber}</p>

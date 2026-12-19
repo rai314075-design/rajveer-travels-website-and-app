@@ -7,6 +7,7 @@ import { useLanguage } from "./LanguageProvider";
 import { formatDateTime } from "@/lib/formatDate";
 import BookingJourneyInfo from "@/components/BookingJourneyInfo";
 import { RazorpayCheckoutButton } from "@/components/RazorpayCheckoutButton";
+import { BusPhotoFrame } from "@/components/BusPhotoFrame";
 
 type Booking = {
   id: string;
@@ -23,7 +24,7 @@ type Booking = {
   trip: {
     departureTime: string;
     arrivalTime: string;
-    bus: { busNumber: string; ownerPhone?: string | null };
+    bus: { busNumber: string; ownerPhone?: string | null; imageGallery?: import("@rajveer/shared").BusImage[] };
     route: { source: string; destination: string };
   };
 };
@@ -163,6 +164,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
               <article key={booking.id} className="rounded-xl border border-gray-200 p-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
+                    <BusPhotoFrame url={booking.trip.bus.imageGallery?.[0]?.url} alt={booking.trip.bus.busNumber} width={120} aspect="square" className="mb-2 w-16" />
                     <h3 className="font-semibold text-gray-900">{booking.trip.route.source} <span className="text-gray-400">to</span> {booking.trip.route.destination}</h3>
                     <p className="mt-1 text-sm text-gray-500">{booking.trip.bus.busNumber} · {formatBookingDate(booking.trip.departureTime)}</p>
                     <p className="mt-1 text-sm text-gray-500">{hindi ? "सीटें" : "Seats"}: {seats} · INR {Number(booking.totalAmount).toFixed(2)}</p>

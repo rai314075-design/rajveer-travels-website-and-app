@@ -13,6 +13,7 @@ import { expireBookingHold } from "@/lib/bookingPayment";
 import { calculateFare } from "@/lib/calculateFare";
 import { randomBytes } from "crypto";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
+import { normalizeBusImageGallery } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -69,14 +70,17 @@ export async function GET(req: Request) {
           select: {
             departureTime: true,
             arrivalTime: true,
-            bus: { select: { busNumber: true, ownerPhone: true } },
+            bus: { select: { busNumber: true, ownerPhone: true, images: true, imageMetadata: true } },
             route: { select: { source: true, destination: true, pickupPoint: true, dropPoint: true } },
           },
         },
       },
     });
     const jsonRows = toJsonRow(rows).map((booking) => {
-      const { bookingCode, ...safeBooking } = booking;
+      const bus = booking.trip.bus;
+      const { images, imageMetadata, ...busFields } = bus;
+      const withBusPhoto = { ...booking, trip: { ...booking.trip, bus: { ...busFields, imageGallery: normalizeBusImageGallery(images, imageMetadata) } } };
+      const { bookingCode, ...safeBooking } = withBusPhoto;
       return booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status) && bookingCode
         ? { ...safeBooking, bookingCode }
         : safeBooking;

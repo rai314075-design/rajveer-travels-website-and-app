@@ -206,6 +206,15 @@ export const BookingPaymentStateSchema = z.object({
 });
 export type BookingPaymentState = z.infer<typeof BookingPaymentStateSchema>;
 
+export const BusImageLabelSchema = z.enum(["Exterior", "Interior", "Seats", "Sleeper berth", "Other"]);
+export const BusImageSchema = z.object({
+  url: z.string().url().max(2048),
+  label: BusImageLabelSchema,
+  isCover: z.boolean(),
+  publicId: z.string().max(512).nullable(),
+});
+export type BusImage = z.infer<typeof BusImageSchema>;
+
 export const BookingDetailSchema = z.object({
   id: z.string(),
   ticketCode: z.string().optional(),
@@ -227,6 +236,7 @@ export const BookingDetailSchema = z.object({
       operator: z.string(),
       type: z.string(),
       ownerPhone: z.string().nullable(),
+      imageGallery: z.array(BusImageSchema).optional(),
     }),
     route: z.object({
       source: z.string(),
@@ -309,6 +319,7 @@ export const BookingJourneyDetailsSchema = z.object({
     type: z.string(),
     description: z.string().nullable(),
     amenities: z.array(z.string()),
+    imageGallery: z.array(BusImageSchema).default([]),
     hasWifi: z.boolean(),
     hasChargingPoints: z.boolean(),
   }),
@@ -335,16 +346,6 @@ export type BookingJourneyDetails = z.infer<typeof BookingJourneyDetailsSchema>;
 export const BookingJourneyDetailsResponseSchema = z.object({
   items: z.array(BookingJourneyDetailsSchema),
 });
-
-export const BusImageLabelSchema = z.enum(["Exterior", "Interior", "Seats", "Sleeper berth", "Other"]);
-
-export const BusImageSchema = z.object({
-  url: z.string().url().max(2048),
-  label: BusImageLabelSchema,
-  isCover: z.boolean(),
-  publicId: z.string().max(512).nullable(),
-});
-export type BusImage = z.infer<typeof BusImageSchema>;
 
 export const TripPublicInfoSchema = z.object({
   id: z.string(),
