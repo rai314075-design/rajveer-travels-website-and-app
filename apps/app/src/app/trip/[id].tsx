@@ -179,6 +179,7 @@ export default function TripScreen() {
     },
     onSuccess: (data) => {
       setResult(data);
+      seatLock.updateExpiry(data.holdExpiresAt);
       setHeldPricing(selectedPricing);
       dispatch(clearSeatCart());
       void queryClient.invalidateQueries({ queryKey: ['bookings'] });

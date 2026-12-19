@@ -6,12 +6,10 @@ import { getCustomSession } from "@/lib/session";
 import { invalidateSeatCache } from "@/lib/redis";
 import { seatHoldIpLimiter, seatHoldUserLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { publishBookingEvent } from "@/lib/bookingEvents";
-import { logRedactedError } from "@rajveer/shared";
+import { logRedactedError, SEAT_LOCK_MINUTES } from "@rajveer/shared";
 import { calculateFare } from "@/lib/calculateFare";
 
 export const dynamic = "force-dynamic";
-
-const LOCK_DURATION_MINUTES = 10;
 
 const lockSchema = z.object({
   tripId: z.string(),
@@ -23,10 +21,30 @@ const lockSchema = z.object({
   message: "seatTemplateIds or seatNo is required",
 });
 
+export async function GET(req: NextRequest) {
+  const sessionUser = await getCustomSession();
+  if (!sessionUser) return NextResponse.json({ error: "Log in to continue booking" }, { status: 401 });
+  const tripId = req.nextUrl.searchParams.get("tripId") ?? "";
+  const seatTemplateIds = [...new Set((req.nextUrl.searchParams.get("seatTemplateIds") ?? "").split(",").filter(Boolean))];
+  if (!tripId || !seatTemplateIds.length || seatTemplateIds.length > 6) {
+    return NextResponse.json({ error: "Trip and selected seats are required." }, { status: 400 });
+  }
+  const reservations = await prisma.seatReservation.findMany({
+    where: { scheduleId: tripId, seatTemplateId: { in: seatTemplateIds }, status: "LOCKED", lockedByUserId: sessionUser.id },
+    select: { seatTemplateId: true, lockedUntil: true },
+  });
+  const now = new Date();
+  if (reservations.length !== seatTemplateIds.length || reservations.some((reservation) => !reservation.lockedUntil || reservation.lockedUntil <= now)) {
+    return NextResponse.json({ error: "Your seat hold expired. Select the seats again." }, { status: 409 });
+  }
+  const expiresAt = new Date(Math.min(...reservations.map((reservation) => reservation.lockedUntil!.getTime())));
+  return NextResponse.json({ expiresAt: expiresAt.toISOString() }, { headers: { "Cache-Control": "no-store" } });
+}
+
 /**
  * POST /api/seats/lock
  *
- * Locks the requested seats for 10 minutes so the user can proceed to
+ * Locks the requested seats for the shared seat hold period so the user can proceed to
  * payment without someone else grabbing them.
  *
  * Concurrency safety:
@@ -105,7 +123,7 @@ export async function POST(req: NextRequest) {
   // Use a Prisma transaction to atomically check + lock the seats.
   // This prevents race conditions when multiple users target the same seats.
   const now = new Date();
-  const lockedUntil = new Date(now.getTime() + LOCK_DURATION_MINUTES * 60 * 1000);
+  const lockedUntil = new Date(now.getTime() + SEAT_LOCK_MINUTES * 60 * 1000);
   const lockOwner = sessionUser.id;
   let result: { lockedUntil: string };
   const transactionStartedAt = performance.now();
@@ -219,7 +237,7 @@ export async function POST(req: NextRequest) {
   const response = NextResponse.json(
     {
       success: true,
-      message: `Seats held for ${LOCK_DURATION_MINUTES} minutes`,
+      message: `Seats held for ${SEAT_LOCK_MINUTES} minutes`,
       lockedUntil: result.lockedUntil,
       expiresAt: result.lockedUntil,
       fare: fareQuote,

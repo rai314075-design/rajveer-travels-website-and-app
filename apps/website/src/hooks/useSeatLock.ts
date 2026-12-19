@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
+import { formatSeatLockCountdown, SEAT_LOCK_MINUTES } from "@rajveer/shared";
 import type { SeatState } from "@/types/seat";
-
-const LOCK_MINUTES = 2;
 
 export function useSeatLock(
   tripId: string,
@@ -116,7 +115,7 @@ export function useSeatLock(
     getAvailableSeats: () => seats.filter((seat) => seat.status === "AVAILABLE"),
     getLockedSeats: () => seats.filter((seat) => seat.status === "LOCKED"),
     refresh: fetchSeatStatus,
-    formatCountdown: `${Math.floor(secondsRemaining / 60)}:${String(secondsRemaining % 60).padStart(2, "0")}`,
-    lockDurationMinutes: LOCK_MINUTES,
+    formatCountdown: formatSeatLockCountdown(secondsRemaining),
+    lockDurationMinutes: SEAT_LOCK_MINUTES,
   };
 }

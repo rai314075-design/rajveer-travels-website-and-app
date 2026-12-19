@@ -22,8 +22,15 @@ export async function GET(req: NextRequest) {
   try {
     const limited = await enforceUserAndIpRateLimits(claims.userId, checkoutGetUserLimiter, checkoutGetIpLimiter);
     if (limited) return limited;
-    const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: claims.orderId }, include: { booking: { select: { userId: true } } } });
+    const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: claims.orderId }, include: { booking: { select: { userId: true, status: true, paymentStatus: true, holdExpiresAt: true, seatReservations: { select: { bookingId: true, lockedByUserId: true, lockedUntil: true, status: true } } } } } });
     if (!payment || payment.bookingId !== claims.bookingId || payment.booking.userId !== claims.userId || payment.status === "PAID") return NextResponse.json({ error: "Checkout is no longer available" }, { status: 409 });
+    const now = new Date();
+    const holdsAreLive = payment.booking.seatReservations.length > 0 && payment.booking.seatReservations.every((hold) =>
+      hold.bookingId === claims.bookingId && hold.lockedByUserId === claims.userId && hold.lockedUntil && hold.lockedUntil > now && ["LOCKED", "PAYMENT_PENDING"].includes(hold.status)
+    );
+    if (payment.booking.status !== "PENDING" || payment.booking.paymentStatus !== "UNPAID" || !payment.booking.holdExpiresAt || payment.booking.holdExpiresAt <= now || !holdsAreLive) {
+      return NextResponse.json({ error: "Your seat hold expired. Return to seat selection and choose the seats again." }, { status: 409 });
+    }
     return NextResponse.json({ keyId: process.env.RAZORPAY_KEY_ID, orderId: claims.orderId, amount: Math.round(Number(payment.amount) * 100), currency: "INR", bookingId: claims.bookingId }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     logRedactedError("Unable to load hosted checkout", error);

@@ -48,7 +48,7 @@ export async function expireBookingHold(bookingId: string) {
       data: {
         status: "FAILED",
         failureCode: "SEAT_HOLD_EXPIRED",
-        failureDescription: "The ten-minute seat hold expired.",
+        failureDescription: "The seat hold expired.",
       },
     });
     await tx.bookingAuditLog.create({

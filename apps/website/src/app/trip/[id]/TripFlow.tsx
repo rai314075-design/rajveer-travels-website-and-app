@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDispatch } from "react-redux";
-import { clearSeatCart } from "@rajveer/shared";
+import { clearSeatCart, formatSeatLockCountdown, SEAT_LOCK_MINUTES, SEAT_PAYMENT_EXTENSION_MINUTES } from "@rajveer/shared";
 import { CreateBookingResponseSchema } from "@rajveer/shared";
 import { RazorpayCheckoutButton } from "@/components/RazorpayCheckoutButton";
 
@@ -102,7 +102,7 @@ export function BoardingStep({ tripId, seatIds }: { tripId: string; seatIds: str
 
   if (loadError) return <FlowFrame>{<p className="rounded-lg bg-red-50 p-4 text-red-700">{loadError}</p>}</FlowFrame>;
   if (!trip) return <FlowFrame>{<p className="rounded-lg bg-white p-4">Loading trip…</p>}</FlowFrame>;
-  return <FlowFrame>{flowHeader(trip, "Pickup and drop", selectedSeats)}<section className="grid gap-4 rounded-2xl border bg-white p-5 sm:grid-cols-2"><label className="text-sm font-medium text-gray-800">Pickup point<select value={pickupId} onChange={(event) => setPickupId(event.target.value)} className="mt-1 min-h-12 w-full rounded-lg border p-3">{pickups.map((point) => <option key={point.id} value={point.id}>{point.city} · {point.name}</option>)}</select></label><label className="text-sm font-medium text-gray-800">Drop point<select value={dropId} onChange={(event) => setDropId(event.target.value)} className="mt-1 min-h-12 w-full rounded-lg border p-3">{validDrops.map((point) => <option key={point.id} value={point.id}>{point.city} · {point.name}</option>)}</select></label>{fare && <div className="rounded-lg bg-gray-50 p-4 text-sm sm:col-span-2"><p>Distance: {fare.distanceKm} km</p>{fare.priceLines.map((line, index) => <p key={index}>{selectedSeats[index]?.seatNumber} · {line.seatType === "SLEEPER" ? "Sleeper" : "Seater"}: ₹{line.baseFare}{line.addOn ? ` + ₹${line.addOn} add-on` : ""}</p>)}<p className="mt-2 text-lg font-bold">Total: ₹{fare.totalAmount}</p></div>}</section><p className="text-xs text-gray-500">Your seats will be held for 10 minutes after you continue.</p>{error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}<button type="button" disabled={!fare || busy || !validDrops.some((point) => point.id === dropId)} onClick={() => void continueToPassengers()} className="w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white disabled:opacity-50 sm:w-auto">{busy ? "Checking seats…" : "Continue to passenger details"}</button></FlowFrame>;
+  return <FlowFrame>{flowHeader(trip, "Pickup and drop", selectedSeats)}<section className="grid gap-4 rounded-2xl border bg-white p-5 sm:grid-cols-2"><label className="text-sm font-medium text-gray-800">Pickup point<select value={pickupId} onChange={(event) => setPickupId(event.target.value)} className="mt-1 min-h-12 w-full rounded-lg border p-3">{pickups.map((point) => <option key={point.id} value={point.id}>{point.city} · {point.name}</option>)}</select></label><label className="text-sm font-medium text-gray-800">Drop point<select value={dropId} onChange={(event) => setDropId(event.target.value)} className="mt-1 min-h-12 w-full rounded-lg border p-3">{validDrops.map((point) => <option key={point.id} value={point.id}>{point.city} · {point.name}</option>)}</select></label>{fare && <div className="rounded-lg bg-gray-50 p-4 text-sm sm:col-span-2"><p>Distance: {fare.distanceKm} km</p>{fare.priceLines.map((line, index) => <p key={index}>{selectedSeats[index]?.seatNumber} · {line.seatType === "SLEEPER" ? "Sleeper" : "Seater"}: ₹{line.baseFare}{line.addOn ? ` + ₹${line.addOn} add-on` : ""}</p>)}<p className="mt-2 text-lg font-bold">Total: ₹{fare.totalAmount}</p></div>}</section><p className="text-xs text-gray-500">After you continue, seats are held for {SEAT_LOCK_MINUTES} minutes while you enter passenger details. Submitting them adds {SEAT_PAYMENT_EXTENSION_MINUTES} minutes once for payment.</p>{error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}<button type="button" disabled={!fare || busy || !validDrops.some((point) => point.id === dropId)} onClick={() => void continueToPassengers()} className="w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white disabled:opacity-50 sm:w-auto">{busy ? "Checking seats…" : "Continue to passenger details"}</button></FlowFrame>;
 }
 
 export function PassengerDetailsStep({ tripId, seatIds, pickupId, dropId, accountEmail }: { tripId: string; seatIds: string[]; pickupId: string; dropId: string; accountEmail: string }) {
@@ -113,13 +113,58 @@ export function PassengerDetailsStep({ tripId, seatIds, pickupId, dropId, accoun
   const [passengers, setPassengers] = useState<Passenger[]>([]);
   const [contactEmail, setContactEmail] = useState(accountEmail);
   const [fare, setFare] = useState<FareQuote | null>(null);
-  const [booking, setBooking] = useState<{ bookingId: string; total: number } | null>(null);
+  const [booking, setBooking] = useState<{ bookingId: string; total: number; holdExpiresAt: string } | null>(null);
+  const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null);
+  const [holdSecondsRemaining, setHoldSecondsRemaining] = useState(0);
+  const [checkoutInProgress, setCheckoutInProgress] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const idempotencyKey = useRef(`booking-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+  const paymentSucceeded = useRef(false);
   const selectedSeats = (trip?.seats ?? []).filter((seat) => seatIds.includes(seat.seatTemplateId)).sort((a, b) => seatIds.indexOf(a.seatTemplateId) - seatIds.indexOf(b.seatTemplateId));
   const pickup = trip?.bus.routePoints.find((point) => point.id === pickupId);
   const drop = trip?.bus.routePoints.find((point) => point.id === dropId);
+  const queryString = searchParams.toString();
+
+  function returnToSeatSelection(message: string) {
+    const params = new URLSearchParams(queryString);
+    params.set("availabilityError", message);
+    router.replace(`/trip/${encodeURIComponent(tripId)}?${params.toString()}`);
+  }
+
+  useEffect(() => {
+    if (!trip || booking) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ tripId, seatTemplateIds: seatIds.join(",") });
+    fetch(`/api/seats/lock?${query}`, { cache: "no-store", signal: controller.signal }).then(async (response) => {
+      const body = await response.json();
+      if (!response.ok) {
+        if (response.status === 409) returnToSeatSelection(body.error || "Your seat hold expired. Select the seats again.");
+        else setError(body.error || "Could not check your seat hold.");
+        return;
+      }
+      setHoldExpiresAt(body.expiresAt);
+    }).catch((reason) => { if (reason.name !== "AbortError") setError("Could not check your seat hold."); });
+    return () => controller.abort();
+  }, [trip?.id, tripId, seatIds.join("|"), Boolean(booking), queryString]);
+
+  useEffect(() => {
+    if (!holdExpiresAt) return;
+    let timer: number | undefined;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((Date.parse(holdExpiresAt) - Date.now()) / 1000));
+      setHoldSecondsRemaining(remaining);
+      if (!remaining) {
+        if (timer !== undefined) window.clearInterval(timer);
+        const message = "Your seat hold expired. Select the seats again.";
+        setError(message);
+        if (!checkoutInProgress) returnToSeatSelection(message);
+      }
+    };
+    timer = window.setInterval(tick, 1000);
+    tick();
+    return () => window.clearInterval(timer);
+  }, [holdExpiresAt, checkoutInProgress, queryString]);
 
   useEffect(() => {
     if (!selectedSeats.length) return;
@@ -149,7 +194,9 @@ export function PassengerDetailsStep({ tripId, seatIds, pickupId, dropId, accoun
         throw new Error(message);
       }
       const result = CreateBookingResponseSchema.parse(body);
-      setBooking({ bookingId: result.bookingId, total: result.total });
+      setHoldExpiresAt(result.holdExpiresAt);
+      setHoldSecondsRemaining(Math.max(0, Math.ceil((Date.parse(result.holdExpiresAt) - Date.now()) / 1000)));
+      setBooking({ bookingId: result.bookingId, total: result.total, holdExpiresAt: result.holdExpiresAt });
       dispatch(clearSeatCart());
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not create your booking."); }
     finally { setBusy(false); }
@@ -157,13 +204,13 @@ export function PassengerDetailsStep({ tripId, seatIds, pickupId, dropId, accoun
 
   if (loadError) return <FlowFrame>{<p className="rounded-lg bg-red-50 p-4 text-red-700">{loadError}</p>}</FlowFrame>;
   if (!trip) return <FlowFrame>{<p className="rounded-lg bg-white p-4">Loading trip…</p>}</FlowFrame>;
-  if (booking) return <FlowFrame><section className="rounded-2xl border border-green-200 bg-green-50 p-5"><h1 className="text-2xl font-bold text-green-950">Passenger details saved</h1><p className="mt-2">Total: ₹{booking.total}. Complete secure payment to confirm your tickets.</p><RazorpayCheckoutButton bookingId={booking.bookingId} idempotencyKey={idempotencyKey.current} onSuccess={() => router.push(`/ticket/${encodeURIComponent(booking.bookingId)}`)} onError={setError} />{error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}</section></FlowFrame>;
+  if (booking) return <FlowFrame><section className="rounded-2xl border border-green-200 bg-green-50 p-5"><h1 className="text-2xl font-bold text-green-950">Passenger details saved</h1><p className="mt-2">Total: ₹{booking.total}. Complete secure payment to confirm your tickets.</p><p aria-live="polite" className="mt-3 text-sm font-semibold text-amber-900">{holdSecondsRemaining > 0 ? `Seat hold expires in ${formatSeatLockCountdown(holdSecondsRemaining)}.` : "Your seat hold expired. Select the seats again."}</p>{(holdSecondsRemaining > 0 || checkoutInProgress) && <RazorpayCheckoutButton bookingId={booking.bookingId} idempotencyKey={idempotencyKey.current} onSuccess={() => { paymentSucceeded.current = true; router.push(`/ticket/${encodeURIComponent(booking.bookingId)}`); }} onError={setError} onBusyChange={(active) => { setCheckoutInProgress(active); if (!active && !paymentSucceeded.current && Date.parse(booking.holdExpiresAt) <= Date.now()) returnToSeatSelection("Your seat hold expired. Select the seats again."); }} />}{error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}</section></FlowFrame>;
 
   return <FlowFrame>{flowHeader(trip, "Passenger details", selectedSeats)}<form onSubmit={(event) => void submitBooking(event)} className="space-y-4">
     {passengers.map((passenger, index) => <section key={passenger.seatNumber} className="space-y-3 rounded-2xl border bg-white p-5"><h2 className="text-lg font-bold">Seat {passenger.seatNumber} · {selectedSeats[index]?.type === "SLEEPER" ? "Sleeper" : "Seater"}</h2><label className="block text-sm font-medium">Full name<input required minLength={2} maxLength={120} value={passenger.name} onChange={(event) => updatePassenger(index, { name: event.target.value })} className="mt-1 min-h-12 w-full rounded-lg border p-3" /></label><label className="block text-sm font-medium">Phone number<input required inputMode="numeric" pattern="[0-9]{10}" maxLength={10} value={passenger.phone} onChange={(event) => updatePassenger(index, { phone: event.target.value.replace(/\D/g, "").slice(0, 10) })} className="mt-1 min-h-12 w-full rounded-lg border p-3" placeholder="10-digit mobile number" /></label><label className="block text-sm font-medium">Gender<select required value={passenger.gender} onChange={(event) => updatePassenger(index, { gender: event.target.value as Passenger["gender"] })} className="mt-1 min-h-12 w-full rounded-lg border p-3"><option value="MALE">Male</option><option value="FEMALE">Female</option><option value="OTHER">Other</option></select></label><label className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={passenger.hasDisability} onChange={(event) => updatePassenger(index, { hasDisability: event.target.checked, ...(event.target.checked ? {} : { disabilityType: undefined, disabilityNotes: undefined }) })} />Person with disability</label>{passenger.hasDisability && <div className="space-y-3"><label className="block text-sm font-medium">Disability type<select value={passenger.disabilityType ?? "OTHER"} onChange={(event) => updatePassenger(index, { disabilityType: event.target.value as Passenger["disabilityType"] })} className="mt-1 min-h-12 w-full rounded-lg border p-3"><option value="MOBILITY">Mobility</option><option value="VISUAL">Visual</option><option value="HEARING">Hearing</option><option value="OTHER">Other</option></select></label><label className="block text-sm font-medium">Optional notes<textarea maxLength={500} value={passenger.disabilityNotes ?? ""} onChange={(event) => updatePassenger(index, { disabilityNotes: event.target.value })} className="mt-1 min-h-20 w-full rounded-lg border p-3" /></label></div>}</section>)}
     <label className="block rounded-2xl border bg-white p-5 text-sm font-medium">Contact email (optional)<input type="email" maxLength={254} value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} className="mt-1 min-h-12 w-full rounded-lg border p-3" /></label>
     <section className="rounded-2xl border bg-white p-5"><h2 className="text-lg font-bold">Final summary</h2><p className="mt-2">Seats: {selectedSeats.map((seat) => seat.seatNumber).join(", ")}</p><p>{pickup?.city} → {drop?.city}</p>{fare && <><p className="mt-2">Distance: {fare.distanceKm} km</p><p className="font-bold">Total: ₹{fare.totalAmount}</p></>}</section>
-    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}<button type="submit" disabled={busy || !fare || passengers.length !== selectedSeats.length} className="w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Saving passenger details…" : "Continue to payment"}</button>
+    {holdExpiresAt && <p aria-live="polite" className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">{holdSecondsRemaining > 0 ? `Seat hold expires in ${formatSeatLockCountdown(holdSecondsRemaining)}.` : "Your seat hold expired. Select the seats again."}</p>}{error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}<button type="submit" disabled={busy || !fare || passengers.length !== selectedSeats.length || holdSecondsRemaining <= 0} className="w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Saving passenger details…" : "Continue to payment"}</button>
   </form></FlowFrame>;
 }
 

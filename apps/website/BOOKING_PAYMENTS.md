@@ -28,7 +28,7 @@ The website and app use the same APIs and PostgreSQL records. The website opens 
 ```mermaid
 stateDiagram-v2
   [*] --> AVAILABLE
-  AVAILABLE --> LOCKED: atomic seat hold (10 min)
+  AVAILABLE --> LOCKED: atomic seat hold (2 min)
   LOCKED --> PAYMENT_PENDING: booking/order started
   PAYMENT_PENDING --> AVAILABLE: payment failed or customer cancelled
   LOCKED --> AVAILABLE: user releases or expiry worker runs
@@ -49,7 +49,7 @@ sequenceDiagram
   participant Hook as Razorpay webhook
   User->>Client: Select seats
   Client->>API: POST /api/seats/lock
-  API->>DB: Claim seat reservations with 10-minute expiry
+  API->>DB: Claim seat reservations with 2-minute expiry
   API-->>Client: Hold expiry timestamp
   Client->>API: POST /api/bookings + idempotency key
   API->>DB: Create pending booking, bind held seats
@@ -81,7 +81,7 @@ sequenceDiagram
 
 `RefundRequest` retains the requested seat subset for partial cancellation. Database constraints include unique trip/seat reservation, booking idempotency key, Razorpay order/payment/refund IDs, one payment and ticket per booking, PNR, and webhook event ID.
 
-Holds are PostgreSQL `SeatReservation` rows. Expiry is enforced when a user reads their booking and by `/api/cron/expire-seat-holds`; the minute cron is the recovery sweep, while `lockedUntil` remains the correctness boundary. Payment failure or checkout cancellation marks the attempt failed and releases its reservations. Redis locks reduce contention but are not the authoritative seat state. MongoDB TTL cannot safely own these holds because Mongo is not the booking database.
+Holds are PostgreSQL `SeatReservation` rows. A new seat selection expires after two minutes. When passenger details are submitted and payment starts, the current hold receives one three-minute extension. Expiry is enforced when a user reads their booking and by `/api/cron/expire-seat-holds`; the minute cron is the recovery sweep, while `lockedUntil` remains the correctness boundary. Payment failure or checkout cancellation marks the attempt failed and releases its reservations. Redis locks reduce contention but are not the authoritative seat state. MongoDB TTL cannot safely own these holds because Mongo is not the booking database.
 
 ## Payment confirmation transaction
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { formatSeatLockCountdown, SEAT_LOCK_MINUTES } from "@rajveer/shared";
 
 export function useSeatLock(
   tripId: string,
@@ -34,6 +35,11 @@ export function useSeatLock(
     return data;
   }, [tripId]);
 
+  const updateExpiry = useCallback((nextExpiresAt: string) => {
+    setExpiresAt(nextExpiresAt);
+    setSecondsRemaining(Math.max(0, Math.ceil((Date.parse(nextExpiresAt) - Date.now()) / 1000)));
+  }, []);
+
   useEffect(() => {
     if (!expiresAt) return;
     const timer = setInterval(() => {
@@ -55,9 +61,11 @@ export function useSeatLock(
 
   return {
     lockSeats,
+    updateExpiry,
     unlockSeats,
     expiresAt,
     secondsRemaining,
-    formatCountdown: `${Math.floor(secondsRemaining / 60)}:${String(secondsRemaining % 60).padStart(2, "0")}`,
+    formatCountdown: formatSeatLockCountdown(secondsRemaining),
+    lockDurationMinutes: SEAT_LOCK_MINUTES,
   };
 }

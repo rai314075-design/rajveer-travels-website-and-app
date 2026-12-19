@@ -9,7 +9,7 @@ import { useAuth } from '@/lib/auth';
 import { formatDateTime, formatINR, seatNumbers } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { colors } from '@/lib/theme';
-import { BookingListSchema, BookingPaymentStateSchema, type Booking } from '@rajveer/shared';
+import { BookingListSchema, BookingPaymentStateSchema, formatSeatLockCountdown, type Booking } from '@rajveer/shared';
 import { payForBooking } from '@/lib/payments';
 
 function canHideBooking(booking: Booking, now: number) {
@@ -159,7 +159,7 @@ export default function Bookings() {
             {cancellationStep !== undefined ? <Text style={{ color: colors.brand700, fontSize: 12 }}>Cancellation timeline: {['Confirmed', 'Request received', 'Verified', 'Refund initiated', 'Refunded'].map((step, index) => `${index <= cancellationStep ? '✓ ' : ''}${step}`).join(' · ')}</Text> : null}
             <Text style={{ color: colors.gray500 }}>{b.trip.bus.busNumber} Â· {formatDateTime(b.trip.departureTime)}</Text>
             <Text style={{ color: colors.gray500 }}>{t('seatsLabel')}: {seatNumbers(b.passengerInfo)} Â· {formatINR(b.totalAmount)}</Text>
-            {b.status === 'PENDING' && b.paymentStatus === 'UNPAID' ? <Text style={{ color: colors.amber900, fontWeight: '600' }}>{holdSecondsRemaining > 0 ? `Complete payment to confirm your ticket. Hold expires in ${Math.floor(holdSecondsRemaining / 60)}:${String(holdSecondsRemaining % 60).padStart(2, '0')}.` : 'Seat hold expired. No ticket was issued.'}</Text> : null}
+            {b.status === 'PENDING' && b.paymentStatus === 'UNPAID' ? <Text style={{ color: colors.amber900, fontWeight: '600' }}>{holdSecondsRemaining > 0 ? `Complete payment to confirm your ticket. Hold expires in ${formatSeatLockCountdown(holdSecondsRemaining)}.` : 'Seat hold expired. No ticket was issued.'}</Text> : null}
             {isPaid && b.bookingCode ? <Text style={{ color: colors.green700, fontWeight: '700' }}>Booking ID: {b.bookingCode}</Text> : null}
             <Pressable disabled={!phone} onPress={() => phone && void Linking.openURL(`tel:${phone}`)}>
               <Text style={{ color: colors.gray600 }}>

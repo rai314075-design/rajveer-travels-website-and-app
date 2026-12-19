@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BookingJourneyDetailsResponseSchema } from "@rajveer/shared";
+import { BookingJourneyDetailsResponseSchema, formatSeatLockCountdown } from "@rajveer/shared";
 import { useLanguage } from "./LanguageProvider";
 import { formatDateTime } from "@/lib/formatDate";
 import BookingJourneyInfo from "@/components/BookingJourneyInfo";
@@ -169,7 +169,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
                     {booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status) && booking.bookingCode && <p className="mt-1 text-sm font-semibold text-emerald-700">Booking ID: {booking.bookingCode}</p>}
                     {booking.status === "CANCELLATION_REQUESTED" && <p className="mt-2 text-sm font-semibold text-amber-700">Cancellation requested · Your selected seats remain booked while an admin verifies the request.</p>}
                     {cancellationStep !== undefined && <p className="mt-2 text-xs text-gray-600">Cancellation timeline: {(["Confirmed", "Request received", "Verified", "Refund initiated", "Refunded"] as const).map((step, index) => <span key={step} className={index <= cancellationStep ? "font-semibold text-brand-700" : "text-gray-400"}>{index ? " · " : ""}{step}</span>)}</p>}
-                    {booking.status === "PENDING" && booking.paymentStatus === "UNPAID" && <p className="mt-2 text-sm font-semibold text-amber-700">{hindi ? "भुगतान लंबित" : "Payment pending"}{booking.holdExpiresAt ? Date.parse(booking.holdExpiresAt) > now ? ` · ${hindi ? "होल्ड समाप्त" : "Hold expires in"} ${Math.floor((Date.parse(booking.holdExpiresAt) - now) / 60000)}:${String(Math.floor(((Date.parse(booking.holdExpiresAt) - now) % 60000) / 1000)).padStart(2, "0")}` : ` · ${hindi ? "सीट होल्ड समाप्त" : "Seat hold expired; no ticket was issued"}` : ""}</p>}
+                    {booking.status === "PENDING" && booking.paymentStatus === "UNPAID" && <p className="mt-2 text-sm font-semibold text-amber-700">{hindi ? "भुगतान लंबित" : "Payment pending"}{booking.holdExpiresAt ? Date.parse(booking.holdExpiresAt) > now ? ` · ${hindi ? "होल्ड समाप्त" : "Hold expires in"} ${formatSeatLockCountdown((Date.parse(booking.holdExpiresAt) - now) / 1000)}` : ` · ${hindi ? "सीट होल्ड समाप्त" : "Seat hold expired; no ticket was issued"}` : ""}</p>}
                     <p className="mt-2 text-sm text-gray-600">{hindi ? "बस मालिक" : "Bus owner"}: {booking.trip.bus.ownerPhone ? <a href={`tel:${booking.trip.bus.ownerPhone}`} className="font-semibold text-brand-700 hover:text-brand-900">{booking.trip.bus.ownerPhone}</a> : (hindi ? "नंबर उपलब्ध नहीं" : "Phone not available")}</p>
                   </div>
                   <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${booking.status === "CONFIRMED" ? "bg-emerald-50 text-emerald-700" : booking.status === "REFUNDED" ? "bg-blue-50 text-blue-700" : "bg-gray-100 text-gray-600"}`}>{booking.status}</span>

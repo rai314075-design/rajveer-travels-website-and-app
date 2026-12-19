@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCustomSession } from "@/lib/session";
-import { BookingListSchema, CreateBookingResponseSchema, CreateBookingSchema, logRedactedError, toJsonRow } from "@rajveer/shared";
+import { BookingListSchema, CreateBookingResponseSchema, CreateBookingSchema, logRedactedError, SEAT_PAYMENT_EXTENSION_MINUTES, toJsonRow } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
 import { invalidateSeatCache } from "@/lib/redis";
 import { bookingCreateLimiter, paymentLimiter, paymentUserHourlyLimiter, RateLimiter } from "@/lib/rate-limiter";
@@ -143,10 +143,11 @@ export async function POST(req: NextRequest) {
     });
     if (prior) {
       const paymentOrder = await startPaymentOrder(prior.id);
+      const latestBooking = await client.booking.findUnique({ where: { id: prior.id }, select: { holdExpiresAt: true } });
       const response = CreateBookingResponseSchema.parse({
         bookingId: prior.id,
         status: "PENDING",
-        holdExpiresAt: prior.holdExpiresAt?.toISOString(),
+        holdExpiresAt: latestBooking?.holdExpiresAt?.toISOString(),
         total: Number(prior.totalAmount),
         paymentOrder,
       });
@@ -202,7 +203,7 @@ export async function POST(req: NextRequest) {
           reservation.lockedByUserId !== sessionUser.id
         )
       ) {
-        throw new BookingRequestError("One or more selected seats are no longer available", 409);
+        throw new BookingRequestError("Your seat hold expired. Select the seats again.", 409);
       }
 
       const seats = await tx.seat.findMany({ where: { tripId: trip.id, seatNumber: { in: seatNumbers } } });
@@ -243,7 +244,8 @@ export async function POST(req: NextRequest) {
       const totalBaseFare = priceLines.reduce((sum, line) => sum.add(line.baseFare), new Prisma.Decimal(0));
       const totalAddOn = priceLines.reduce((sum, line) => sum.add(line.addOn), new Prisma.Decimal(0));
       const totalAmount = fareSnapshot ? new Prisma.Decimal(fareSnapshot.totalAmount) : priceLines.reduce((sum, line) => sum.add(line.total), new Prisma.Decimal(0));
-      const holdExpiresAt = new Date(now.getTime() + 10 * 60 * 1000);
+      const firstSeatExpiry = Math.min(...reservations.map((reservation) => reservation.lockedUntil!.getTime()));
+      const holdExpiresAt = new Date(firstSeatExpiry + SEAT_PAYMENT_EXTENSION_MINUTES * 60 * 1000);
 
       const booking = await tx.booking.create({
         data: {
@@ -317,10 +319,11 @@ export async function POST(req: NextRequest) {
     await invalidateSeatCache(parsed.data.tripId);
 
     const paymentOrder = await startPaymentOrder(result.booking.id);
+    const latestBooking = await client.booking.findUnique({ where: { id: result.booking.id }, select: { holdExpiresAt: true } });
     const response = CreateBookingResponseSchema.parse({
       bookingId: result.booking.id,
       status: "PENDING",
-      holdExpiresAt: result.booking.holdExpiresAt?.toISOString(),
+      holdExpiresAt: latestBooking?.holdExpiresAt?.toISOString(),
       total: Number(result.booking.totalAmount),
       paymentOrder,
     });
@@ -354,10 +357,11 @@ export async function POST(req: NextRequest) {
             idempotencyKey,
             origin: getRequestOrigin(req),
           });
+          const latestBooking = await prisma.booking.findUnique({ where: { id: existing.id }, select: { holdExpiresAt: true } });
           return NextResponse.json(CreateBookingResponseSchema.parse({
           bookingId: existing.id,
           status: "PENDING",
-          holdExpiresAt: existing.holdExpiresAt?.toISOString(),
+          holdExpiresAt: latestBooking?.holdExpiresAt?.toISOString(),
           total: Number(existing.totalAmount),
           paymentOrder,
           }), { status: 200, headers: { "Cache-Control": "no-store" } });

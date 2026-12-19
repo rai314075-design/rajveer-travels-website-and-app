@@ -31,28 +31,9 @@ interface TripData {
   searchedToCity: string;
 }
 
-type PreviewSeat = { seatTemplateId: string; seatNumber: string; status: string; deck: "LOWER" | "UPPER"; type: string; xPosition: number; yPosition: number; colSpan: number; rowSpan: number };
-
 function busTypeLabel(type: string) {
   const [conditioning, layout] = type.split("_");
   return `${conditioning === "NON" ? "Non-AC" : conditioning === "AC" ? "AC" : conditioning} ${layout === "SLEEPER" ? "Sleeper" : "Seater"}`;
-}
-
-function ReadOnlySeatPreview({ tripId, fromKm, toKm }: { tripId: string; fromKm: number; toKm: number }) {
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["trip-seat-preview", tripId, fromKm, toKm],
-    queryFn: async () => {
-      const response = await fetch(`/api/seats/status?tripId=${encodeURIComponent(tripId)}&fromKm=${fromKm}&toKm=${toKm}`, { cache: "no-store" });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || "Seat preview is unavailable");
-      return body as { seats: PreviewSeat[]; availableSeats: number; totalSeats: number };
-    },
-    refetchInterval: 20_000,
-  });
-  if (isLoading) return <div className="h-36 animate-pulse rounded-xl bg-gray-100" aria-label="Loading seat map preview" />;
-  if (isError || !data?.seats.length) return null;
-  const decks = [...new Set(data.seats.map((seat) => seat.deck))];
-  return <section className="rounded-2xl border bg-white p-4 sm:p-5"><div className="flex items-center justify-between gap-3"><div><h2 className="font-bold">Seat map preview</h2><p className="text-sm text-gray-600">{data.availableSeats} of {data.totalSeats} seats available for this stretch</p></div><span className="text-xs text-gray-500">Preview only</span></div><div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600"><span>Available</span><span>Held or booked</span></div><div className="mt-4 grid gap-4 sm:grid-cols-2">{decks.map((deck) => { const seats = data.seats.filter((seat) => seat.deck === deck); const columns = Math.max(4, ...seats.map((seat) => seat.xPosition + seat.colSpan)); const rows = Math.max(1, ...seats.map((seat) => seat.yPosition + seat.rowSpan)); return <div key={deck} className="rounded-xl border bg-gray-50 p-3"><p className="mb-2 text-xs font-semibold text-gray-600">{deck === "LOWER" ? "Lower deck" : "Upper deck"}</p><div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, 2rem)` }}>{seats.map((seat) => <span key={seat.seatTemplateId} title={`${seat.seatNumber}: ${seat.status}`} className={`flex items-center justify-center rounded-md border text-[10px] font-semibold ${seat.status === "AVAILABLE" ? "border-green-200 bg-green-50 text-green-800" : "border-gray-300 bg-gray-200 text-gray-500"}`} style={{ gridColumn: `${seat.xPosition + 1} / span ${seat.colSpan}`, gridRow: `${seat.yPosition + 1} / span ${seat.rowSpan}` }}>{seat.seatNumber}</span>)}</div></div>; })}</div></section>;
 }
 
 export function TripClient({ trip, userId, tripId }: { trip: TripData; userId: string | null; tripId: string }) {
@@ -124,7 +105,7 @@ export function TripClient({ trip, userId, tripId }: { trip: TripData; userId: s
   detailsQuery.set("date", trip.dateParam);
   const imageGallery = trip.bus.imageGallery ?? trip.bus.images.map((url, index) => ({ url, label: "Other" as const, isCover: index === 0, publicId: null }));
 
-  return <div className="min-h-screen bg-gray-50 pb-24"><div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+  return <main className="flex min-h-screen flex-col bg-gray-50"><div className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-24 sm:px-6 sm:pt-8">
     <a href="/search" className="text-sm font-medium text-brand-700">← Back to available buses</a>
     <header className="mt-4 mb-6 rounded-2xl bg-gray-950 p-6 text-white shadow-lg sm:p-8">
       <p className="text-xs font-semibold uppercase tracking-[0.2em] text-orange-300">Bus and trip details</p>
@@ -144,8 +125,6 @@ export function TripClient({ trip, userId, tripId }: { trip: TripData; userId: s
     {amenities.length > 0 && <section className="mb-5 rounded-2xl border bg-white p-5"><h2 className="text-lg font-bold">Amenities</h2><ul className="mt-3 flex flex-wrap gap-2">{amenities.map((amenity) => <li key={amenity} className="rounded-full bg-green-50 px-3 py-1.5 text-sm font-medium text-green-800">{amenity}</li>)}</ul></section>}
     {(trip.bus.cancellationPolicy || trip.bus.luggagePolicy || trip.bus.boardingInstructions) && <section className="mb-5 grid gap-3 sm:grid-cols-3">{trip.bus.cancellationPolicy && <article className="rounded-2xl border bg-white p-4"><h2 className="font-bold">Cancellation and refund</h2><p className="mt-2 whitespace-pre-line text-sm leading-6 text-gray-700">{trip.bus.cancellationPolicy}</p></article>}{trip.bus.luggagePolicy && <article className="rounded-2xl border bg-white p-4"><h2 className="font-bold">Luggage policy</h2><p className="mt-2 whitespace-pre-line text-sm leading-6 text-gray-700">{trip.bus.luggagePolicy}</p></article>}{trip.bus.boardingInstructions && <article className="rounded-2xl border bg-white p-4"><h2 className="font-bold">Boarding instructions</h2><p className="mt-2 whitespace-pre-line text-sm leading-6 text-gray-700">{trip.bus.boardingInstructions}</p></article>}</section>}
     {trip.bus.supportPhone && <section className="mb-5 rounded-2xl border bg-white p-5"><h2 className="font-bold">Operator support</h2><p className="mt-1 text-sm text-gray-600">{trip.bus.operator}</p><a className="mt-2 inline-block font-semibold text-brand-700 underline" href={`tel:${trip.bus.supportPhone}`}>{trip.bus.supportPhone}</a></section>}
-    <ReadOnlySeatPreview tripId={tripId} fromKm={activeFromKm} toKm={activeToKm} />
-
     {!userId ? <section id="seat-selection" className="rounded-xl border border-red-200 bg-red-50 p-6"><h2 className="text-xl font-bold">Please log in to select seats</h2><a href={`/api/auth/login?returnTo=${encodeURIComponent(`/trip/${tripId}?${detailsQuery.toString()}`)}`} className="mt-3 inline-block text-brand-700 underline">Log in to continue</a></section> : <div id="seat-selection" className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
       {availabilityError && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 lg:col-span-2">{availabilityError}</p>}
       <div className="space-y-4">
@@ -155,6 +134,5 @@ export function TripClient({ trip, userId, tripId }: { trip: TripData; userId: s
       </div>
       <aside className="sticky top-6 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">Your selection</p><h2 className="mt-2 text-xl font-bold text-gray-950">{selectedSeats.length} seat{selectedSeats.length === 1 ? "" : "s"} selected</h2><div className="mt-4 flex flex-wrap gap-2">{selectedSeats.map((seatId) => { const seat = trip.seats.find((item) => item.seatTemplateId === seatId); return seat ? <span key={seatId} className="rounded-lg bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800">{seat.seatNumber} · {seat.type === "SLEEPER" ? "Sleeper" : "Seater"}</span> : null; })}</div><button type="button" onClick={continueToBoarding} disabled={!selectedSeats.length} className="mt-5 w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50">Continue</button></aside>
     </div>}
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-white/95 px-4 py-3 shadow-lg backdrop-blur sm:px-6" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}><div className="mx-auto flex max-w-6xl items-center justify-between gap-3"><div className="min-w-0"><p className="truncate text-xs text-gray-500">{availableForStretch === 0 ? "Sold out for this stretch" : `${availableForStretch ?? "…"} seats available`}</p><p className="font-bold text-brand-700">From ₹{trip.baseFare}</p></div>{availableForStretch === 0 ? <span className="rounded-lg bg-gray-200 px-5 py-3 text-sm font-semibold text-gray-600">Sold out</span> : <button type="button" onClick={() => selectedSeats.length ? continueToBoarding() : document.getElementById("seat-selection")?.scrollIntoView({ behavior: "smooth", block: "start" })} disabled={seatStatus.isLoading && !selectedSeats.length} className="shrink-0 rounded-lg bg-brand-600 px-5 py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">{selectedSeats.length ? `Continue with ${selectedSeats.length} seat${selectedSeats.length === 1 ? "" : "s"}` : "Select seats / Book now"}</button>}</div></div>
-  </div></div>;
+  </div><div className="sticky bottom-0 z-30 border-t bg-white/95 px-4 py-3 shadow-lg backdrop-blur sm:px-6" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}><div className="mx-auto flex max-w-6xl items-center justify-between gap-3"><div className="min-w-0"><p className="truncate text-xs text-gray-500">{availableForStretch === 0 ? "Sold out for this stretch" : `${availableForStretch ?? "…"} seats available`}</p><p className="font-bold text-brand-700">From ₹{trip.baseFare}</p></div>{availableForStretch === 0 ? <span className="min-h-11 rounded-lg bg-gray-200 px-5 py-3 text-sm font-semibold text-gray-600">Sold out</span> : <button type="button" onClick={() => selectedSeats.length ? continueToBoarding() : document.getElementById("seat-selection")?.scrollIntoView({ behavior: "smooth", block: "start" })} disabled={seatStatus.isLoading && !selectedSeats.length} className="min-h-11 shrink-0 rounded-lg bg-brand-600 px-5 py-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-60">{selectedSeats.length ? `Continue with ${selectedSeats.length} seat${selectedSeats.length === 1 ? "" : "s"}` : "Select seats / Book now"}</button>}</div></div></main>;
 }

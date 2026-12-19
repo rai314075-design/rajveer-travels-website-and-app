@@ -66,18 +66,21 @@ export function RazorpayCheckoutButton({
   disabled = false,
   onSuccess,
   onError,
+  onBusyChange,
 }: {
   bookingId: string;
   idempotencyKey: string;
   disabled?: boolean;
   onSuccess: () => void;
   onError: (message: string) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
 
   async function startCheckout() {
     if (busy || disabled) return;
     setBusy(true);
+    onBusyChange?.(true);
     onError("");
 
     try {
@@ -134,6 +137,7 @@ export function RazorpayCheckoutButton({
               onError(error instanceof Error ? error.message : "Payment verification is pending.");
             } finally {
               setBusy(false);
+              onBusyChange?.(false);
             }
           })();
         },
@@ -142,7 +146,8 @@ export function RazorpayCheckoutButton({
             if (!completed) {
               void cancelPendingPayment(bookingId)
                 .then(() => onError("Payment was cancelled. Your seat hold has been released."))
-                .catch((error: unknown) => onError(error instanceof Error ? error.message : "Could not release the seat hold."));
+                .catch((error: unknown) => onError(error instanceof Error ? error.message : "Could not release the seat hold."))
+                .finally(() => onBusyChange?.(false));
               setBusy(false);
             }
           },
@@ -151,6 +156,7 @@ export function RazorpayCheckoutButton({
       checkout.on("payment.failed", (failure: unknown) => {
         completed = true;
         setBusy(false);
+        onBusyChange?.(false);
         void cancelPendingPayment(bookingId)
           .then(() => onError(paymentFailureDescription(failure) ?? "Payment failed. Your seat hold has been released."))
           .catch((error: unknown) => onError(error instanceof Error ? error.message : "Could not release the seat hold."));
@@ -158,6 +164,7 @@ export function RazorpayCheckoutButton({
       checkout.open();
     } catch (error) {
       setBusy(false);
+      onBusyChange?.(false);
       onError(error instanceof Error ? error.message : "Unable to start payment.");
     }
   }
