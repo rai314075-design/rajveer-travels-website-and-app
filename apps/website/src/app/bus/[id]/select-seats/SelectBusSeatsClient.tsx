@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { SeatDeck } from "./SeatDeck";
 
 type Deck = "LOWER" | "UPPER";
 type Seat = { _id?: string; seatNo: string; row: number; col: number; deck: Deck; type: "SEATER" | "SLEEPER"; orientation: "VERTICAL" | "HORIZONTAL"; genderRestriction: "ANY" | "FEMALE" | "MALE"; status: "AVAILABLE" | "LOCKED" | "BOOKED" };
@@ -23,8 +24,6 @@ export default function SelectBusSeatsPage({ params }: { params: { id: string } 
     }).catch(() => { setMessage("Could not load this bus layout"); setLoading(false); });
   }, [params.id]);
 
-  const activeSeats = useMemo(() => data?.layout.seats.filter((seat) => seat.deck === activeDeck) || [], [data, activeDeck]);
-  const seatAt = (row: number, col: number) => activeSeats.find((seat) => seat.row === row && seat.col === col);
   const selectedSeats = data?.layout.seats.filter((seat) => selected.includes(`${seat.deck}-${seat.seatNo}`)) || [];
 
   function toggleSeat(seat: Seat) {
@@ -56,21 +55,11 @@ export default function SelectBusSeatsPage({ params }: { params: { id: string } 
         <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
           <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-400">Front / driver</p><h2 className="mt-1 text-xl font-bold">Choose your seat</h2></div>
-              <div className="flex gap-2">{data.layout.decks.map((deck) => <button key={deck} type="button" onClick={() => setActiveDeck(deck)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${activeDeck === deck ? "bg-brand-600 text-white" : "border text-gray-600"}`}>{deck} deck</button>)}</div>
+              <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-gray-400">Bus layout</p><h2 className="mt-1 text-xl font-bold">Choose your seat</h2></div>
+              <div className="flex gap-2">{data.layout.decks.map((deck) => <button key={deck} type="button" onClick={() => setActiveDeck(deck)} className={`min-h-11 rounded-lg px-4 py-2 text-sm font-semibold ${activeDeck === deck ? "bg-brand-600 text-white" : "border text-gray-600"}`}>{deck === "LOWER" ? "Lower deck" : "Upper deck"}</button>)}</div>
             </div>
-            <div className="mt-5 overflow-x-auto rounded-2xl border-4 border-gray-300 bg-white p-4 shadow-inner">
-              <div className="mx-auto grid min-w-[540px] gap-2" style={{ gridTemplateColumns: `repeat(${data.layout.cols}, minmax(70px, 1fr))` }}>
-                {Array.from({ length: data.layout.rows * data.layout.cols }, (_, index) => {
-                  const row = Math.floor(index / data.layout.cols);
-                  const col = index % data.layout.cols;
-                  const seat = seatAt(row, col);
-                  const id = seat ? `${seat.deck}-${seat.seatNo}` : "";
-                  const isSelected = selected.includes(id);
-                  const disabled = !seat || seat.status !== "AVAILABLE";
-                  return <button key={`${row}-${col}`} type="button" disabled={disabled} onClick={() => seat && toggleSeat(seat)} className={`relative min-h-16 rounded-lg border-2 p-2 text-center transition ${isSelected ? "border-blue-600 bg-blue-100 shadow-[0_0_0_4px_rgba(37,99,235,0.3)]" : seat?.status === "BOOKED" ? "border-red-700 bg-red-600 text-white" : seat?.type === "SLEEPER" ? "border-amber-400 bg-amber-100" : seat ? "border-blue-300 bg-blue-50" : col === Math.floor(data.layout.cols / 2) ? "border-transparent bg-gray-100" : "border-dashed border-gray-200 bg-gray-50"} ${disabled && seat ? "cursor-not-allowed opacity-60" : "hover:-translate-y-0.5"}`}>{seat ? <><span className="block text-xs font-bold">{seat.seatNo}</span><span className="mt-1 block text-[10px] uppercase">{seat.status === "BOOKED" ? "Booked" : seat.type}</span></> : col === Math.floor(data.layout.cols / 2) ? <span className="text-[10px] text-gray-400">AISLE</span> : null}</button>;
-                })}
-              </div>
+            <div className="mt-5">
+              <SeatDeck deck={activeDeck} rows={data.layout.rows} cols={data.layout.cols} seats={data.layout.seats} selected={selected} onToggle={toggleSeat} />
             </div>
             <div className="mt-4 flex flex-wrap gap-4 text-xs text-gray-600"><span><i className="mr-1 inline-block h-3 w-3 rounded bg-blue-100" />Available seater</span><span><i className="mr-1 inline-block h-3 w-3 rounded bg-amber-100" />Available sleeper</span><span><i className="mr-1 inline-block h-3 w-3 rounded bg-blue-600" />Selected</span><span><i className="mr-1 inline-block h-3 w-3 rounded bg-red-600" />Booked</span></div>
           </section>
