@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LoginPrompt } from '@/components/LoginPrompt';
 import { SeatMap } from '@/components/SeatMap';
+import { BusPhotoGallery, BusPhotoGalleryPlaceholder } from '@/components/BusPhotoGallery';
 import { BookingJourneyInfo } from '@/components/BookingJourneyInfo';
 import { Button, Card, Eyebrow, Heading, Notice, Row, Screen, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -268,6 +269,7 @@ export default function TripScreen() {
           <Text style={{ color: colors.gray300, backgroundColor: colors.gray900, borderRadius: radius.sm, padding: 10, marginTop: 4 }}>{data.bus.description}</Text>
         ) : null}
       </View>
+      {publicInfo.isLoading ? <BusPhotoGalleryPlaceholder /> : publicInfo.data?.bus.imageGallery.length ? <BusPhotoGallery images={publicInfo.data.bus.imageGallery} busName={data.bus.operator} /> : null}
       {publicInfo.data ? (
         <Card style={{ gap: 8 }}>
           <Text style={{ color: colors.gray950, fontWeight: '700' }}>Bus and route details</Text>

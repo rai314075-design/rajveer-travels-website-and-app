@@ -157,7 +157,7 @@ export function BusImageUploader({
     <div className="flex flex-wrap gap-2">
       <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-brand-200 px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50">
         Choose from gallery
-        <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" disabled={busy} onChange={(event) => { if (event.target.files) void uploadSelectedFiles(event.target.files); event.target.value = ""; }} />
+        <input type="file" accept="image/*" multiple className="sr-only" disabled={busy} onChange={(event) => { if (event.target.files) void uploadSelectedFiles(event.target.files); event.target.value = ""; }} />
       </label>
       <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-brand-200 px-4 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50">
         Take photo

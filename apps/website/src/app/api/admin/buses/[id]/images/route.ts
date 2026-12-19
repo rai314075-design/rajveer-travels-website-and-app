@@ -10,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 export const dynamic = "force-dynamic";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGES = 10;
 const mimeExtensions = new Map([
   ["image/jpeg", "jpg"],
   ["image/png", "png"],
@@ -30,8 +31,9 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
   const rateResult = await adminLimiter.limit(guard.user.id);
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);
 
-  const bus = await prisma.bus.findFirst({ where: { id: params.id, ...ownedBusWhere(guard.user) }, select: { id: true } });
+  const bus = await prisma.bus.findFirst({ where: { id: params.id, ...ownedBusWhere(guard.user) }, select: { id: true, images: true } });
   if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
+  if (bus.images.length >= MAX_IMAGES) return NextResponse.json({ error: `A bus can have up to ${MAX_IMAGES} photos.` }, { status: 400 });
 
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
   const apiKey = process.env.CLOUDINARY_API_KEY;

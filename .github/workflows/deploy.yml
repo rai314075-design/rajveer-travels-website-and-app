@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,9 +19,20 @@ jobs:
       - name: Validate migration configuration
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           if [ -z "$DATABASE_URL" ]; then
             echo "::error::Configure the DATABASE_URL GitHub Actions secret before deploying."
+            exit 1
+          fi
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::error::Configure the RENDER_DEPLOY_HOOK_URL GitHub Actions secret before deploying."
+            exit 1
+          fi
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::error::Configure the Docker Hub username and token GitHub Actions secrets before deploying."
             exit 1
           fi
 
@@ -57,11 +69,13 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/rajveer-travels-backend:latest
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/rajveer-travels-backend:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/rajveer-travels-backend:${{ github.sha }}
           build-args: |
             NEXT_PUBLIC_REALTIME_URL=${{ vars.NEXT_PUBLIC_REALTIME_URL }}
 
       - name: Trigger Render deploy
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-        run: curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL"
+        run: curl --fail --silent --show-error --output /dev/null --request POST "$RENDER_DEPLOY_HOOK_URL"

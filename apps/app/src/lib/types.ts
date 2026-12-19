@@ -40,6 +40,8 @@ export interface TripDetail {
     busNumber: string;
     description: string | null;
     ownerPhone: string | null;
+    images?: string[];
+    imageGallery?: import('@rajveer/shared').BusImage[];
     amenities?: string[];
     type?: string;
     hasWifi?: boolean;

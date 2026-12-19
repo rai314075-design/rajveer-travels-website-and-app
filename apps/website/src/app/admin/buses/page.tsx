@@ -135,7 +135,7 @@ export default function AdminBusesPage() {
       supportPhone: data.supportPhone ?? "",
       emergencyPhone: data.emergencyPhone ?? "",
       registrationNumber: data.registrationNumber ?? "",
-      images: Array.isArray(data.imageGallery) ? data.imageGallery : (Array.isArray(data.images) ? data.images.map((url: string, index: number) => ({ url, label: "Other", isCover: index === 0, publicId: null })) : []),
+      images: Array.isArray(data.imageGallery) ? data.imageGallery : [],
       cancellationPolicy: data.cancellationPolicy ?? "",
       luggagePolicy: data.luggagePolicy ?? "",
       boardingInstructions: data.boardingInstructions ?? "",

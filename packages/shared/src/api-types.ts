@@ -336,6 +336,16 @@ export const BookingJourneyDetailsResponseSchema = z.object({
   items: z.array(BookingJourneyDetailsSchema),
 });
 
+export const BusImageLabelSchema = z.enum(["Exterior", "Interior", "Seats", "Sleeper berth", "Other"]);
+
+export const BusImageSchema = z.object({
+  url: z.string().url().max(2048),
+  label: BusImageLabelSchema,
+  isCover: z.boolean(),
+  publicId: z.string().max(512).nullable(),
+});
+export type BusImage = z.infer<typeof BusImageSchema>;
+
 export const TripPublicInfoSchema = z.object({
   id: z.string(),
   bus: z.object({
@@ -346,6 +356,7 @@ export const TripPublicInfoSchema = z.object({
     amenities: z.array(z.string()),
     hasWifi: z.boolean(),
     hasChargingPoints: z.boolean(),
+    imageGallery: z.array(BusImageSchema).default([]),
   }),
   route: z.object({
     source: z.string(),

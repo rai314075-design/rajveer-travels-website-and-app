@@ -127,5 +127,6 @@ export const prisma = new Proxy(globalPrismaPool, {
 
 // Re-export all typed API response schemas from api-types.ts
 export * from "./api-types";
+export * from "./bus-images";
 export * from "./store";
 export * from "./logRedactedError";

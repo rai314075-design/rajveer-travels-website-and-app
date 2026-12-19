@@ -19,12 +19,11 @@ const imageGallerySchema = z.array(BusImageSchema).max(10).superRefine((images, 
 });
 const busInfoSchema = OperatorInformationUpdateSchema.extend({
   registrationNumber: z.string().trim().max(40).nullable().optional(),
-  images: z.array(z.string().url().max(2048)).max(10).optional(),
   imageGallery: imageGallerySchema.optional(),
   cancellationPolicy: z.string().trim().max(2000).nullable().optional(),
   luggagePolicy: z.string().trim().max(2000).nullable().optional(),
   boardingInstructions: z.string().trim().max(2000).nullable().optional(),
-});
+}).strict();
 
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdmin(request);
@@ -81,8 +80,29 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
 
   const parsed = busInfoSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  if (parsed.data.imageGallery?.some((image) => image.publicId !== null && (!image.publicId.startsWith("rajveer-travels/buses/") || !image.url.startsWith("https://res.cloudinary.com/")))) {
-    return NextResponse.json({ error: "Uploaded photos must use secure Cloudinary URLs from the bus photo folder." }, { status: 400 });
+
+  const bus = await prisma.bus.findFirst({
+    where: { id: params.id, ...ownedBusWhere(guard.user) },
+    select: { id: true, images: true },
+  });
+  if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
+
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+  const previouslySavedUrls = new Set(bus.images);
+  const hasUntrustedImage = parsed.data.imageGallery?.some((image) => {
+    // Preserve already-saved legacy photos when the admin edits other bus details.
+    if (previouslySavedUrls.has(image.url) && image.publicId === null) return false;
+    if (!cloudName || image.publicId === null || !image.publicId.startsWith("rajveer-travels/buses/")) return true;
+    try {
+      const url = new URL(image.url);
+      return url.protocol !== "https:" || url.hostname !== "res.cloudinary.com" ||
+        !url.pathname.startsWith(`/${cloudName}/image/upload/`);
+    } catch {
+      return true;
+    }
+  });
+  if (hasUntrustedImage) {
+    return NextResponse.json({ error: "Photos must come from the secure Cloudinary bus photo uploader." }, { status: 400 });
   }
 
   const operatorName = parsed.data.operatorName.trim();
@@ -90,15 +110,11 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   const supportPhone = parsed.data.supportPhone?.trim() || null;
   const emergencyPhone = parsed.data.emergencyPhone?.trim() || null;
   const registrationNumber = parsed.data.registrationNumber?.trim() || null;
-  const nextGallery = parsed.data.imageGallery ?? (parsed.data.images
-    ? normalizeBusImageGallery(parsed.data.images, null)
-    : undefined);
+  const nextGallery = parsed.data.imageGallery;
   if ([ownerPhone, supportPhone, emergencyPhone].some((phone) => phone !== null && !phonePattern.test(phone))) {
     return NextResponse.json({ error: "Enter a valid contact number, including the country code when applicable." }, { status: 400 });
   }
 
-  const bus = await prisma.bus.findFirst({ where: { id: params.id, ...ownedBusWhere(guard.user) }, select: { id: true } });
-  if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
   if (registrationNumber) {
     const duplicate = await prisma.bus.findFirst({ where: { registrationNumber, id: { not: bus.id } }, select: { id: true } });
     if (duplicate) return NextResponse.json({ error: "That registration number is already assigned to another bus." }, { status: 409 });
