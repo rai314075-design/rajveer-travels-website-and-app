@@ -4,10 +4,8 @@ import { useState, useEffect } from "react";
 import type {
   SeatState,
   Deck,
-  SeatType,
-  ReservationStatus,
 } from "@/types/seat";
-import { Seat } from "./Seat";
+import { SeatDeck } from "./SeatDeck";
 import { SeatLegend } from "./SeatLegend";
 
 interface SeatMapProps {
@@ -154,9 +152,8 @@ export function SeatMap({
   const lowerDeck = seats.filter((s) => s.deck === "LOWER");
   const upperDeck = seats.filter((s) => s.deck === "UPPER");
 
-  const activeSeats = activeDeck === "LOWER" ? lowerDeck : upperDeck;
-  const maxX = Math.max(...activeSeats.map((s) => s.xPosition + s.colSpan), 5);
-  const maxY = Math.max(...activeSeats.map((s) => s.yPosition + s.rowSpan), 1);
+  const maxX = Math.max(...seats.map((s) => s.xPosition + s.colSpan), 5);
+  const maxY = Math.max(...seats.map((s) => s.yPosition + s.rowSpan), 1);
 
   return (
     <div className="bg-white rounded-xl shadow p-6 space-y-4">
@@ -170,7 +167,7 @@ export function SeatMap({
       <div className="flex gap-2 border-b mb-4">
         <button
           onClick={() => setActiveDeck("LOWER")}
-          className={`px-4 py-2 text-sm font-medium border-b-2 ${
+          className={`min-h-11 px-4 py-2 text-sm font-medium border-b-2 ${
             activeDeck === "LOWER"
               ? "border-brand-600 text-brand-600"
               : "border-transparent text-gray-400 hover:text-gray-600"
@@ -181,7 +178,7 @@ export function SeatMap({
         {upperDeck.length > 0 && (
           <button
             onClick={() => setActiveDeck("UPPER")}
-            className={`px-4 py-2 text-sm font-medium border-b-2 ${
+            className={`min-h-11 px-4 py-2 text-sm font-medium border-b-2 ${
               activeDeck === "UPPER"
                 ? "border-brand-600 text-brand-600"
                 : "border-transparent text-gray-400 hover:text-gray-600"
@@ -192,47 +189,21 @@ export function SeatMap({
         )}
       </div>
 
-      {/* Seat Grid */}
-      <div
-        className="mx-auto max-w-2xl rounded-2xl border-4 border-gray-300 bg-white p-4 shadow-inner"
-        style={{
-          display: "grid",
-          gridTemplateColumns: `repeat(${maxX}, minmax(0, 1fr))`,
-          gridTemplateRows: `repeat(${maxY}, 1fr)`,
-          minHeight: "420px",
-          gap: "8px",
+      <SeatDeck
+        deck={activeDeck}
+        seats={seats}
+        columns={maxX}
+        rows={maxY}
+        getSeatState={getSeatState}
+        onSeatClick={(seat) => {
+          const state = getSeatState(seat);
+          if (state === "booked" || state === "locked" || state === "partial") {
+            onInspectSeat?.(seat);
+            return;
+          }
+          toggleSeat(seat.seatTemplateId);
         }}
-      >
-        {/* Grid background */}
-        {[...Array(maxY)].map((_, rowIdx) =>
-          [...Array(maxX)].map((_, colIdx) => (
-            <div
-              key={`${rowIdx}-${colIdx}`}
-              className={colIdx === 2 ? "rounded bg-gray-100" : "rounded border border-dashed border-gray-200 bg-gray-50"}
-              style={{
-                gridColumn: colIdx + 1,
-                gridRow: rowIdx + 1,
-                minHeight: "48px",
-              }}
-            />
-          ))
-        )}
-
-        {/* Seats */}
-        {activeSeats.map((seat) => (
-          <Seat
-            key={seat.seatTemplateId}
-            seat={seat}
-            state={getSeatState(seat)}
-            onClick={(seatId) => {
-              const seat = activeSeats.find((item) => item.seatTemplateId === seatId);
-              const state = seat ? getSeatState(seat) : "booked";
-              if (state === "booked" || state === "locked" || state === "partial") { if (seat) onInspectSeat?.(seat); return; }
-              toggleSeat(seatId);
-            }}
-          />
-        ))}
-      </div>
+      />
 
       {/* Message toast */}
       {message && (

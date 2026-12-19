@@ -29,6 +29,7 @@ export interface SeatState {
   seatTemplateId: string;
   seatNumber: string;
   type: SeatType;
+  genderRestriction?: "ANY" | "FEMALE" | "MALE";
   deck: Deck;
   status: ReservationStatus;
   availabilityState?: "AVAILABLE" | "BOOKED" | "SELECTED" | "HELD" | "PARTIAL";
