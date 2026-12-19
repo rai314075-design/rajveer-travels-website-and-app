@@ -4,9 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { calculateFare } from "@/lib/calculateFare";
 import { tripInfoLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { isValidRecordId } from "@/lib/recordId";
+import { getCustomSession } from "@/lib/session";
 
 const querySchema = z.object({ pickupId: z.string().min(1), dropId: z.string().min(1), seatCount: z.coerce.number().int().positive().max(6).default(1), seatTemplateIds: z.string().optional() });
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+  if (!await getCustomSession()) return NextResponse.json({ error: "Log in to view trip fares." }, { status: 401 });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
   const limited = await tripInfoLimiter.limit();
   if (!limited.success) return RateLimiter.createRateLimitResponse(limited);

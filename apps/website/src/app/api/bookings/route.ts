@@ -99,16 +99,15 @@ export async function GET(req: Request) {
  * Uses global Prisma transaction pool
  */
 export async function POST(req: NextRequest) {
-  // Apply rate limiting
+  const sessionUser = await getCustomSession();
+  if (!sessionUser) return NextResponse.json({ error: "Please log in to book a ticket" }, { status: 401 });
+  if (!sessionUser.phoneVerified) return NextResponse.json({ code: "PHONE_NOT_VERIFIED", error: "Please verify your mobile number to book your seat." }, { status: 403 });
+  if (!sessionUser.emailVerified) return NextResponse.json({ code: "EMAIL_NOT_VERIFIED", error: "Verify your email before booking a ticket." }, { status: 403 });
+
+  // Apply rate limiting after authentication so signed-out requests consistently receive 401.
   const rateResult = await bookingCreateLimiter.limit();
   if (!rateResult.success) {
     return RateLimiter.createRateLimitResponse(rateResult);
-  }
-
-  const sessionUser = await getCustomSession();
-  if (!sessionUser) return NextResponse.json({ error: "Please log in to book a ticket" }, { status: 401 });
-  if (!sessionUser.emailVerified || !sessionUser.phoneVerified) {
-    return NextResponse.json({ error: "Verify your email and phone before booking a ticket." }, { status: 403 });
   }
 
   const parsed = CreateBookingSchema.safeParse(await req.json().catch(() => null));

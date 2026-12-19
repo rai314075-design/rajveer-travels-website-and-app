@@ -4,10 +4,12 @@ import { prisma } from "@/lib/prisma";
 import { RateLimiter, tripInfoLimiter } from "@/lib/rate-limiter";
 import { isValidRecordId } from "@/lib/recordId";
 import { normalizeBusImageGallery } from "@rajveer/shared";
+import { getCustomSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(_request: Request, { params }: { params: { id: string } }) {
+  if (!await getCustomSession()) return NextResponse.json({ error: "Log in to view trip details." }, { status: 401 });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
   const rateResult = await tripInfoLimiter.limit();
   if (!rateResult.success) return RateLimiter.createRateLimitResponse(rateResult);

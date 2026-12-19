@@ -7,10 +7,13 @@ import { invalidateSeatCache } from "@/lib/redis";
 import { checkoutGetIpLimiter, checkoutGetUserLimiter, paymentConfirmLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
 import { logRedactedError } from "@rajveer/shared";
+import { getCustomSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  const session = await getCustomSession();
+  if (!session) return NextResponse.json({ error: "Log in to continue payment." }, { status: 401 });
   const token = req.nextUrl.searchParams.get("token") ?? "";
   let claims: PaymentCheckoutClaims;
   try {
@@ -18,6 +21,7 @@ export async function GET(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Payment checkout link expired. Return to the app and try again." }, { status: 401 });
   }
+  if (session.id !== claims.userId) return NextResponse.json({ error: "This checkout belongs to another account." }, { status: 403 });
 
   try {
     const limited = await enforceUserAndIpRateLimits(claims.userId, checkoutGetUserLimiter, checkoutGetIpLimiter);
@@ -39,12 +43,15 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const session = await getCustomSession();
+  if (!session) return NextResponse.json({ error: "Log in to continue payment." }, { status: 401 });
   const body = await req.json().catch(() => null) as { token?: unknown; razorpay_order_id?: unknown; razorpay_payment_id?: unknown; razorpay_signature?: unknown } | null;
   if (typeof body?.token !== "string" || typeof body.razorpay_order_id !== "string" || typeof body.razorpay_payment_id !== "string" || typeof body.razorpay_signature !== "string") {
     return NextResponse.json({ error: "Invalid payment response" }, { status: 400 });
   }
   try {
     const claims = await verifyPaymentCheckoutToken(body.token);
+    if (session.id !== claims.userId) return NextResponse.json({ error: "This checkout belongs to another account." }, { status: 403 });
     const rate = await paymentConfirmLimiter.limit(claims.userId);
     if (!rate.success) return RateLimiter.createRateLimitResponse(rate);
     if (claims.orderId !== body.razorpay_order_id || !verifyRazorpaySignature({ razorpayOrderId: body.razorpay_order_id, razorpayPaymentId: body.razorpay_payment_id, razorpaySignature: body.razorpay_signature })) {

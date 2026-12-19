@@ -87,7 +87,7 @@ export default function AuthFormPanel({ initialMode, initialError, returnTo }: A
       const me = await meResponse.json() as { user?: { role?: "USER" | "CONDUCTOR" | "ADMIN" | "SUPER_ADMIN" } };
       if (!meResponse.ok || !me.user?.role) throw new Error("Could not load your account role. Please sign in again.");
       const roleDestination = getHomeRouteForRole(me.user.role);
-      window.location.assign(destination === "/" ? roleDestination : destination);
+      window.location.replace(destination === "/" ? roleDestination : destination);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Something went wrong. Please try again.");
       setBusy(false);

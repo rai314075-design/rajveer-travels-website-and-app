@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSeatLocks } from "@/lib/redis";
 import { isValidRecordId } from "@/lib/recordId";
+import { getCustomSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -10,6 +11,7 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: { id: string } },
 ) {
+  if (!await getCustomSession()) return NextResponse.json({ error: "Log in to view seat availability." }, { status: 401 });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
   const trip = await prisma.trip.findUnique({
     where: { id: params.id },

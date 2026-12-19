@@ -1,16 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useDispatch, useSelector } from "react-redux";
-import { clearSeatCart, toggleSeat } from "@rajveer/shared";
+import { clearSeatCart, setSeatCart, toggleSeat } from "@rajveer/shared";
 import type { BusImage } from "@rajveer/shared";
 import type { RootState } from "@rajveer/shared";
 import type { SeatState } from "@/types/seat";
 import { SeatMap } from "@/components/seats/SeatMap";
 import { BusPhotoGallery } from "@/components/BusPhotoGallery";
+import { bookingPhoneVerificationHref, clearBookingProgress, readBookingProgress, saveBookingProgress } from "@/lib/bookingProgress";
 
 interface TripData {
   id: string;
@@ -36,17 +37,34 @@ function busTypeLabel(type: string) {
   return `${conditioning === "NON" ? "Non-AC" : conditioning === "AC" ? "AC" : conditioning} ${layout === "SLEEPER" ? "Sleeper" : "Seater"}`;
 }
 
-export function TripClient({ trip, userId, tripId }: { trip: TripData; userId: string | null; tripId: string }) {
+export function TripClient({ trip, userId, phoneVerified, tripId }: { trip: TripData; userId: string; phoneVerified: boolean; tripId: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const dispatch = useDispatch();
   const selectedSeats = useSelector((state: RootState) => state.seatCart.tripId === tripId ? state.seatCart.seatTemplateIds : []);
+  const [seatCartReady, setSeatCartReady] = useState(false);
   const [activeStretch, setActiveStretch] = useState<{ fromKm: number; toKm: number; fromCity: string; toCity: string } | null>(null);
   const [inspectedSeat, setInspectedSeat] = useState<SeatState | null>(null);
   const activeFromKm = activeStretch?.fromKm ?? trip.searchedFromKm;
   const activeToKm = activeStretch?.toKm ?? trip.searchedToKm;
   const activeFromCity = activeStretch?.fromCity ?? trip.searchedFromCity;
   const activeToCity = activeStretch?.toCity ?? trip.searchedToCity;
+  useEffect(() => {
+    const progress = readBookingProgress();
+    const urlSeatIds = (searchParams.get("bookingSeats") ?? "").split(",").filter(Boolean);
+    if (progress?.tripId === tripId) dispatch(setSeatCart({ tripId, seatTemplateIds: progress.seatTemplateIds }));
+    else if (urlSeatIds.length) dispatch(setSeatCart({ tripId, seatTemplateIds: urlSeatIds }));
+    else if (progress) clearBookingProgress();
+    setSeatCartReady(true);
+  }, [dispatch, tripId, searchParams]);
+  useEffect(() => {
+    if (!seatCartReady) return;
+    if (!selectedSeats.length) {
+      clearBookingProgress();
+      return;
+    }
+    saveBookingProgress({ tripId, seatTemplateIds: selectedSeats, source: activeFromCity, destination: activeToCity, date: trip.dateParam });
+  }, [seatCartReady, selectedSeats, tripId, activeFromCity, activeToCity, trip.dateParam]);
   const availabilityError = searchParams.get("availabilityError");
   const searchedPickup = trip.bus.routePoints.find((point) => point.type === "PICKUP" && point.city.toLowerCase() === activeFromCity.toLowerCase());
   const searchedDrop = trip.bus.routePoints.find((point) => point.type === "DROP" && point.city.toLowerCase() === activeToCity.toLowerCase());
@@ -91,7 +109,18 @@ export function TripClient({ trip, userId, tripId }: { trip: TripData; userId: s
   const continueToBoarding = () => {
     if (!selectedSeats.length) return;
     const params = new URLSearchParams(searchParams.toString());
+    params.set("source", activeFromCity);
+    params.set("destination", activeToCity);
+    params.set("date", trip.dateParam);
     params.set("seats", selectedSeats.join(","));
+    const returnParams = new URLSearchParams(params);
+    returnParams.set("bookingSeats", selectedSeats.join(","));
+    const returnTo = `/trip/${encodeURIComponent(tripId)}?${returnParams.toString()}`;
+    saveBookingProgress({ tripId, seatTemplateIds: selectedSeats, source: activeFromCity, destination: activeToCity, date: trip.dateParam });
+    if (!phoneVerified) {
+      router.replace(bookingPhoneVerificationHref(returnTo));
+      return;
+    }
     router.push(`/trip/${encodeURIComponent(tripId)}/boarding?${params.toString()}`);
   };
   const activeAvailability = availability.data?.stretches.find((stretch) => stretch.fromKm === activeFromKm && stretch.toKm === activeToKm);

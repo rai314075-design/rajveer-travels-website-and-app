@@ -3,6 +3,7 @@ import { getCustomSession } from "@/lib/session";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 export default async function SearchPage({
   searchParams,
@@ -11,6 +12,12 @@ export default async function SearchPage({
 }) {
   const { source, destination, date } = searchParams;
   const user = await getCustomSession();
+  if (!user) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(searchParams)) if (value) query.set(key, value);
+    const searchPath = `/search${query.size ? `?${query.toString()}` : ""}`;
+    redirect(`/login?message=login_required&returnTo=${encodeURIComponent(searchPath)}`);
+  }
   const language = user?.language || "ENGLISH";
   const hindi = language === "HINDI";
   const canBook = Boolean(user?.phoneVerified && user?.emailVerified);

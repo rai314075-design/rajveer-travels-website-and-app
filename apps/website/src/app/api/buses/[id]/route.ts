@@ -1,8 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+﻿import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { ownedBusWhere } from "@/lib/ownership";
 import { isValidRecordId } from "@/lib/recordId";
+import { getCustomSession } from "@/lib/session";
 export const dynamic = "force-dynamic";
 
 /**
@@ -14,6 +15,7 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  if (!await getCustomSession()) return NextResponse.json({ error: "Log in to view bus details." }, { status: 401 });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid bus ID" }, { status: 400 });
   const bus = await prisma.bus.findUnique({
     where: { id: params.id },
@@ -71,7 +73,7 @@ export async function GET(
  * DELETE /api/buses/[id]
  *
  * Deletes (deactivates) a bus from the admin listing. Admin only.
- * Blocked when the bus has active trips with CONFIRMED bookings — the operator
+ * Blocked when the bus has active trips with CONFIRMED bookings â€” the operator
  * must cancel or move those bookings first.
  */
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
@@ -107,3 +109,4 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   await prisma.bus.update({ where: { id: params.id }, data: { isActive: false } });
   return NextResponse.json({ success: true });
 }
+

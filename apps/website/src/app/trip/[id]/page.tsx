@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { TripClient } from "./TripClient";
 import { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { isValidRecordId } from "@/lib/recordId";
 import { DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 
@@ -75,6 +75,7 @@ function formatTime(date: Date): string {
 }
 
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
+  if (!await getCustomSession()) return { title: "Log in to view trip | Rajveer Travels" };
   if (!isValidRecordId(params.id)) return { title: "Trip Not Found | Rajveer Travels" };
   const trip = await prisma.trip.findUnique({
     where: { id: params.id },
@@ -89,6 +90,12 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
 export default async function TripPage({ params, searchParams }: { params: { id: string }; searchParams: { source?: string; destination?: string; from?: string; to?: string; date?: string; seats?: string } }) {
   const tripId = params.id;
   if (!isValidRecordId(tripId)) notFound();
+  const sessionUser = await getCustomSession();
+  if (!sessionUser) {
+    const query = new URLSearchParams(Object.entries(searchParams).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+    const returnTo = `/trip/${encodeURIComponent(tripId)}${query.size ? `?${query.toString()}` : ""}`;
+    redirect(`/login?message=login_required&returnTo=${encodeURIComponent(returnTo)}`);
+  }
   const searchedFrom = searchParams.from ?? searchParams.source;
   const searchedTo = searchParams.to ?? searchParams.destination;
 
@@ -112,9 +119,7 @@ export default async function TripPage({ params, searchParams }: { params: { id:
 
   if (!trip) notFound();
 
-  // Check auth server-side
-  const sessionUser = await getCustomSession();
-  const userId = sessionUser?.id ?? null;
+  const userId = sessionUser.id;
 
   const routePoints = trip.bus.routePoints;
   const sourceAnchor = routePoints.find((point) => point.type === "PICKUP" && searchedFrom && point.city.toLowerCase() === searchedFrom.toLowerCase());
@@ -177,5 +182,5 @@ export default async function TripPage({ params, searchParams }: { params: { id:
         })),
   };
 
-  return <TripClient trip={tripData} userId={userId} tripId={tripId} />;
+  return <TripClient trip={tripData} userId={userId} phoneVerified={Boolean(sessionUser.phoneVerified)} tripId={tripId} />;
 }

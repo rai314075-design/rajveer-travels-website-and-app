@@ -12,6 +12,7 @@ export async function GET(
   _req: NextRequest,
   { params }: { params: { id: string } }
 ) {
+  if (!await getCustomSession()) return NextResponse.json({ error: "Log in to view seat layouts." }, { status: 401 });
   if (!mongoose.Types.ObjectId.isValid(params.id)) {
     return NextResponse.json({ error: "Invalid bus id" }, { status: 400 });
   }

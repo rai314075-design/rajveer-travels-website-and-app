@@ -4,6 +4,7 @@ import { searchIpLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { logRedactedError } from "@rajveer/shared";
 import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
+import { getCustomSession } from "@/lib/session";
 
 // ISR Configuration - revalidate every 60 seconds for trip searches
 export const revalidate = 60;
@@ -11,10 +12,10 @@ export const revalidate = 60;
 /**
  * GET /api/trips/search?source=&destination=&date=YYYY-MM-DD
  *
- * JSON version of the /search page's query (same filters), for the mobile app.
- * Public, like the search page. Owner phone numbers are intentionally not included.
+ * JSON version of the signed-in search page's query for the mobile app.
  */
 export async function GET(req: NextRequest) {
+  if (!await getCustomSession()) return NextResponse.json({ error: "Log in to search buses." }, { status: 401 });
   const ipRate = await searchIpLimiter.limit();
   if (!ipRate.success) return RateLimiter.createRateLimitResponse(ipRate);
   const { searchParams } = new URL(req.url);

@@ -3,9 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { tripInfoLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { isValidRecordId } from "@/lib/recordId";
+import { getCustomSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  if (!await getCustomSession()) return NextResponse.json({ error: "Log in to view seat availability." }, { status: 401 });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
   const limit = await tripInfoLimiter.limit();
   if (!limit.success) return RateLimiter.createRateLimitResponse(limit);

@@ -17,7 +17,7 @@ export type ProfileData = {
   bookingCount: number;
 };
 
-export default function ProfileView({ user }: { user: ProfileData }) {
+export default function ProfileView({ user, bookingVerification = false, bookingReturnTo }: { user: ProfileData; bookingVerification?: boolean; bookingReturnTo?: string }) {
   const { hindi, language } = useLanguage();
   // Live copy of the profile so the account summary reflects edits right away.
   const [profile, setProfile] = useState(user);
@@ -40,6 +40,8 @@ export default function ProfileView({ user }: { user: ProfileData }) {
           {hindi ? `${profile.bookingCount} बुकिंग` : `${profile.bookingCount} bookings`}
         </div>
       </div>
+
+      {bookingVerification && !profile.phoneVerified && <p role="status" className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">Please verify your mobile number to book your seat.</p>}
 
       <div className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]">
         <aside className="h-fit rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
@@ -79,7 +81,10 @@ export default function ProfileView({ user }: { user: ProfileData }) {
             email={profile.email}
             emailVerified={profile.emailVerified}
             onSaved={handleChange}
-            onVerified={handleChange}
+            onVerified={(values) => {
+              handleChange(values);
+              if (bookingVerification && values.phoneVerified && bookingReturnTo) window.location.replace(bookingReturnTo);
+            }}
           />
           <p className="mt-6 border-t pt-4 text-xs text-gray-500">{hindi ? "* आवश्यक जानकारी। फोन नंबर बुकिंग अपडेट के लिए जरूरी है; पता वैकल्पिक है।" : "* Required details. Your phone number is needed for booking updates; address is optional."}</p>
         </div>

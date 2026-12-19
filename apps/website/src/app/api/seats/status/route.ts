@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSeatBlockers, isSeatAvailable, seatIntervalsOverlap } from "@/lib/isSeatAvailable";
+import { getCustomSession } from "@/lib/session";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  if (!await getCustomSession()) return NextResponse.json({ error: "Log in to view seat availability." }, { status: 401 });
   const { searchParams } = new URL(req.url);
   const tripId = searchParams.get("tripId");
   if (!tripId) return NextResponse.json({ error: "Missing tripId query parameter" }, { status: 400 });

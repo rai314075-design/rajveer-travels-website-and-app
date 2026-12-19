@@ -6,6 +6,7 @@ import { useDispatch } from "react-redux";
 import { clearSeatCart, formatSeatLockCountdown, SEAT_LOCK_MINUTES, SEAT_PAYMENT_EXTENSION_MINUTES } from "@rajveer/shared";
 import { CreateBookingResponseSchema } from "@rajveer/shared";
 import { RazorpayCheckoutButton } from "@/components/RazorpayCheckoutButton";
+import { bookingPhoneVerificationHref, clearBookingProgress, saveBookingProgress } from "@/lib/bookingProgress";
 
 type StopPoint = { id: string; type: string; name: string; city: string; address: string | null; distanceFromStartKm: number; time: string | null };
 type TripFlowData = {
@@ -190,6 +191,13 @@ export function PassengerDetailsStep({ tripId, seatIds, pickupId, dropId, accoun
       const body = await response.json().catch(() => null);
       if (!response.ok) {
         const message = body?.error || "Could not create your booking.";
+        if (response.status === 403 && body?.code === "PHONE_NOT_VERIFIED") {
+          const returnParams = new URLSearchParams(queryString);
+          returnParams.set("bookingSeats", seatIds.join(","));
+          saveBookingProgress({ tripId, seatTemplateIds: seatIds, source: searchParams.get("source") ?? "", destination: searchParams.get("destination") ?? "", date: searchParams.get("date") ?? "", pickupId, dropId });
+          router.replace(bookingPhoneVerificationHref(`/trip/${encodeURIComponent(tripId)}?${returnParams.toString()}`));
+          return;
+        }
         if (response.status === 409) { const params = new URLSearchParams(searchParams.toString()); params.set("availabilityError", message); router.push(`/trip/${encodeURIComponent(tripId)}?${params.toString()}`); }
         throw new Error(message);
       }
@@ -197,6 +205,7 @@ export function PassengerDetailsStep({ tripId, seatIds, pickupId, dropId, accoun
       setHoldExpiresAt(result.holdExpiresAt);
       setHoldSecondsRemaining(Math.max(0, Math.ceil((Date.parse(result.holdExpiresAt) - Date.now()) / 1000)));
       setBooking({ bookingId: result.bookingId, total: result.total, holdExpiresAt: result.holdExpiresAt });
+      clearBookingProgress();
       dispatch(clearSeatCart());
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Could not create your booking."); }
     finally { setBusy(false); }
