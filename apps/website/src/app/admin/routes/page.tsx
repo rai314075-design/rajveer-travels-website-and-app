@@ -38,13 +38,30 @@ function StopsEditor({ stops, onChange, source, destination, distanceKm, originF
     next.splice(to, 0, row);
     onChange(next);
   };
-  const lastStop = stops[stops.length - 1];
-  const lastDistance = lastStop?.distanceFromSource ?? 0;
-  const lastFare = lastStop?.fare ?? originFare;
-  const canAddStop = Number.isFinite(distanceKm) && distanceKm - lastDistance >= 0.2 && destinationFare - lastFare >= 0.02;
+  const routePoints = [
+    { distanceFromSource: 0, fare: originFare },
+    ...stops,
+    { distanceFromSource: distanceKm, fare: destinationFare },
+  ];
+  const addableGaps = routePoints.slice(0, -1).flatMap((from, index) => {
+    const to = routePoints[index + 1];
+    return to.distanceFromSource - from.distanceFromSource >= 0.02 && to.fare - from.fare >= 0.02
+      ? [{ index, from, to, score: (to.distanceFromSource - from.distanceFromSource) * (to.fare - from.fare) }]
+      : [];
+  });
+  const canAddStop = addableGaps.length > 0;
   const addStop = () => {
     if (!canAddStop) return;
-    onChange([...stops, { name: "", point: "", distanceFromSource: Number((lastDistance + (distanceKm - lastDistance) / 2).toFixed(1)), fare: Number((lastFare + (destinationFare - lastFare) / 2).toFixed(2)) }]);
+    const gap = addableGaps.reduce((best, candidate) => candidate.score > best.score ? candidate : best);
+    const stop = {
+      name: "",
+      point: "",
+      distanceFromSource: Number(((gap.from.distanceFromSource + gap.to.distanceFromSource) / 2).toFixed(2)),
+      fare: Number(((gap.from.fare + gap.to.fare) / 2).toFixed(2)),
+    };
+    const next = [...stops];
+    next.splice(gap.index, 0, stop);
+    onChange(next);
   };
   return <section className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:col-span-6">
     <div><h3 className="font-semibold text-gray-900">Intermediate stops</h3><p className="text-xs text-gray-500">Drag a row to reorder. Distances are measured from {source || "the source"}.</p></div>
@@ -54,12 +71,12 @@ function StopsEditor({ stops, onChange, source, destination, distanceKm, originF
     {stops.map((stop, index) => <div key={`${index}-${stop.name}`} draggable onDragStart={() => setDragged(index)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (dragged !== null) move(dragged, index); setDragged(null); }} className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white p-2">
       <input aria-label={`Stop ${index + 1} city`} placeholder="e.g. Agra" value={stop.name} onChange={(event) => update(index, { name: event.target.value })} className="min-h-11 min-w-0 rounded border px-2 py-2" />
       <input aria-label={`Stop ${index + 1} point`} placeholder="e.g. Agra bypass parking" value={stop.point} onChange={(event) => update(index, { point: event.target.value })} className="min-h-11 min-w-0 rounded border px-2 py-2" />
-      <label className="text-xs text-gray-500">Km from start<input aria-label={`Stop ${index + 1} distance from route start in kilometres`} type="number" min="0" max={distanceKm} step="0.1" value={stop.distanceFromSource} onChange={(event) => update(index, { distanceFromSource: Number(event.target.value) })} className="mt-1 min-h-11 w-full rounded border px-2 py-2 text-sm text-gray-900" /></label>
+      <label className="text-xs text-gray-500">Km from start<input aria-label={`Stop ${index + 1} distance from route start in kilometres`} type="number" min="0" max={distanceKm} step="0.01" value={stop.distanceFromSource} onChange={(event) => update(index, { distanceFromSource: Number(event.target.value) })} className="mt-1 min-h-11 w-full rounded border px-2 py-2 text-sm text-gray-900" /></label>
       <label className="text-xs text-gray-500">Fare from start (INR)<input aria-label={`Stop ${index + 1} fare from route start in rupees per seat`} type="number" min="0.01" step="0.01" required value={stop.fare} onChange={(event) => update(index, { fare: Number(event.target.value) })} className="mt-1 min-h-11 w-full rounded border px-2 py-2 text-sm text-gray-900" /></label>
       <div className="flex flex-wrap gap-1"><button type="button" aria-label="Move stop up" onClick={() => move(index, index - 1)} className="min-h-11 min-w-11 rounded border px-2 py-1">↑</button><button type="button" aria-label="Move stop down" onClick={() => move(index, index + 1)} className="min-h-11 min-w-11 rounded border px-2 py-1">↓</button><button type="button" aria-label="Remove stop" onClick={() => onChange(stops.filter((_, i) => i !== index))} className="min-h-11 min-w-11 rounded border border-red-200 px-2 py-1 text-red-600">×</button></div>
     </div>)}
     <div className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white px-2 py-2 text-sm"><span>{destination || "Destination city"}</span><span>{destination || "Destination point"}</span><span>{distanceKm || "Total"} km</span><input aria-label="Destination fare from origin" type="number" min="0.01" step="0.01" required value={destinationFare} onChange={(event) => onDestinationFareChange(Number(event.target.value))} className="min-h-11 w-full rounded border px-2 py-2" /><span>End</span></div>
-    <button type="button" disabled={!canAddStop} onClick={addStop} title={canAddStop ? "Add an intermediate stop before the destination" : "Increase route distance or destination fare to make room for another stop"} className="min-h-11 rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700 disabled:cursor-not-allowed disabled:opacity-50">+ Add stop</button>
+    <button type="button" disabled={!canAddStop} onClick={addStop} title={canAddStop ? "Add another intermediate stop" : "There is no room between the current stops. Adjust stop distances or fares to create a gap."} className="min-h-11 rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700 disabled:cursor-not-allowed disabled:opacity-50">+ Add stop</button>
   </section>;
 }
 

@@ -9,7 +9,8 @@ export const RouteStopSchema = z.object({
   fare: z.number().finite().positive(),
   order: z.number().int().nonnegative(),
 });
-export const RouteStopsSchema = z.array(RouteStopSchema).min(2).max(100);
+// The route is stored as JSON and should not have an arbitrary admin stop cap.
+export const RouteStopsSchema = z.array(RouteStopSchema).min(2);
 export type RouteStop = z.infer<typeof RouteStopSchema>;
 const LegacyRouteStopsSchema = z.array(z.object({
   name: z.string(), point: z.string(), distanceFromSource: z.number(), order: z.number().int().nonnegative(),
