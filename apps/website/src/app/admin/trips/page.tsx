@@ -264,6 +264,7 @@ export default function AdminTripsPage() {
               </select>
             </label>
             <a href={`/admin/trips/${encodeURIComponent(t.id)}/occupancy`} className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 px-3 py-2 font-medium text-brand-700 hover:bg-brand-50">Seat occupancy</a>
+            <a href={`/admin/routes?editStops=${encodeURIComponent(t.route.id)}`} className="inline-flex min-h-11 items-center rounded-lg border border-brand-200 px-3 py-2 font-medium text-brand-700 hover:bg-brand-50">Manage stops</a>
             <button
               type="button"
               onClick={() => confirmDeleteTrip(t)}

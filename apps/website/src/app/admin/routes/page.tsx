@@ -81,11 +81,25 @@ export default function AdminRoutesPage() {
 
   async function loadRoutes() {
     const res = await fetch("/api/admin/routes");
-    setRoutes(await res.json());
+    const loaded = await res.json() as RouteRow[];
+    setRoutes(loaded);
+    return loaded;
+  }
+
+  function openStopsEditor(route: RouteRow) {
+    setEditingStopsId(route.id);
+    setEditingStops(route.stops.slice(1, -1).map(({ name, point, distanceFromSource, fare }) => ({ name, point, distanceFromSource, fare })));
+    setEditingDistance(route.distanceKm);
+    setEditingOriginFare(route.stops[0]?.fare ?? 1);
+    setEditingDestinationFare(route.stops[route.stops.length - 1]?.fare ?? 799);
   }
 
   useEffect(() => {
-    loadRoutes();
+    void loadRoutes().then((loaded) => {
+      const requestedRouteId = new URLSearchParams(window.location.search).get("editStops");
+      const requestedRoute = loaded.find((route) => route.id === requestedRouteId);
+      if (requestedRoute) openStopsEditor(requestedRoute);
+    });
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -240,7 +254,7 @@ export default function AdminRoutesPage() {
               <button type="button" onClick={() => void editRouteInfo(r)} className="min-h-11 rounded-lg border border-brand-200 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
                 Boarding and drop details
               </button>
-              <button type="button" onClick={() => { setEditingStopsId(editingStopsId === r.id ? null : r.id); setEditingStops(r.stops.slice(1, -1).map(({ name, point, distanceFromSource, fare }) => ({ name, point, distanceFromSource, fare }))); setEditingDistance(r.distanceKm); setEditingOriginFare(r.stops[0]?.fare ?? 1); setEditingDestinationFare(r.stops[r.stops.length - 1]?.fare ?? 799); }} className="min-h-11 rounded-lg border border-brand-200 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
+              <button type="button" onClick={() => { if (editingStopsId === r.id) setEditingStopsId(null); else openStopsEditor(r); }} className="min-h-11 rounded-lg border border-brand-200 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-50">
                 Edit stops
               </button>
               <button type="button" onClick={() => handleRemove(r)} disabled={removingId === r.id} className="min-h-11 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50">
@@ -249,6 +263,7 @@ export default function AdminRoutesPage() {
             </div>
           </div>
           {editingStopsId === r.id && <div className="min-w-0 space-y-3 border-t bg-gray-50 p-4">
+            <p className="text-sm text-gray-600">These stops are used by scheduled trips on this route. Save changes here to update their pickup and drop choices. Routes with existing bookings are locked to protect those bookings.</p>
             <label className="block max-w-xs text-sm font-medium">Route total distance (km)<input type="number" min="1" step="1" value={editingDistance} onChange={(event) => setEditingDistance(Number(event.target.value))} className="mt-1 min-h-11 w-full rounded border px-3 py-2" /></label>
             <StopsEditor stops={editingStops} onChange={setEditingStops} source={r.source} destination={r.destination} distanceKm={editingDistance} originFare={editingOriginFare} destinationFare={editingDestinationFare} onOriginFareChange={setEditingOriginFare} onDestinationFareChange={setEditingDestinationFare} />
             <div className="sticky bottom-0 z-20 -mx-4 flex gap-2 border-t bg-white/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0"><button type="button" disabled={savingStops} onClick={() => void saveStops(r)} className="min-h-11 rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{savingStops ? "Saving..." : "Save stops"}</button><button type="button" onClick={() => setEditingStopsId(null)} className="min-h-11 rounded-lg border px-4 py-2">Cancel</button></div>
