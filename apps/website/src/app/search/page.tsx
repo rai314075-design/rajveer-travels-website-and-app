@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
-import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
+import { calculateFare, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { normalizeBusImageGallery } from "@rajveer/shared";
@@ -96,7 +96,7 @@ export default async function SearchPage({
     }
     const minimumPrice = from && to
       ? calculateFare(trip, from.id, to.id, 1).farePerSeat
-      : Math.max(DEFAULT_BASE_FARE, await calculateMinPrice(trip));
+      : Number(trip.fare ?? trip.baseFare ?? DEFAULT_BASE_FARE);
     return { ...trip, bus: { ...trip.bus, isSoldOut: availableSeats === 0, imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata) }, fare: minimumPrice, availableSeats, availableFromSuggestion, searchedFrom: from?.city ?? source ?? trip.route.source, searchedTo: to?.city ?? destination ?? trip.route.destination };
   }));
   const serializableTrips = trips.map((trip) => ({
@@ -137,30 +137,14 @@ export default async function SearchPage({
       <div className="space-y-4">
         {trips.map((trip) => {
           const detailQuery = new URLSearchParams({ ...(source ? { source } : {}), ...(destination ? { destination } : {}), ...(date ? { date } : {}), ...(searchParams.seats ? { seats: searchParams.seats } : {}) });
-          return <Link key={trip.id} href={`/trip/${encodeURIComponent(trip.id)}?${detailQuery.toString()}`} className="group flex flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition hover:border-brand-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600">
-            <BusPhotoFrame url={trip.bus.imageGallery[0]?.url} alt={`${trip.bus.operator} ${trip.bus.busNumber}`} width={800} aspect="video" className="mb-4 w-full max-w-md" />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-semibold text-gray-950">{trip.bus.operator} · {trip.bus.busNumber}</p>
-                <span className="rounded-full bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700">{trip.bus.type.replace(/_/g, " ")}</span>
-                {trip.bus.isSoldOut ? <span className="ml-2 rounded-full bg-red-50 px-2 py-1 text-xs font-medium text-red-600">Sold out</span> : null}
-              </div>
-              <div className="text-right">
-                <p className="text-xs text-gray-500">{source && destination ? "Fare for searched route" : "Starting from"}</p>
-                <p className="text-2xl font-bold text-brand-700">₹{trip.fare.toString()}</p>
-              </div>
-            </div>
-            {trip.bus.description && <p className="mt-2 max-w-xl text-sm text-gray-700">{trip.bus.description}</p>}
-            <p className="mt-3 text-sm text-gray-600">
-              {hindi ? "प्रस्थान" : "Departure"} {new Date(trip.departureTime).toLocaleTimeString()} → {hindi ? "आगमन" : "Arrival"} {new Date(trip.arrivalTime).toLocaleTimeString()}
-            </p>
-            <p className="mt-1 text-xs text-gray-500">
-              {trip.searchedFrom} → {trip.searchedTo}
-            </p>
-            <p className="mt-1 text-xs text-gray-600">{trip.availableSeats} seats available for this stretch</p>
-            {trip.availableFromSuggestion && <span className="mt-2 inline-block text-sm font-semibold text-brand-700">Seats free from {trip.availableFromSuggestion}. Open trip details to see this route.</span>}
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-                    <span className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white group-hover:bg-brand-700">View bus and trip details</span>
+          return <Link key={trip.id} href={`/trip/${encodeURIComponent(trip.id)}?${detailQuery.toString()}`} className="group flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:border-orange-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">
+            <div className="relative h-28 bg-orange-50 sm:h-36"><BusPhotoFrame url={trip.bus.imageGallery[0]?.url} alt={`${trip.bus.operator} ${trip.bus.busNumber}`} width={800} aspect="video" className="h-full w-full" /><span className="absolute left-3 top-3 rounded-md bg-orange-600 px-2.5 py-1 text-xs font-semibold text-white">{trip.bus.type.replace(/_/g, " ")}</span>{trip.bus.isSoldOut && <span className="absolute right-3 top-3 rounded-md bg-red-600 px-2.5 py-1 text-xs font-semibold text-white">Sold out</span>}</div>
+            <div className="p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-semibold text-gray-950">{trip.bus.operator}</p><span className="text-xs text-gray-500">{trip.bus.busNumber}</span></div><div className="text-right"><p className="text-xs text-gray-500">{source && destination ? "Fare for searched route" : "Starting from"}</p><p className="text-2xl font-semibold text-orange-600">&#8377;{trip.fare.toString()} <span className="text-xs font-normal text-gray-500">per seat</span></p></div></div>
+              <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl bg-orange-50/60 p-3 sm:gap-4"><div><p className="text-lg font-semibold text-gray-950">{new Date(trip.departureTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}</p><p className="truncate text-xs text-gray-600">{trip.searchedFrom}</p></div><div className="min-w-12 text-center text-xs text-gray-500">{Math.floor((new Date(trip.arrivalTime).getTime() - new Date(trip.departureTime).getTime()) / 3_600_000)}h {Math.floor(((new Date(trip.arrivalTime).getTime() - new Date(trip.departureTime).getTime()) % 3_600_000) / 60_000)}m<div className="mt-1 border-t border-dashed border-orange-400" /></div><div className="text-right"><p className="text-lg font-semibold text-gray-950">{new Date(trip.arrivalTime).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}</p><p className="truncate text-xs text-gray-600">{trip.searchedTo}</p></div></div>
+              <p className="mt-3 text-sm text-gray-600">{trip.searchedFrom} &rarr; {trip.searchedTo}</p>{trip.bus.description && <p className="mt-2 line-clamp-2 text-sm text-gray-700">{trip.bus.description}</p>}<p className="mt-2 text-sm font-medium text-orange-700">{trip.availableSeats} seats left for this stretch</p>
+              {trip.availableFromSuggestion && <span className="mt-2 inline-block text-sm font-semibold text-brand-700">Seats free from {trip.availableFromSuggestion}. Open trip details to see this route.</span>}
+              <span className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white group-hover:bg-orange-700">View Bus &amp; Book &rarr;</span>
             </div>
           </Link>;
         })}
