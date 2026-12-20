@@ -53,7 +53,12 @@ export function readRouteStops(value: Prisma.JsonValue, source: string, destinat
 }
 
 export async function syncRoutePointCompatibility(tx: Prisma.TransactionClient, routeId: string, stops: RouteStop[]) {
-  const buses = await tx.bus.findMany({ where: { routeId }, select: { id: true } });
+  // A bus can be connected to a route by a scheduled Trip even when the
+  // optional legacy Bus.routeId field is empty or points elsewhere.
+  const buses = await tx.bus.findMany({
+    where: { OR: [{ routeId }, { trips: { some: { routeId } } }] },
+    select: { id: true },
+  });
   for (const bus of buses) await syncBusRoutePoints(tx, bus.id, stops);
 }
 

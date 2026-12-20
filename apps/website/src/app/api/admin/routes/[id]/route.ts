@@ -36,9 +36,12 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
         data: { distanceKm: parsed.data.distanceKm, stops: parsed.data.stops as unknown as Prisma.InputJsonValue },
       });
       await syncRoutePointCompatibility(tx, route.id, parsed.data.stops);
-      const buses = await tx.bus.findMany({ where: { routeId: route.id }, include: { routePoints: true, specialFares: true } });
+      const buses = await tx.bus.findMany({
+        where: { OR: [{ routeId: route.id }, { trips: { some: { routeId: route.id } } }] },
+        include: { routePoints: true, specialFares: true },
+      });
       for (const bus of buses) {
-        const trips = await tx.trip.findMany({ where: { busId: bus.id }, select: { id: true, fare: true } });
+        const trips = await tx.trip.findMany({ where: { busId: bus.id, routeId: route.id }, select: { id: true, fare: true } });
         for (const trip of trips) {
           const minPrice = await calculateMinPrice({ ...trip, bus });
           await tx.trip.update({ where: { id: trip.id }, data: { minPrice } });
