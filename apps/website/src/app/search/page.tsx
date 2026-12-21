@@ -6,6 +6,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { BusPhotoFrame } from "@/components/BusPhotoFrame";
+import { SearchFilters } from "./SearchFilters";
 
 export default async function SearchPage({
   searchParams,
@@ -59,6 +60,7 @@ export default async function SearchPage({
           operator: true,
           busNumber: true,
           type: true,
+          amenities: true,
           minimumFare: true,
           pricePerKm: true,
           seaterAddOn: true,
@@ -108,7 +110,7 @@ export default async function SearchPage({
     availableFromSuggestion: trip.availableFromSuggestion,
     searchedFrom: trip.searchedFrom,
     searchedTo: trip.searchedTo,
-    bus: { operator: trip.bus.operator, busNumber: trip.bus.busNumber, type: trip.bus.type, description: trip.bus.description, isSoldOut: trip.bus.isSoldOut, imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata) },
+    bus: { operator: trip.bus.operator, busNumber: trip.bus.busNumber, type: trip.bus.type, amenities: trip.bus.amenities, description: trip.bus.description, isSoldOut: trip.bus.isSoldOut, imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata) },
   }));
 
   return (
@@ -125,17 +127,9 @@ export default async function SearchPage({
         </div>
       )}
 
-      <div className="mb-4 flex items-center justify-between">
-        <p className="text-sm font-medium text-gray-600">
-          {source && destination && date ? `${source} → ${destination} · ${date}` : "Available buses"}
-        </p>
-        <p className="text-sm text-gray-500">{trips.length} result{trips.length === 1 ? "" : "s"}</p>
-      </div>
-
-      {trips.length === 0 && <div className="rounded-xl border border-dashed border-gray-300 bg-white p-10 text-center text-gray-500">{hindi ? "इस मार्ग और तारीख के लिए कोई बस नहीं मिली।" : "No buses found for this route/date."}</div>}
-
+      <SearchFilters trips={serializableTrips}>{(visibleTrips) => <>
       <div className="space-y-4">
-        {trips.map((trip) => {
+        {visibleTrips.map((trip) => {
           const detailQuery = new URLSearchParams({ ...(source ? { source } : {}), ...(destination ? { destination } : {}), ...(date ? { date } : {}), ...(searchParams.seats ? { seats: searchParams.seats } : {}) });
           return <Link key={trip.id} href={`/trip/${encodeURIComponent(trip.id)}?${detailQuery.toString()}`} className="group flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:border-orange-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">
             <div className="relative h-28 bg-orange-50 sm:h-36"><BusPhotoFrame url={trip.bus.imageGallery[0]?.url} alt={`${trip.bus.operator} ${trip.bus.busNumber}`} width={800} aspect="video" className="h-full w-full" /><span className="absolute left-3 top-3 rounded-md bg-orange-600 px-2.5 py-1 text-xs font-semibold text-white">{trip.bus.type.replace(/_/g, " ")}</span>{trip.bus.isSoldOut && <span className="absolute right-3 top-3 rounded-md bg-red-600 px-2.5 py-1 text-xs font-semibold text-white">Sold out</span>}</div>
@@ -148,7 +142,7 @@ export default async function SearchPage({
             </div>
           </Link>;
         })}
-      </div>
+      </div></>}</SearchFilters>
     </section>
   );
 }
