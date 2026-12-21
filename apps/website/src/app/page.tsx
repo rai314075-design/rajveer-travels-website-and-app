@@ -1,10 +1,23 @@
 import { getCustomSession } from "@/lib/session";
+import { prisma } from "@/lib/prisma";
+import { readRouteStops } from "@/lib/routeStops";
 
 export default async function HomePage() {
   const user = await getCustomSession();
   const language = user?.language || "ENGLISH";
   const hindi = language === "HINDI";
   const today = new Date().toISOString().slice(0, 10);
+  const routes = await prisma.route.findMany({
+    where: { isActive: true, trips: { some: { isActive: true, departureTime: { gt: new Date() }, bus: { isActive: true } } } },
+    select: { id: true, source: true, destination: true, distanceKm: true, stops: true, pickupPoint: true, dropPoint: true },
+    orderBy: [{ source: "asc" }, { destination: "asc" }],
+  });
+  const realRoutes = [...new Map(routes.map((route) => {
+    const stops = readRouteStops(route.stops, route.source, route.destination, route.distanceKm, route.pickupPoint, route.dropPoint);
+    const via = stops.slice(1, -1).map((stop) => stop.name);
+    const key = `${route.source.trim().toLocaleLowerCase()}|${route.destination.trim().toLocaleLowerCase()}`;
+    return [key, { source: route.source, destination: route.destination, via }];
+  })).values()];
 
   
 
@@ -21,7 +34,7 @@ export default async function HomePage() {
               {hindi ? "भारत भर में बसें खोजें, अपनी पसंदीदा सीट चुनें और भरोसे के साथ सफर करें।" : "Find buses across India, choose the seat you want, and travel with confidence."}
             </p>
             <div className="mt-8 flex flex-wrap gap-6 text-sm text-gray-300">
-              <span><strong className="text-white">1,000+</strong> routes</span>
+              <span><strong className="text-white">{realRoutes.length}</strong> routes</span>
               <span><strong className="text-white">24/7</strong> trip support</span>
               <span><strong className="text-white">6</strong> seats per booking</span>
             </div>
@@ -49,10 +62,7 @@ export default async function HomePage() {
           <a href="/search" className="text-sm font-semibold text-brand-700 hover:text-brand-900">Browse all buses →</a>
         </div>
         <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          {["Noida → Patna", "Delhi → Jaipur", "Lucknow → Patna"].map((route) => {
-            const [source, destination] = route.split(" → ");
-            return <a key={route} href={`/search?source=${encodeURIComponent(source)}&destination=${encodeURIComponent(destination)}&date=${today}`} className="group rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-md"><p className="font-semibold text-gray-950">{route}</p><p className="mt-2 text-sm text-gray-500">View available buses</p><span className="mt-4 block text-sm font-semibold text-brand-700 group-hover:text-brand-900">Search route →</span></a>;
-          })}
+          {realRoutes.length ? realRoutes.map((route) => <a key={`${route.source}-${route.destination}`} href={`/search?source=${encodeURIComponent(route.source)}&destination=${encodeURIComponent(route.destination)}&date=${today}`} className="group rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-md"><p className="font-semibold text-gray-950">{route.source} ? {route.destination}</p>{route.via.length > 0 && <p className="mt-2 text-sm text-gray-500">via {route.via.join(", ")}</p>}<p className="mt-2 text-sm text-gray-500">View available buses</p><span className="mt-4 block text-sm font-semibold text-brand-700 group-hover:text-brand-900">Search route ?</span></a>) : <p className="col-span-full rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-500">No upcoming routes are available right now.</p>}
         </div>
       </section>
 
