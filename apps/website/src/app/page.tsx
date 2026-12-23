@@ -7,6 +7,7 @@ export default async function HomePage() {
   const language = user?.language || "ENGLISH";
   const hindi = language === "HINDI";
   const today = new Date().toISOString().slice(0, 10);
+  const stopsSearchEnabled = process.env.NEXT_PUBLIC_ENABLE_STOPS_SEARCH === "true";
   const routes = await prisma.route.findMany({
     where: { isActive: true, trips: { some: { isActive: true, departureTime: { gt: new Date() }, bus: { isActive: true } } } },
     select: { id: true, source: true, destination: true, distanceKm: true, stops: true, pickupPoint: true, dropPoint: true },
@@ -39,6 +40,7 @@ export default async function HomePage() {
           </div>
 
           <form action="/search" method="GET" className="rounded-2xl bg-white p-5 text-gray-900 shadow-2xl sm:p-6">
+            {stopsSearchEnabled && <input type="hidden" name="stopsSearch" value="1" />}
             <div className="mb-5">
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">Plan your trip</p>
               <h2 className="mt-2 text-2xl font-bold">Where are you going?</h2>
