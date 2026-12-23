@@ -5,10 +5,11 @@ import {
   type CreateOrderResponse,
 } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
-import { createRazorpayOrder, getRazorpayKeyId, isRazorpayConfigured } from "@/lib/razorpay";
+import { createRazorpayOrder, getRazorpayConfigurationError, getRazorpayKeyId, isRazorpayConfigured } from "@/lib/razorpay";
 import { getRedis, invalidateSeatCache } from "@/lib/redis";
 import { signPaymentCheckoutToken } from "@/lib/paymentCheckoutToken";
 import { publishBookingEvent } from "@/lib/bookingEvents";
+import { formatError } from "@/lib/formatError";
 
 export class BookingPaymentOrderError extends Error {
   constructor(message: string, readonly status: number) {
@@ -33,6 +34,7 @@ export async function createBookingPaymentOrder(input: {
     throw new BookingPaymentOrderError("Booking is not awaiting payment", 409);
   }
   if (!isRazorpayConfigured()) {
+    console.error("Razorpay configuration check failed", formatError(new Error(getRazorpayConfigurationError() ?? "Payment configuration is invalid.")));
     throw new BookingPaymentOrderError("Online payments are temporarily unavailable. Please try again later.", 503);
   }
 
@@ -93,12 +95,14 @@ export async function createBookingPaymentOrder(input: {
     const orderRequest = CreateOrderRequestSchema.safeParse({
       amount: Number(booking.totalAmount),
       currency: "INR",
-      receipt: `booking_${booking.id}`.slice(0, 40),
+      receipt: `booking_${booking.id}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40),
       notes: { bookingId: input.bookingId, userId: input.userId },
     });
     if (!orderRequest.success) throw new BookingPaymentOrderError("Invalid booking amount", 400);
     const amountPaise = inrToPaise(orderRequest.data.amount);
-    if (amountPaise <= 0) throw new BookingPaymentOrderError("Invalid booking amount", 400);
+    if (!Number.isSafeInteger(amountPaise) || amountPaise < 100) {
+      throw new BookingPaymentOrderError("Invalid booking amount", 400);
+    }
 
     const order = await createRazorpayOrder({
       amount: amountPaise,

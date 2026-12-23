@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { searchIpLimiter, RateLimiter } from "@/lib/rate-limiter";
-import { isSeatAvailable } from "@/lib/isSeatAvailable";
+import { getSeatAvailabilityByNumber } from "@/lib/isSeatAvailable";
 import { logRedactedError } from "@rajveer/shared";
 import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 import { getCustomSession } from "@/lib/session";
@@ -78,7 +78,8 @@ export async function GET(req: NextRequest) {
       orderBy: { departureTime: "asc" },
     });
 
-    const result = await Promise.all(trips.map(async (trip) => {
+    const result = [];
+    for (const trip of trips) {
       const fromPoint = source ? trip.bus.routePoints.find((p) => p.type === "PICKUP" && p.city.toLocaleLowerCase() === source.toLocaleLowerCase()) : null;
       const toPoint = destination ? trip.bus.routePoints.find((p) => p.type === "DROP" && p.city.toLocaleLowerCase() === destination.toLocaleLowerCase()) : null;
       const fromKm = fromPoint ? Number(fromPoint.distanceFromStartKm) : 0;
@@ -87,15 +88,17 @@ export async function GET(req: NextRequest) {
       const shownFare = fromPoint && toPoint
         ? calculateFare(trip, fromPoint.id, toPoint.id, 1).farePerSeat
         : Math.max(DEFAULT_BASE_FARE, await calculateMinPrice(trip));
-      const availableSeats = toKm > fromKm ? (await Promise.all(seatNumbers.map((seatNumber) => isSeatAvailable(trip.id, seatNumber, fromKm, toKm)))).filter(Boolean).length : 0;
+      const availability = toKm > fromKm ? await getSeatAvailabilityByNumber(trip.id, seatNumbers, fromKm, toKm) : new Map<string, boolean>();
+      const availableSeats = [...availability.values()].filter(Boolean).length;
       let availableFromSuggestion: string | null = null;
       if (availableSeats === 0 && destination) {
         for (const point of trip.bus.routePoints.filter((item) => item.type === 'PICKUP' && Number(item.distanceFromStartKm) > fromKm && Number(item.distanceFromStartKm) < toKm)) {
-          const count = (await Promise.all(seatNumbers.map((seatNumber) => isSeatAvailable(trip.id, seatNumber, Number(point.distanceFromStartKm), toKm)))).filter(Boolean).length;
+          const suggestions = await getSeatAvailabilityByNumber(trip.id, seatNumbers, Number(point.distanceFromStartKm), toKm);
+          const count = [...suggestions.values()].filter(Boolean).length;
           if (count > 0) { availableFromSuggestion = point.city; break; }
         }
       }
-      return {
+      result.push({
         id: trip.id,
         departureTime: trip.departureTime,
         arrivalTime: trip.arrivalTime,
@@ -123,8 +126,8 @@ export async function GET(req: NextRequest) {
           pickupPoint: trip.route.pickupPoint,
           dropPoint: trip.route.dropPoint,
         },
-      };
-    }));
+      });
+    }
     const response = NextResponse.json({ trips: result }, {
       headers: {
         'Cache-Control': 'no-store',

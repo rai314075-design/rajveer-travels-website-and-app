@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSeatBlockers, isSeatAvailable, seatIntervalsOverlap } from "@/lib/isSeatAvailable";
+import { getSeatBlockers, seatIntervalsOverlap } from "@/lib/isSeatAvailable";
 import { getCustomSession } from "@/lib/session";
 export const dynamic = "force-dynamic";
 
@@ -24,12 +24,11 @@ export async function GET(req: NextRequest) {
   });
   const legacySeatMap = new Map(trip.seats.map((seat) => [seat.seatNumber, seat]));
   const now = new Date();
-  const seats = await Promise.all(templates.map(async (seat) => {
-    const [available, blockers] = await Promise.all([
-      isSeatAvailable(tripId, seat.seatNumber, fromKm, toKm, { now }),
-      getSeatBlockers(tripId, seat.seatNumber, { now }),
-    ]);
+  const seats = [];
+  for (const seat of templates) {
+    const blockers = await getSeatBlockers(tripId, seat.seatNumber, { now });
     const overlapping = blockers.filter((blocker) => seatIntervalsOverlap(blocker.fromKm, blocker.toKm, fromKm, toKm));
+    const available = overlapping.length === 0;
     const held = overlapping.filter((blocker) => blocker.kind === "HELD");
     const booked = overlapping.filter((blocker) => blocker.kind === "BOOKED");
     const spans = booked.map((blocker) => ({ from: Math.max(fromKm, blocker.fromKm ?? fromKm), to: Math.min(toKm, blocker.toKm ?? toKm) })).sort((a, b) => a.from - b.from);
@@ -38,7 +37,7 @@ export async function GET(req: NextRequest) {
     const fullyBooked = cursor >= toKm;
     const state = held.length ? "HELD" : available ? "AVAILABLE" : booked.length && !fullyBooked ? "PARTIAL" : "BOOKED";
     const legacy = legacySeatMap.get(seat.seatNumber);
-    return {
+    seats.push({
       seatTemplateId: seat.id, seatNumber: seat.seatNumber, type: seat.type,
       deck: seat.deck, status: state === "AVAILABLE" ? "AVAILABLE" : state === "HELD" ? "LOCKED" : "BOOKED", availabilityState: state,
       blockedSegments: overlapping.map((blocker) => {
@@ -51,8 +50,8 @@ export async function GET(req: NextRequest) {
       }),
       lockedAt: null, lockedUntil: held.map((blocker) => blocker.expiresAt).filter((date): date is Date => Boolean(date)).sort((a, b) => a.getTime() - b.getTime())[0]?.toISOString() ?? legacy?.lockedUntil?.toISOString() ?? null,
       rowSpan: seat.rowSpan, colSpan: seat.colSpan, xPosition: seat.xPosition, yPosition: seat.yPosition,
-    };
-  }));
+    });
+  }
   const availableSeats = seats.filter((seat) => seat.status === "AVAILABLE").length;
   return NextResponse.json({ tripId, seats, totalSeats: seats.length, availableSeats, remainingSeats: availableSeats }, { headers: { "Cache-Control": "private, no-store" } });
 }

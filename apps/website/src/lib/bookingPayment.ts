@@ -12,6 +12,48 @@ import { logRedactedError } from "@rajveer/shared";
 export class PaymentConfirmationError extends Error {}
 export class DuplicatePaymentConfirmationError extends PaymentConfirmationError {}
 
+/** Release the booking hold when gateway order creation cannot be completed. */
+export async function failPendingBookingPaymentStart(bookingId: string, description: string) {
+  const failed = await prisma.$transaction(async (tx) => {
+    const booking = await tx.booking.findUnique({
+      where: { id: bookingId },
+      select: { id: true, tripId: true, userId: true, status: true, paymentStatus: true },
+    });
+    if (!booking || booking.status !== "PENDING" || booking.paymentStatus !== "UNPAID") return null;
+
+    const updated = await tx.booking.updateMany({
+      where: { id: bookingId, status: "PENDING", paymentStatus: "UNPAID" },
+      data: { status: "FAILED", paymentStatus: "FAILED", holdExpiresAt: null },
+    });
+    if (updated.count !== 1) return null;
+
+    const holds = await tx.seatReservation.findMany({
+      where: { bookingId, status: { in: ["LOCKED", "PAYMENT_PENDING"] } },
+      select: { scheduleId: true, seatTemplateId: true },
+    });
+    await tx.seatReservation.updateMany({
+      where: { bookingId, status: { in: ["LOCKED", "PAYMENT_PENDING"] } },
+      data: { status: "AVAILABLE", bookingId: null, lockedAt: null, lockedUntil: null, lockedByUserId: null },
+    });
+    await tx.seat.updateMany({ where: { bookingId, status: "BOOKED" }, data: { status: "AVAILABLE", bookingId: null } });
+    await tx.bookingAuditLog.create({
+      data: { bookingId, userId: booking.userId, action: "PAYMENT_FAILED", metadata: { reason: "PAYMENT_ORDER_CREATION_FAILED", description } },
+    });
+    return { ...booking, holds };
+  }, { isolationLevel: "Serializable" });
+
+  if (!failed) return false;
+  const keys = failed.holds.map((hold) => seatLockKey(hold.scheduleId, hold.seatTemplateId));
+  if (keys.length) await releaseSeatLocks(keys, failed.userId);
+  await invalidateSeatCache(failed.tripId);
+  await publishBookingEvent(failed.tripId, "seat_released", {
+    tripId: failed.tripId,
+    seatTemplateIds: failed.holds.map((hold) => hold.seatTemplateId),
+  });
+  await publishBookingEvent(failed.tripId, "payment_failed", { bookingId: failed.id, code: "PAYMENT_ORDER_CREATION_FAILED" });
+  return true;
+}
+
 export async function expireBookingHold(bookingId: string) {
   const now = new Date();
   const expired = await prisma.$transaction(async (tx) => {

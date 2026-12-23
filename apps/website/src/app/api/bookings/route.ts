@@ -7,13 +7,14 @@ import { bookingCreateLimiter, paymentLimiter, paymentUserHourlyLimiter, RateLim
 import { BookingStatus } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import { createBookingPaymentOrder, BookingPaymentOrderError } from "@/lib/createBookingPaymentOrder";
-import { isRazorpayConfigured } from "@/lib/razorpay";
+import { getRazorpayConfigurationError, isRazorpayConfigured } from "@/lib/razorpay";
 import { getRequestOrigin } from "@/lib/requestOrigin";
-import { expireBookingHold } from "@/lib/bookingPayment";
+import { expireBookingHold, failPendingBookingPaymentStart } from "@/lib/bookingPayment";
 import { calculateFare } from "@/lib/calculateFare";
 import { randomBytes } from "crypto";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { normalizeBusImageGallery } from "@rajveer/shared";
+import { formatError } from "@/lib/formatError";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ export async function GET(req: Request) {
       select: { id: true },
       take: 100,
     });
-    await Promise.all(expiredBookings.map((booking) => expireBookingHold(booking.id)));
+    for (const booking of expiredBookings) await expireBookingHold(booking.id);
     const rows = await client.booking.findMany({
       where: {
         userId: sessionUser.id,
@@ -117,6 +118,7 @@ export async function POST(req: NextRequest) {
   const parsed = CreateBookingSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   if (!isRazorpayConfigured()) {
+    console.error("Razorpay configuration check failed", formatError(new Error(getRazorpayConfigurationError() ?? "Payment configuration is invalid.")));
     return NextResponse.json({ error: "Online payments are temporarily unavailable. Please try again later." }, { status: 503 });
   }
 
@@ -126,6 +128,7 @@ export async function POST(req: NextRequest) {
   }
 
   let bookingStage = "initialization";
+  let bookingIdForCleanup: string | null = null;
   try {
     const startPaymentOrder = async (bookingId: string) => {
       bookingStage = "payment order creation";
@@ -147,6 +150,7 @@ export async function POST(req: NextRequest) {
       select: { id: true, status: true, holdExpiresAt: true, totalAmount: true },
     });
     if (prior) {
+      bookingIdForCleanup = prior.id;
       const paymentOrder = await startPaymentOrder(prior.id);
       const latestBooking = await client.booking.findUnique({ where: { id: prior.id }, select: { holdExpiresAt: true } });
       const response = CreateBookingResponseSchema.parse({
@@ -323,6 +327,7 @@ export async function POST(req: NextRequest) {
       };
     }, { isolationLevel: "Serializable" });
     bookingStage = "seat cache invalidation";
+    bookingIdForCleanup = result.booking.id;
     await invalidateSeatCache(parsed.data.tripId);
 
     bookingStage = "payment order creation";
@@ -342,6 +347,18 @@ export async function POST(req: NextRequest) {
 
     return nextResponse;
   } catch (error) {
+    if (bookingStage === "payment order creation" && bookingIdForCleanup) {
+      if (error instanceof BookingRequestError && error.status === 429) {
+        return NextResponse.json({ error: error.message }, { status: error.status });
+      }
+      console.error(`Unable to create booking (stage: ${bookingStage})`, formatError(error));
+      try {
+        await failPendingBookingPaymentStart(bookingIdForCleanup, "Payment order creation failed.");
+      } catch (cleanupError) {
+        console.error("Payment order failure cleanup failed", formatError(cleanupError));
+      }
+      return NextResponse.json({ error: "Payment could not be started. Please try again." }, { status: 502 });
+    }
     if (error instanceof BookingRequestError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
@@ -354,6 +371,8 @@ export async function POST(req: NextRequest) {
         select: { id: true, holdExpiresAt: true, totalAmount: true },
       });
       if (existing) {
+        bookingIdForCleanup = existing.id;
+        bookingStage = "payment order creation";
         try {
           const paymentLimit = await paymentLimiter.limit(existing.id);
           if (!paymentLimit.success) return RateLimiter.createRateLimitResponse(paymentLimit);
@@ -374,16 +393,21 @@ export async function POST(req: NextRequest) {
           paymentOrder,
           }), { status: 200, headers: { "Cache-Control": "no-store" } });
         } catch (retryError) {
-          if (retryError instanceof BookingPaymentOrderError) {
+          if (retryError instanceof BookingRequestError && retryError.status === 429) {
             return NextResponse.json({ error: retryError.message }, { status: retryError.status });
           }
-          logRedactedError("Unable to resume payment order after booking conflict", retryError);
-          return NextResponse.json({ error: "Unable to start payment" }, { status: 502 });
+          console.error("Unable to resume payment order after booking conflict", formatError(retryError));
+          try {
+            await failPendingBookingPaymentStart(existing.id, "Payment order creation failed.");
+          } catch (cleanupError) {
+            console.error("Payment order failure cleanup failed", formatError(cleanupError));
+          }
+          return NextResponse.json({ error: "Payment could not be started. Please try again." }, { status: 502 });
         }
       }
       return NextResponse.json({ error: "Those seats were claimed by another booking. Refresh seat availability." }, { status: 409 });
     }
-    logRedactedError(`Unable to create booking (stage: ${bookingStage})`, error);
+    console.error(`Unable to create booking (stage: ${bookingStage})`, formatError(error));
     return NextResponse.json({ error: "Unable to create booking" }, { status: 500 });
   }
 }

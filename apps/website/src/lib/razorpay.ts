@@ -31,12 +31,23 @@ type RazorpayVerifyInput = {
   razorpaySignature: string;
 };
 
+export function getRazorpayConfigurationError(): string | null {
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  const missing = [
+    !keyId ? "RAZORPAY_KEY_ID" : null,
+    !keySecret ? "RAZORPAY_KEY_SECRET" : null,
+  ].filter((name): name is string => name !== null);
+  if (missing.length) return `Missing required payment configuration: ${missing.join(", ")}.`;
+  if (!/^rzp_(test|live)_[A-Za-z0-9]+$/.test(keyId!)) return "RAZORPAY_KEY_ID has an invalid format; use a Razorpay test or live key ID.";
+  return null;
+}
+
 function getCredentials() {
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
-  if (!keyId || !keySecret) {
-    throw new Error("Razorpay credentials are not configured. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.");
-  }
+  const configError = getRazorpayConfigurationError();
+  if (configError || !keyId || !keySecret) throw new Error(configError ?? "Payment credentials are unavailable.");
   return { keyId, keySecret };
 }
 
@@ -130,5 +141,5 @@ export function getRazorpayKeyId(): string {
 }
 
 export function isRazorpayConfigured(): boolean {
-  return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+  return getRazorpayConfigurationError() === null;
 }
