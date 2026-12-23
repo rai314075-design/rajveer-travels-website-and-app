@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 export type FilterTrip = { id: string; fare: number; departureTime: string; arrivalTime?: string; availableSeats: number; bus: { operator: string; type: string; amenities: string[] } };
@@ -13,6 +13,8 @@ export function SearchFilters<T extends FilterTrip>({ trips, children, emptyCont
   const router = useRouter(); const pathname = usePathname(); const params = useSearchParams();
   const read = (): State => ({ ...empty, min: params.get("fmin") ?? "", max: params.get("fmax") ?? "", ac: parseList(params.get("fac")), seatsType: parseList(params.get("fseatType")), operators: parseList(params.get("foperator")), times: parseList(params.get("ftime")), amenities: parseList(params.get("famenity")), seats: params.get("fseats") === "1", sort: params.get("sort") ?? "departure" });
   const [applied, setApplied] = useState<State>(read); const [draft, setDraft] = useState<State>(read); const [open, setOpen] = useState(false);
+  const queryString = params.toString();
+  useEffect(() => { const state = read(); setApplied(state); setDraft(state); }, [queryString]);
   const options = useMemo(() => {
     const types = [...new Set(trips.map(t => t.bus.type))];
     return { ac: [...new Set(types.map(t => t.startsWith("NON_AC") ? "Non-AC" : "AC"))], seatsType: [...new Set(types.map(t => t.endsWith("SLEEPER") ? "Sleeper" : "Seater"))], operators: [...new Set(trips.map(t => t.bus.operator))], amenities: [...new Set(trips.flatMap(t => t.bus.amenities))] };
