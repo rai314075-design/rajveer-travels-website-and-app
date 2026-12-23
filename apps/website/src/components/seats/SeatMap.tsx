@@ -156,8 +156,8 @@ export function SeatMap({
   const maxY = Math.max(...seats.map((s) => s.yPosition + s.rowSpan), 1);
 
   return (
-    <div className="bg-white rounded-xl shadow p-6 space-y-4">
-      <div className="flex items-center justify-between mb-4">
+    <div className="min-w-0 space-y-4 rounded-xl bg-white p-3 shadow sm:p-6">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2 sm:items-center">
         <h2 className="text-xl font-bold">Select Your Seats</h2>
         <span className="text-sm text-gray-500">{remainingSeats === null ? "Loading availability..." : `${remainingSeats} remaining · ${selectedSeats.length} selected`}</span>
       </div>
@@ -189,26 +189,28 @@ export function SeatMap({
         )}
       </div>
 
-      <SeatDeck
-        deck={activeDeck}
-        seats={seats}
-        columns={maxX}
-        rows={maxY}
-        getSeatState={getSeatState}
-        onSeatClick={(seat) => {
-          const state = getSeatState(seat);
-          if (state === "booked" || state === "locked" || state === "partial") {
-            onInspectSeat?.(seat);
-            return;
-          }
-          toggleSeat(seat.seatTemplateId);
-        }}
-      />
+      <div className="max-w-full overflow-x-auto pb-2">
+        <SeatDeck
+          deck={activeDeck}
+          seats={seats}
+          columns={maxX}
+          rows={maxY}
+          getSeatState={getSeatState}
+          onSeatClick={(seat) => {
+            const state = getSeatState(seat);
+            if (state === "booked" || state === "locked" || state === "partial") {
+              onInspectSeat?.(seat);
+              return;
+            }
+            toggleSeat(seat.seatTemplateId);
+          }}
+        />
+      </div>
 
       {/* Message toast */}
       {message && (
         <div
-          className={`fixed bottom-4 right-4 px-4 py-2 rounded-lg shadow-lg text-white ${
+          className={`fixed inset-x-4 bottom-32 z-50 mx-auto max-w-md rounded-lg px-4 py-2 text-sm shadow-lg text-white sm:bottom-4 ${
             message.type === "success" ? "bg-green-600" : "bg-red-600"
           }`}
         >
