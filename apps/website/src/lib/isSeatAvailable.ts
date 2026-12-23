@@ -60,3 +60,53 @@ export async function isSeatAvailable(
   const blockers = await getSeatBlockers(tripId, seatNumber, options);
   return !blockers.some((blocker) => seatIntervalsOverlap(blocker.fromKm, blocker.toKm, fromKm, toKm));
 }
+
+/** Batched search-only availability check with the same interval rules as isSeatAvailable. */
+export async function getSeatAvailabilityByNumber(tripId: string, seatNumbers: string[], fromKm: number, toKm: number, now = new Date()) {
+  const uniqueSeatNumbers = [...new Set(seatNumbers)];
+  const result = new Map(uniqueSeatNumbers.map((seatNumber) => [seatNumber, false]));
+  if (!uniqueSeatNumbers.length || !Number.isFinite(fromKm) || !Number.isFinite(toKm) || toKm <= fromKm) return result;
+
+  const [bookingSeats, reservations, legacySeats] = await Promise.all([
+    prisma.bookingSeat.findMany({
+      where: { tripId, seatNumber: { in: uniqueSeatNumbers }, booking: { status: { in: [...blockingBookingStatuses] } } },
+      select: { seatNumber: true, fromKm: true, toKm: true },
+    }),
+    prisma.seatReservation.findMany({
+      where: {
+        scheduleId: tripId,
+        seatTemplate: { seatNumber: { in: uniqueSeatNumbers } },
+        OR: [
+          { status: { in: ["LOCKED", "PAYMENT_PENDING"] as ReservationStatus[] }, lockedUntil: { gt: now } },
+          { status: "BOOKED", booking: { is: { status: { in: [...blockingBookingStatuses] } } } },
+        ],
+      },
+      select: { fromKm: true, toKm: true, status: true, lockedUntil: true, seatTemplate: { select: { seatNumber: true } } },
+    }),
+    prisma.seat.findMany({
+      where: { tripId, seatNumber: { in: uniqueSeatNumbers }, status: { in: ["BOOKED", "LOCKED"] } },
+      select: { seatNumber: true, status: true, lockedUntil: true, booking: { select: { status: true } } },
+    }),
+  ]);
+
+  const bookingBySeat = new Map<string, typeof bookingSeats>();
+  for (const bookingSeat of bookingSeats) bookingBySeat.set(bookingSeat.seatNumber, [...(bookingBySeat.get(bookingSeat.seatNumber) ?? []), bookingSeat]);
+  const reservationsBySeat = new Map<string, typeof reservations>();
+  for (const reservation of reservations) {
+    const seatNumber = reservation.seatTemplate.seatNumber;
+    reservationsBySeat.set(seatNumber, [...(reservationsBySeat.get(seatNumber) ?? []), reservation]);
+  }
+  const legacyBySeat = new Map(legacySeats.map((seat) => [seat.seatNumber, seat]));
+
+  for (const seatNumber of uniqueSeatNumbers) {
+    const blockers: SeatBlocker[] = [
+      ...(bookingBySeat.get(seatNumber) ?? []).map((row) => ({ fromKm: row.fromKm === null ? null : Number(row.fromKm), toKm: row.toKm === null ? null : Number(row.toKm), kind: "BOOKED" as const })),
+      ...(reservationsBySeat.get(seatNumber) ?? []).map((row) => ({ fromKm: row.fromKm === null ? null : Number(row.fromKm), toKm: row.toKm === null ? null : Number(row.toKm), kind: row.status === "BOOKED" ? "BOOKED" as const : "HELD" as const, expiresAt: row.status === "BOOKED" ? null : row.lockedUntil })),
+    ];
+    const legacy = legacyBySeat.get(seatNumber);
+    if (legacy?.status === "LOCKED" && legacy.lockedUntil && legacy.lockedUntil > now) blockers.push({ fromKm: null, toKm: null, kind: "HELD", expiresAt: legacy.lockedUntil });
+    if (legacy?.status === "BOOKED" && (!legacy.booking?.status || blockingBookingStatuses.includes(legacy.booking.status as typeof blockingBookingStatuses[number]))) blockers.push({ fromKm: null, toKm: null, kind: "BOOKED" });
+    result.set(seatNumber, !blockers.some((blocker) => seatIntervalsOverlap(blocker.fromKm, blocker.toKm, fromKm, toKm)));
+  }
+  return result;
+}
