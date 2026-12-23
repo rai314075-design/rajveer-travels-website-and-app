@@ -34,9 +34,7 @@ export default async function HomePage() {
               {hindi ? "भारत भर में बसें खोजें, अपनी पसंदीदा सीट चुनें और भरोसे के साथ सफर करें।" : "Find buses across India, choose the seat you want, and travel with confidence."}
             </p>
             <div className="mt-8 flex flex-wrap gap-6 text-sm text-gray-300">
-              <span><strong className="text-white">{realRoutes.length}</strong> routes</span>
-              <span><strong className="text-white">24/7</strong> trip support</span>
-              <span><strong className="text-white">6</strong> seats per booking</span>
+              <span><strong className="text-white">{realRoutes.length}</strong> upcoming routes</span>
             </div>
           </div>
 
