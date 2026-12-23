@@ -158,12 +158,11 @@ export async function POST(req: NextRequest) {
       `);
     }
 
-    const [bookingSeats, reservations, legacySeats] = await Promise.all([
-      tx.bookingSeat.findMany({
+    const bookingSeats = await tx.bookingSeat.findMany({
         where: { tripId, seatNumber: { in: seatNumbers }, booking: { status: { in: ["CONFIRMED", "CANCELLATION_REQUESTED", "REFUND_PROCESSING", "BOARDED"] } } },
         select: { seatNumber: true, fromKm: true, toKm: true },
-      }),
-      tx.seatReservation.findMany({
+      });
+    const reservations = await tx.seatReservation.findMany({
         where: {
           scheduleId: tripId,
           seatTemplateId: { in: templates.map((template) => template.id) },
@@ -173,12 +172,11 @@ export async function POST(req: NextRequest) {
           ],
         },
         select: { seatTemplateId: true, fromKm: true, toKm: true },
-      }),
-      tx.seat.findMany({
+      });
+    const legacySeats = await tx.seat.findMany({
         where: { tripId, seatNumber: { in: seatNumbers }, status: { in: ["BOOKED", "LOCKED"] } },
         select: { seatNumber: true, status: true, lockedUntil: true, booking: { select: { status: true } } },
-      }),
-    ]);
+      });
 
     const reservedSeatIds = new Set(reservations.filter((reservation) =>
       reservation.fromKm === null || reservation.toKm === null ||

@@ -67,12 +67,13 @@ export async function getSeatAvailabilityByNumber(tripId: string, seatNumbers: s
   const result = new Map(uniqueSeatNumbers.map((seatNumber) => [seatNumber, false]));
   if (!uniqueSeatNumbers.length || !Number.isFinite(fromKm) || !Number.isFinite(toKm) || toKm <= fromKm) return result;
 
-  const [bookingSeats, reservations, legacySeats] = await Promise.all([
-    prisma.bookingSeat.findMany({
+  // PrismaPg may reuse a single pg client; serialize these reads to avoid
+  // overlapping client.query() calls under the connection pool.
+  const bookingSeats = await prisma.bookingSeat.findMany({
       where: { tripId, seatNumber: { in: uniqueSeatNumbers }, booking: { status: { in: [...blockingBookingStatuses] } } },
       select: { seatNumber: true, fromKm: true, toKm: true },
-    }),
-    prisma.seatReservation.findMany({
+    });
+  const reservations = await prisma.seatReservation.findMany({
       where: {
         scheduleId: tripId,
         seatTemplate: { seatNumber: { in: uniqueSeatNumbers } },
@@ -82,12 +83,11 @@ export async function getSeatAvailabilityByNumber(tripId: string, seatNumbers: s
         ],
       },
       select: { fromKm: true, toKm: true, status: true, lockedUntil: true, seatTemplate: { select: { seatNumber: true } } },
-    }),
-    prisma.seat.findMany({
+    });
+  const legacySeats = await prisma.seat.findMany({
       where: { tripId, seatNumber: { in: uniqueSeatNumbers }, status: { in: ["BOOKED", "LOCKED"] } },
       select: { seatNumber: true, status: true, lockedUntil: true, booking: { select: { status: true } } },
-    }),
-  ]);
+    });
 
   const bookingBySeat = new Map<string, typeof bookingSeats>();
   for (const bookingSeat of bookingSeats) bookingBySeat.set(bookingSeat.seatNumber, [...(bookingBySeat.get(bookingSeat.seatNumber) ?? []), bookingSeat]);

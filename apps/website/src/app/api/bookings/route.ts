@@ -125,8 +125,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "A valid Idempotency-Key header is required." }, { status: 400 });
   }
 
+  let bookingStage = "initialization";
   try {
     const startPaymentOrder = async (bookingId: string) => {
+      bookingStage = "payment order creation";
       const paymentLimit = await paymentLimiter.limit(bookingId);
       if (!paymentLimit.success) throw new BookingRequestError("Too many payment attempts. Try again shortly.", 429);
       const userLimit = await paymentUserHourlyLimiter.limit(sessionUser.id);
@@ -156,6 +158,7 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json(response, { status: 200, headers: { "Cache-Control": "no-store" } });
     }
+    bookingStage = "booking transaction";
     const result = await client.$transaction(async (tx) => {
       const trip = await tx.trip.findUnique({
         where: { id: parsed.data.tripId },
@@ -319,8 +322,10 @@ export async function POST(req: NextRequest) {
         booking,
       };
     }, { isolationLevel: "Serializable" });
+    bookingStage = "seat cache invalidation";
     await invalidateSeatCache(parsed.data.tripId);
 
+    bookingStage = "payment order creation";
     const paymentOrder = await startPaymentOrder(result.booking.id);
     const latestBooking = await client.booking.findUnique({ where: { id: result.booking.id }, select: { holdExpiresAt: true } });
     const response = CreateBookingResponseSchema.parse({
@@ -378,7 +383,7 @@ export async function POST(req: NextRequest) {
       }
       return NextResponse.json({ error: "Those seats were claimed by another booking. Refresh seat availability." }, { status: 409 });
     }
-    logRedactedError("Unable to create booking", error);
+    logRedactedError(`Unable to create booking (stage: ${bookingStage})`, error);
     return NextResponse.json({ error: "Unable to create booking" }, { status: 500 });
   }
 }
