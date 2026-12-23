@@ -36,6 +36,10 @@ export async function failPendingBookingPaymentStart(bookingId: string, descript
       data: { status: "AVAILABLE", bookingId: null, lockedAt: null, lockedUntil: null, lockedByUserId: null },
     });
     await tx.seat.updateMany({ where: { bookingId, status: "BOOKED" }, data: { status: "AVAILABLE", bookingId: null } });
+    await tx.payment.updateMany({
+      where: { bookingId, status: "CREATED" },
+      data: { status: "FAILED", failureCode: "PAYMENT_ORDER_CREATION_FAILED", failureDescription: "Payment could not be started." },
+    });
     await tx.bookingAuditLog.create({
       data: { bookingId, userId: booking.userId, action: "PAYMENT_FAILED", metadata: { reason: "PAYMENT_ORDER_CREATION_FAILED", description } },
     });

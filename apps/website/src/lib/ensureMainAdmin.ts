@@ -10,11 +10,10 @@ export async function ensureConfiguredMainAdmin() {
     const main = await tx.user.findUnique({ where: { email }, select: { id: true, role: true } });
     if (!main) throw new Error(`No user found for MAIN_ADMIN_EMAIL (${email}); cannot bootstrap the main admin.`);
     await tx.user.update({ where: { id: main.id }, data: { role: "SUPER_ADMIN", isActive: true } });
-    await Promise.all([
-      tx.bus.updateMany({ where: { ownerId: "system-owner-bootstrap" }, data: { ownerId: main.id } }),
-      tx.route.updateMany({ where: { ownerId: "system-owner-bootstrap" }, data: { ownerId: main.id } }),
-      tx.vehicle.updateMany({ where: { ownerId: "system-owner-bootstrap" }, data: { ownerId: main.id } }),
-    ]);
+    // A transaction has one PostgreSQL client; keep its statements sequential.
+    await tx.bus.updateMany({ where: { ownerId: "system-owner-bootstrap" }, data: { ownerId: main.id } });
+    await tx.route.updateMany({ where: { ownerId: "system-owner-bootstrap" }, data: { ownerId: main.id } });
+    await tx.vehicle.updateMany({ where: { ownerId: "system-owner-bootstrap" }, data: { ownerId: main.id } });
     console.info(`Bootstrapped ${email} as SUPER_ADMIN (previous role: ${main.role}).`);
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }

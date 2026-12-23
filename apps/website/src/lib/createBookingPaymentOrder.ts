@@ -10,6 +10,7 @@ import { getRedis, invalidateSeatCache } from "@/lib/redis";
 import { signPaymentCheckoutToken } from "@/lib/paymentCheckoutToken";
 import { publishBookingEvent } from "@/lib/bookingEvents";
 import { formatError } from "@/lib/formatError";
+import { getRequiredSecret } from "@/lib/secrets";
 
 export class BookingPaymentOrderError extends Error {
   constructor(message: string, readonly status: number) {
@@ -37,6 +38,9 @@ export async function createBookingPaymentOrder(input: {
     console.error("Razorpay configuration check failed", formatError(new Error(getRazorpayConfigurationError() ?? "Payment configuration is invalid.")));
     throw new BookingPaymentOrderError("Online payments are temporarily unavailable. Please try again later.", 503);
   }
+  // Validate the checkout signing key before reserving the hold or creating a
+  // Razorpay order, so a bad Render value cannot leave an orphan gateway order.
+  getRequiredSecret("PAYMENT_CHECKOUT_SECRET");
 
   const now = new Date();
   if (!booking.holdExpiresAt || booking.holdExpiresAt <= now || !booking.seatReservations.length || booking.seatReservations.some((hold) =>
