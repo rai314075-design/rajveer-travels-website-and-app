@@ -15,27 +15,27 @@ export async function getSeatBlockers(
 ): Promise<SeatBlocker[]> {
   const db = options.db ?? prisma;
   const now = options.now ?? new Date();
-  const [bookingSeats, reservations, legacy] = await Promise.all([
-    db.bookingSeat.findMany({
-      where: { tripId, seatNumber, booking: { status: { in: [...blockingBookingStatuses] }, ...(options.ignoreBookingId ? { id: { not: options.ignoreBookingId } } : {}) } },
-      select: { fromKm: true, toKm: true },
-    }),
-    db.seatReservation.findMany({
-      where: {
-        scheduleId: tripId,
-        seatTemplate: { seatNumber },
-        OR: [
-          { status: { in: ["LOCKED", "PAYMENT_PENDING"] as ReservationStatus[] }, lockedUntil: { gt: now }, ...(options.ignoreUserId ? { lockedByUserId: { not: options.ignoreUserId } } : {}) },
-          { status: "BOOKED", booking: { is: { status: { in: [...blockingBookingStatuses] }, ...(options.ignoreBookingId ? { id: { not: options.ignoreBookingId } } : {}) } } },
-        ],
-      },
-      select: { fromKm: true, toKm: true, lockedByUserId: true, status: true, lockedUntil: true },
-    }),
-    db.seat.findFirst({
-      where: { tripId, seatNumber, status: { in: ["BOOKED", "LOCKED"] }, ...(options.ignoreBookingId ? { bookingId: { not: options.ignoreBookingId } } : {}) },
-      select: { status: true, lockedUntil: true, booking: { select: { status: true } } },
-    }),
-  ]);
+  // Transaction clients use one PostgreSQL connection. Keep these reads sequential
+  // so node-postgres never receives overlapping queries on that connection.
+  const bookingSeats = await db.bookingSeat.findMany({
+    where: { tripId, seatNumber, booking: { status: { in: [...blockingBookingStatuses] }, ...(options.ignoreBookingId ? { id: { not: options.ignoreBookingId } } : {}) } },
+    select: { fromKm: true, toKm: true },
+  });
+  const reservations = await db.seatReservation.findMany({
+    where: {
+      scheduleId: tripId,
+      seatTemplate: { seatNumber },
+      OR: [
+        { status: { in: ["LOCKED", "PAYMENT_PENDING"] as ReservationStatus[] }, lockedUntil: { gt: now }, ...(options.ignoreUserId ? { lockedByUserId: { not: options.ignoreUserId } } : {}) },
+        { status: "BOOKED", booking: { is: { status: { in: [...blockingBookingStatuses] }, ...(options.ignoreBookingId ? { id: { not: options.ignoreBookingId } } : {}) } } },
+      ],
+    },
+    select: { fromKm: true, toKm: true, lockedByUserId: true, status: true, lockedUntil: true },
+  });
+  const legacy = await db.seat.findFirst({
+    where: { tripId, seatNumber, status: { in: ["BOOKED", "LOCKED"] }, ...(options.ignoreBookingId ? { bookingId: { not: options.ignoreBookingId } } : {}) },
+    select: { status: true, lockedUntil: true, booking: { select: { status: true } } },
+  });
   const blockers: SeatBlocker[] = [
     ...bookingSeats.map((row) => ({ fromKm: row.fromKm === null ? null : Number(row.fromKm), toKm: row.toKm === null ? null : Number(row.toKm), kind: "BOOKED" as const })),
     ...reservations.filter((row) => row.lockedByUserId !== options.ignoreUserId).map((row) => ({ fromKm: row.fromKm === null ? null : Number(row.fromKm), toKm: row.toKm === null ? null : Number(row.toKm), kind: row.status === "BOOKED" ? "BOOKED" as const : "HELD" as const, expiresAt: row.status === "BOOKED" ? null : row.lockedUntil })),
