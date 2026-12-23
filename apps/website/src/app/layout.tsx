@@ -11,6 +11,9 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Rajveer Travels",
   description: "Book bus tickets across India with Rajveer Travels",
+  verification: {
+    google: "24VweNXJWkTt7Qx2sNEf2Nz-4h_2Zp8SAxtJj7S3kmc",
+  },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
