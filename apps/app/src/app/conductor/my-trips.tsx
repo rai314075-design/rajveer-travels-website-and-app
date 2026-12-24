@@ -37,7 +37,7 @@ export default function MyTripsScreen() {
   return <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
     <Heading>My Trips</Heading>
     {query.isError ? <Notice tone="error">{query.error instanceof Error ? query.error.message : "Could not load trips."}</Notice> : null}
-    {query.data ? <Text style={{ color: colors.brand700, fontSize: 18, fontWeight: "800" }}>Assigned trips: {query.data.totalCount}</Text> : null}
+    {query.data ? <Card style={{ backgroundColor: colors.green700 }}><Text style={{ color: colors.white, fontSize: 14, fontWeight: "600" }}>Assigned trips</Text><Text style={{ color: colors.white, fontSize: 28, fontWeight: "800" }}>{query.data.totalCount}</Text></Card> : null}
     {groups ? Object.entries(groups).map(([title, trips]) => <View key={title} style={{ gap: 8 }}><Heading style={{ fontSize: 20 }}>{title} ({trips.length})</Heading>{trips.map((trip) => <Pressable key={trip.id} onPress={() => router.push(`/conductor/my-trips/${encodeURIComponent(trip.id)}`)}><Card style={{ gap: 7 }}><View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}><Text style={{ flex: 1, color: colors.gray950, fontWeight: "700" }}>{trip.route.source} → {trip.route.destination}</Text><Badge label={`Bus ${trip.bus.busNumber}`} tone="brand" /></View><Text style={{ color: colors.gray600 }}>{formatDateTime(trip.departureTime)} · {trip.bookingCount} bookings</Text><CheckingLabel trip={trip} /></Card></Pressable>)}</View>) : null}
     {query.data?.totalCount === 0 ? <Notice tone="info">No trips have been assigned to you.</Notice> : null}
   </Screen>;
