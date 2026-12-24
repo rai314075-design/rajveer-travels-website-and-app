@@ -15,11 +15,18 @@ async function sendPush(userId: string, title: string, message: string, link?: s
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(devices.map((device) => ({ to: device.token, title, body: message, data: link ? { link } : {}, sound: "default" }))),
     });
-    if (!response.ok) return;
+    if (!response.ok) {
+      console.error("Expo push delivery failed:", `${response.status} ${response.statusText}`);
+      return;
+    }
     const body = await response.json().catch(() => null) as { data?: Array<{ status?: string; details?: { error?: string } }> } | null;
+    for (const ticket of body?.data ?? []) {
+      if (ticket.status === "error") console.error("Expo push delivery failed:", ticket.details?.error ?? "Unknown Expo push error");
+    }
     const invalid = (body?.data ?? []).flatMap((ticket, index) => ticket.status === "error" && ticket.details?.error === "DeviceNotRegistered" ? [devices[index]?.token].filter((token): token is string => Boolean(token)) : []);
     if (invalid.length) await PushToken.deleteMany({ token: { $in: invalid } });
   } catch (error) {
+    console.error("Push notification delivery failed:", error instanceof Error ? error.message : String(error));
     logRedactedError("Push notification delivery failed", error);
   }
 }

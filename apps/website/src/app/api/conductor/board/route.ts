@@ -6,10 +6,10 @@ import { isConductor } from "@/lib/isConductor";
 import { BoardingConflictError, boardSeatsAtomically, getBoardingState } from "@/lib/boarding";
 import { logRedactedError } from "@rajveer/shared";
 import { isValidRecordId } from "@/lib/recordId";
-import { isWithinConductorPassengerWindow } from "@/lib/todaysPassengers";
 import { hasAllowedMutationOrigin } from "@/lib/mutationOrigin";
 import { ticketScanIpLimiter, ticketScanUserLimiter } from "@/lib/rate-limiter";
 import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
+import { getCheckingWindow, getCheckingWindowMessage, getCheckingWindowState } from "@rajveer/shared";
 
 const boardSchema = z.object({ bookingId: z.string().trim().refine(isValidRecordId, "Invalid booking ID"), seatNumber: z.string().trim().min(1).max(20).optional(), stopDistanceKm: z.number().nonnegative() });
 
@@ -33,8 +33,15 @@ export async function POST(req: NextRequest) {
     },
   });
   if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
-  if (guard.user.role !== "SUPER_ADMIN" && !guard.user.assignedBusIds.includes(booking.trip.busId)) return NextResponse.json({ error: "This booking is not assigned to this conductor." }, { status: 403 });
-  if (!isWithinConductorPassengerWindow(booking.trip.departureTime)) return NextResponse.json({ error: "Ticket is outside the conductor boarding window." }, { status: 409 });
+  const busAssigned = guard.user.assignedBusIds.includes(booking.trip.busId);
+  const tripAssigned = guard.user.role !== "SUPER_ADMIN" && !busAssigned
+    ? await prisma.tripConductor.findUnique({ where: { tripId_conductorId: { tripId: booking.trip.id, conductorId: guard.user.id } }, select: { id: true } })
+    : null;
+  if (guard.user.role !== "SUPER_ADMIN" && !busAssigned && !tripAssigned) return NextResponse.json({ error: "This booking is not assigned to this conductor." }, { status: 403 });
+  const checkingWindow = getCheckingWindow(booking.trip.departureTime);
+  if (!checkingWindow) logRedactedError(`Trip ${booking.trip.id} has no valid departure date-time for ticket checking`, new Error("Invalid departure date-time"));
+  const checkingState = getCheckingWindowState(checkingWindow);
+  if (checkingState !== "open") return NextResponse.json({ error: getCheckingWindowMessage(checkingWindow, checkingState), ...(checkingWindow ? { opensAt: checkingWindow.opensAt.toISOString(), closesAt: checkingWindow.closesAt.toISOString() } : {}) }, { status: 409 });
   if (booking.paymentStatus !== "PAID" || booking.payment?.status !== "PAID") return NextResponse.json({ error: "Ticket is unpaid." }, { status: 409 });
   if (!booking.bookingCode) return NextResponse.json({ error: "Ticket code is unavailable." }, { status: 409 });
   if (booking.status !== "CONFIRMED" && booking.status !== "BOARDED") return NextResponse.json({ error: "Ticket is not confirmed." }, { status: 409 });

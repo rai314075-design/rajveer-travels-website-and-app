@@ -137,6 +137,8 @@ model User {
   ownedRoutes         Route[]              @relation("RouteOwner")
   ownedVehicles       Vehicle[]            @relation("VehicleOwner")
   conductorBuses      BusConductor[]
+  assignedTrips       TripConductor[]       @relation("TripConductorUser")
+  tripsAssignedBy     TripConductor[]       @relation("TripConductorAssigner")
   notificationChannel NotificationChannel?
   createdAt           DateTime             @default(now())
   bookings            Booking[]
@@ -304,6 +306,7 @@ model Trip {
   vehicle       Vehicle?            @relation(fields: [vehicleId], references: [id])
   journeyState  TripJourneyState?
   journeyEvents TripStatusHistory[]
+  conductors    TripConductor[]
   minPrice      Decimal?            @db.Decimal(10, 2)
   pricePerKm    Decimal?            @db.Decimal(10, 2)
   minimumFare   Decimal?            @db.Decimal(10, 2)
@@ -312,6 +315,20 @@ model Trip {
 
   @@index([travelDate])
   @@index([routeId, travelDate])
+}
+
+model TripConductor {
+  id           String   @id @default(cuid())
+  tripId       String
+  conductorId  String
+  assignedById String?
+  createdAt    DateTime @default(now())
+  trip         Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  conductor    User     @relation("TripConductorUser", fields: [conductorId], references: [id], onDelete: Cascade)
+  assignedBy   User?    @relation("TripConductorAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@unique([tripId, conductorId])
+  @@index([conductorId, createdAt])
 }
 
 model Seat {

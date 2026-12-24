@@ -12,6 +12,8 @@ export default function ConductorLayout() {
       }}
     >
       <Stack.Screen name="index" options={{ title: "Conductor dashboard" }} />
+      <Stack.Screen name="my-trips" options={{ title: "My Trips" }} />
+      <Stack.Screen name="my-trips/[id]" options={{ title: "Trip details" }} />
       <Stack.Screen name="trips/[id]" options={{ title: "Passenger list" }} />
       <Stack.Screen name="scan" options={{ title: "Scan ticket" }} />
     </Stack>

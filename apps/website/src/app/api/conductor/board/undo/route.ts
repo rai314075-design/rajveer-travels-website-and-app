@@ -19,9 +19,13 @@ export async function POST(request: NextRequest) {
   if (limited) return limited;
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid boarding undo request." }, { status: 400 });
-  const booking = await prisma.booking.findUnique({ where: { id: parsed.data.bookingId }, select: { id: true, trip: { select: { busId: true } } } });
+  const booking = await prisma.booking.findUnique({ where: { id: parsed.data.bookingId }, select: { id: true, trip: { select: { id: true, busId: true } } } });
   if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
-  if (guard.user.role !== "SUPER_ADMIN" && !guard.user.assignedBusIds.includes(booking.trip.busId)) return NextResponse.json({ error: "This booking is not assigned to this conductor." }, { status: 404 });
+  const busAssigned = guard.user.assignedBusIds.includes(booking.trip.busId);
+  const tripAssigned = guard.user.role !== "SUPER_ADMIN" && !busAssigned
+    ? await prisma.tripConductor.findUnique({ where: { tripId_conductorId: { tripId: booking.trip.id, conductorId: guard.user.id } }, select: { id: true } })
+    : null;
+  if (guard.user.role !== "SUPER_ADMIN" && !busAssigned && !tripAssigned) return NextResponse.json({ error: "This booking is not assigned to this conductor." }, { status: 404 });
 
   const now = new Date();
   try {

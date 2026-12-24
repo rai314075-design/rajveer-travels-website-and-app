@@ -53,6 +53,7 @@ export default function Notifications() {
           onPress={() => {
             if (!item.read) markRead.mutate({ id: item._id });
             if (item.link?.startsWith('/ticket/')) router.push(item.link as '/ticket/[id]');
+            if (item.link?.startsWith('/conductor/my-trips/')) router.push(item.link as '/conductor/my-trips/[id]');
           }}
           style={{
             backgroundColor: item.read ? colors.white : colors.brand50, borderRadius: 12, padding: 14, gap: 4,

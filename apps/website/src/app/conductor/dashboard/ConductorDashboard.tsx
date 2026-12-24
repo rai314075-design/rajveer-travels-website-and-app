@@ -182,7 +182,7 @@ export default function ConductorDashboard() {
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-3 py-5 sm:px-6 sm:py-8">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">Boarding control</p><h1 className="mt-1 text-2xl font-bold text-gray-950">Conductor dashboard</h1></div>
+        <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">Boarding control</p><h1 className="mt-1 text-2xl font-bold text-gray-950">Conductor dashboard</h1><a href="/conductor/my-trips" className="mt-2 inline-block text-sm font-semibold text-brand-700 underline">My Trips</a></div>
         <div className="flex flex-wrap items-center gap-4"><a href="/settings" className="rounded-lg border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-700 transition hover:bg-brand-50">Back to my account</a><a href="/" className="text-sm font-semibold text-brand-700">View Rajveer Travels</a><form method="post" action="/api/logout"><button type="submit" className="text-sm font-semibold text-gray-600">Sign out</button></form></div>
       </header>
       <a href="/conductor/todays-passengers" className="inline-flex rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white">Open per-seat passenger list</a>

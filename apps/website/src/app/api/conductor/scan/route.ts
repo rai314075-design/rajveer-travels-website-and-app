@@ -3,12 +3,12 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { isConductor } from "@/lib/isConductor";
 import { verifyTicketQr } from "@/lib/ticket";
-import { isWithinConductorPassengerWindow } from "@/lib/todaysPassengers";
 import { ticketScanIpLimiter, ticketScanUserLimiter } from "@/lib/rate-limiter";
 import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
 import { logRedactedError } from "@rajveer/shared";
 import { getBoardingState } from "@/lib/boarding";
 import { hasAllowedMutationOrigin } from "@/lib/mutationOrigin";
+import { getCheckingWindow, getCheckingWindowMessage, getCheckingWindowState } from "@rajveer/shared";
 
 const scanSchema = z.object({ token: z.string().trim().min(1).max(4096), stopDistanceKm: z.number().nonnegative() });
 
@@ -56,14 +56,23 @@ export async function POST(req: NextRequest) {
         ? savedSeatNumbers.seatNumbers.filter((seat): seat is string => typeof seat === "string")
         : []
     : [];
+  const tripAssignment = booking && guard.user.role !== "SUPER_ADMIN" && !guard.user.assignedBusIds.includes(booking.trip.busId)
+    ? await prisma.tripConductor.findUnique({ where: { tripId_conductorId: { tripId: booking.tripId, conductorId: guard.user.id } }, select: { id: true } })
+    : null;
+  const busAssigned = booking && guard.user.assignedBusIds.includes(booking.trip.busId);
+  const tripAssigned = Boolean(tripAssignment);
+  const checkingWindow = booking ? getCheckingWindow(booking.trip.departureTime) : null;
+  const checkingState = checkingWindow ? getCheckingWindowState(checkingWindow) : "invalid" as const;
+  if (booking && !checkingWindow) logRedactedError(`Trip ${booking.tripId} has no valid departure date-time for ticket checking`, new Error("Invalid departure date-time"));
+  const outsideWindow = checkingState === "before" || checkingState === "closed" || checkingState === "invalid";
   const reason = !booking ? "Ticket not found"
-    : guard.user.role !== "SUPER_ADMIN" && !guard.user.assignedBusIds.includes(booking.trip.busId) ? "Ticket is for a different assigned bus"
+    : guard.user.role !== "SUPER_ADMIN" && !busAssigned && !tripAssigned ? "Ticket is for a different assigned bus"
     : payload && (
       payload.tripId !== booking.tripId ||
       payload.ticketCode !== booking.bookingCode ||
       [...payload.seatNumbers].sort().join("|") !== currentSeatNumbers.sort().join("|")
     ) ? "QR ticket details do not match this booking"
-    : booking && !isWithinConductorPassengerWindow(booking.trip.departureTime) ? "Ticket is outside the conductor boarding window"
+    : booking && outsideWindow ? getCheckingWindowMessage(checkingWindow, checkingState)
     : booking && ["CANCELLED", "REFUNDED", "EXPIRED"].includes(booking.status) ? `Ticket is ${booking.status.toLowerCase()}`
     : booking && (booking.paymentStatus !== "PAID" || booking.payment?.status !== "PAID") ? "Ticket is unpaid"
     : booking && !booking.bookingCode ? "Ticket code is unavailable"
@@ -90,7 +99,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (reason || !booking) {
-    return NextResponse.json({ valid: false, reason: reason ?? "Ticket not found" });
+    return NextResponse.json({ valid: false, reason: reason ?? "Ticket not found", ...(booking && outsideWindow ? { opensAt: checkingWindow?.opensAt.toISOString() ?? null, closesAt: checkingWindow?.closesAt.toISOString() ?? null } : {}) });
   }
 
   const boardingState = getBoardingState({ seatNumbers: currentSeatNumbers, records: booking.boardingRecords, legacyStatus: booking.status, legacyBoardedAt: booking.boardedAt, legacyBoardedBy: booking.boardedBy });

@@ -52,6 +52,7 @@ function CancellationPushNavigation() {
     const tapped = Notifications.addNotificationResponseReceivedListener((response) => {
       const link = response.notification.request.content.data?.link;
       if (typeof link === 'string' && link.startsWith('/ticket/')) router.push(link as '/ticket/[id]');
+      if (typeof link === 'string' && link.startsWith('/conductor/my-trips/')) router.push(link as '/conductor/my-trips/[id]');
       void queryClient.invalidateQueries({ queryKey: ['bookings'] });
       void queryClient.invalidateQueries({ queryKey: ['tickets'] });
     });

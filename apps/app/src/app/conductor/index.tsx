@@ -52,6 +52,7 @@ export default function ConductorDashboardScreen() {
       <Text style={{ color: colors.brand700, fontSize: 12, fontWeight: "700", letterSpacing: 1.5 }}>BOARDING CONTROL</Text>
       <Heading>Welcome, {user?.name}</Heading>
       <Button title="Back to my account" variant="outline" onPress={() => router.replace("/(tabs)")} />
+      {user?.role === "CONDUCTOR" ? <Button title="My Trips" variant="outline" onPress={() => router.push("/conductor/my-trips")} /> : null}
       <Button title="Sign out" variant="outline" onPress={() => void signOut()} />
       <Text style={{ color: colors.gray600 }}>Trips from 3 hours before to 2 hours after departure.</Text>
       {query.isError ? <Notice tone="error">{query.error instanceof Error ? query.error.message : "Could not load trips."}</Notice> : null}
