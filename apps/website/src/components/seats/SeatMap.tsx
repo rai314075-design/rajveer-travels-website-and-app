@@ -157,9 +157,9 @@ export function SeatMap({
 
   return (
     <div className="min-w-0 space-y-4 rounded-xl bg-white p-3 shadow sm:p-6">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-2 sm:items-center">
-        <h2 className="text-xl font-bold">Select Your Seats</h2>
-        <span className="text-sm text-gray-500">{remainingSeats === null ? "Loading availability..." : `${remainingSeats} remaining · ${selectedSeats.length} selected`}</span>
+      <div className="mb-4 flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+        <h2 className="text-lg font-bold sm:text-xl">Select Your Seats</h2>
+        <span className="text-xs text-gray-500 sm:text-sm">{remainingSeats === null ? "Loading availability..." : `${remainingSeats} remaining · ${selectedSeats.length} selected`}</span>
       </div>
       <SeatLegend />
 
@@ -189,7 +189,7 @@ export function SeatMap({
         )}
       </div>
 
-      <div className="max-w-full overflow-x-auto pb-2">
+      <div className="max-w-full overflow-x-auto overscroll-x-contain pb-2">
         <SeatDeck
           deck={activeDeck}
           seats={seats}

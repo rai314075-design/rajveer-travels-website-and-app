@@ -27,9 +27,9 @@ export function Seat({ seat, state, onClick }: SeatProps) {
       style={{
         gridColumn: `${seat.xPosition + 1} / span ${seat.colSpan}`,
         gridRow: `${seat.yPosition + 1} / span ${seat.rowSpan}`,
-        width: horizontalSleeper ? "72px" : "36px",
-        height: seat.type === "SLEEPER" && !horizontalSleeper ? "72px" : "36px",
-        minWidth: horizontalSleeper ? "72px" : "36px",
+        width: horizontalSleeper ? "calc(var(--seat-cell) * 2)" : "var(--seat-cell)",
+        height: seat.type === "SLEEPER" && !horizontalSleeper ? "calc(var(--seat-cell) * 2)" : "var(--seat-cell)",
+        minWidth: horizontalSleeper ? "calc(var(--seat-cell) * 2)" : "var(--seat-cell)",
       }}
       title={`${seat.seatNumber} - ${state === "partial" ? "partially available" : state}${seat.genderRestriction === "FEMALE" ? " - ladies only" : ""}`}
     >
