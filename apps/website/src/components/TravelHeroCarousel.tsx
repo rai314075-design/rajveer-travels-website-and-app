@@ -10,6 +10,13 @@ const scenes = [
   { title: "Your next stop is closer", sky: "#E6E2EF", sun: "#F3C889", hillBack: "#A9A6B9", hillFront: "#71798A", road: "#F7EBD7", place: "CITY TO CITY" },
 ];
 
+const slogans = [
+  { en: "Good journeys start right here.", hi: "हर सफ़र की शुरुआत यहीं से।", subEn: "Comfortable rides, trusted operators, and a smoother way to get where you’re going.", subHi: "आरामदायक बसें खोजें और भरोसे के साथ अपनी मंज़िल तक पहुँचें।" },
+  { en: "The road ahead looks brighter.", hi: "आगे का रास्ता और भी ख़ास है।", subEn: "Settle in, relax, and enjoy a more comfortable way to travel.", subHi: "आराम से बैठें और अपने सफ़र का आनंद लें।" },
+  { en: "Make the journey part of the getaway.", hi: "सफ़र को भी छुट्टी का हिस्सा बनाएँ।", subEn: "Find a comfortable ride and enjoy the sights along the way.", subHi: "आरामदायक सफ़र चुनें और रास्ते के नज़ारों का आनंद लें।" },
+  { en: "Your next stop is within reach.", hi: "आपकी अगली मंज़िल अब पास है।", subEn: "Find a bus, choose your seat, and get moving with confidence.", subHi: "बस खोजें, अपनी सीट चुनें और भरोसे के साथ निकलें।" },
+];
+
 function TravelScene({ index }: { index: number }) {
   const scene = scenes[index];
   return (
@@ -38,28 +45,35 @@ function TravelScene({ index }: { index: number }) {
   );
 }
 
-export default function TravelHeroCarousel() {
+export default function TravelHeroCarousel({ hindi }: { hindi: boolean }) {
   const [active, setActive] = useState(0);
+  const slogan = slogans[active];
 
   useEffect(() => {
     const timer = window.setInterval(() => setActive((current) => (current + 1) % scenes.length), 4000);
     return () => window.clearInterval(timer);
   }, []);
 
-  const previous = () => setActive((current) => (current - 1 + scenes.length) % scenes.length);
-  const next = () => setActive((current) => (current + 1) % scenes.length);
-
   return (
-    <div className="relative min-h-[300px] min-w-0 overflow-hidden rounded-2xl sm:min-h-[380px] lg:min-h-[420px]">
-      <div aria-hidden={active !== 0} className={`absolute inset-0 transition-opacity duration-700 ${active === 0 ? "opacity-100" : "pointer-events-none opacity-0"}`}><TravelHeroArtwork /></div>
-      {scenes.slice(1).map((_, offset) => {
-        const index = offset + 1;
-        return <div key={index} aria-hidden={active !== index} className={`absolute inset-0 transition-opacity duration-700 ${active === index ? "opacity-100" : "pointer-events-none opacity-0"}`}><TravelScene index={index} /></div>;
-      })}
-      <div role="group" aria-label="Homepage travel pictures" className="absolute left-4 top-4 z-10 flex items-center gap-2 rounded-full border border-white/70 bg-white/95 p-1.5 shadow-md sm:left-5 sm:top-5">
-        <button type="button" onClick={previous} aria-label="Previous picture" className="flex h-8 w-8 items-center justify-center rounded-full text-lg text-gray-700 transition hover:bg-orange-50 hover:text-brand-700">‹</button>
-        {scenes.map((scene, index) => <button key={scene.place} type="button" onClick={() => setActive(index)} aria-label={`Show picture ${index + 1}: ${scene.title}`} aria-current={active === index ? "true" : undefined} className={`h-2.5 rounded-full transition-all ${active === index ? "w-6 bg-brand-600" : "w-2.5 bg-gray-300 hover:bg-gray-400"}`} />)}
-        <button type="button" onClick={next} aria-label="Next picture" className="flex h-8 w-8 items-center justify-center rounded-full text-lg text-gray-700 transition hover:bg-orange-50 hover:text-brand-700">›</button>
+    <div className="grid min-w-0 gap-7 lg:grid-cols-[0.92fr_1.08fr] lg:items-center lg:gap-8">
+      <div className="min-w-0 px-1 py-3 sm:px-3 lg:py-8">
+        <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-700">Rajveer Travels · Your journey, made easier</p>
+        <h1 className="mt-5 max-w-xl font-serif text-4xl font-bold leading-[1.04] tracking-tight text-[#242321] sm:text-5xl lg:text-6xl">{hindi ? slogan.hi : slogan.en}</h1>
+        <p className="mt-5 max-w-lg text-base leading-7 text-[#68645E] sm:text-lg">{hindi ? slogan.subHi : slogan.subEn}</p>
+        <div className="mt-6 flex flex-wrap gap-2.5 text-xs font-semibold text-[#514C46] sm:mt-8 sm:gap-3">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#EADFD1] bg-white px-3.5 py-2.5"><span className="h-2 w-2 rounded-full bg-orange-500" />Trusted operators</span>
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#EADFD1] bg-white px-3.5 py-2.5"><span className="font-bold text-brand-700">↔</span>Easy booking</span>
+        </div>
+      </div>
+      <div className="relative min-h-[300px] min-w-0 overflow-hidden rounded-2xl sm:min-h-[380px] lg:min-h-[420px]">
+        <div aria-hidden={active !== 0} className={`absolute inset-0 transition-opacity duration-700 ${active === 0 ? "opacity-100" : "pointer-events-none opacity-0"}`}><TravelHeroArtwork /></div>
+        {scenes.slice(1).map((_, offset) => {
+          const index = offset + 1;
+          return <div key={index} aria-hidden={active !== index} className={`absolute inset-0 transition-opacity duration-700 ${active === index ? "opacity-100" : "pointer-events-none opacity-0"}`}><TravelScene index={index} /></div>;
+        })}
+        <div aria-hidden="true" className="absolute left-4 top-4 z-10 flex items-center gap-2 rounded-full border border-white/70 bg-white/95 p-2 shadow-md sm:left-5 sm:top-5">
+          {scenes.map((scene, index) => <span key={scene.place} className={`h-2.5 rounded-full transition-all ${active === index ? "w-6 bg-brand-600" : "w-2.5 bg-gray-300"}`} />)}
+        </div>
       </div>
     </div>
   );

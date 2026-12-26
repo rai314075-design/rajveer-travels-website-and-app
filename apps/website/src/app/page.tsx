@@ -24,22 +24,7 @@ export default async function HomePage() {
     <main className="min-w-0 bg-[#F8F7F3] pb-12 text-[#242321]">
       <section className="mx-auto max-w-7xl px-4 pb-10 pt-6 sm:px-6 sm:pb-14 sm:pt-8 lg:px-8">
         <div className="rounded-[28px] border border-[#EADFD1] bg-gradient-to-br from-[#FFF9EF] to-[#F4EEE5] p-4 sm:p-7 lg:p-8">
-          <div className="grid min-w-0 gap-7 lg:grid-cols-[0.92fr_1.08fr] lg:items-center lg:gap-8">
-            <div className="min-w-0 px-1 py-3 sm:px-3 lg:py-8">
-              <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-700">Rajveer Travels · Your journey, made easier</p>
-              <h1 className="mt-5 max-w-xl font-serif text-4xl font-bold leading-[1.04] tracking-tight text-[#242321] sm:text-5xl lg:text-6xl">
-                {hindi ? "हर सफ़र, आराम से शुरू करें।" : "Good journeys start right here."}
-              </h1>
-              <p className="mt-5 max-w-lg text-base leading-7 text-[#68645E] sm:text-lg">
-                {hindi ? "भारत भर में बसें खोजें, अपनी पसंदीदा सीट चुनें और भरोसे के साथ सफ़र करें।" : "Comfortable rides, trusted operators, and a smoother way to get where you’re going."}
-              </p>
-              <div className="mt-6 flex flex-wrap gap-2.5 text-xs font-semibold text-[#514C46] sm:mt-8 sm:gap-3">
-                <span className="inline-flex items-center gap-2 rounded-full border border-[#EADFD1] bg-white px-3.5 py-2.5"><span className="h-2 w-2 rounded-full bg-orange-500" />Trusted operators</span>
-                <span className="inline-flex items-center gap-2 rounded-full border border-[#EADFD1] bg-white px-3.5 py-2.5"><span className="font-bold text-brand-700">↔</span>Easy booking</span>
-              </div>
-            </div>
-            <TravelHeroCarousel />
-          </div>
+          <TravelHeroCarousel hindi={hindi} />
 
           <form action="/search" method="GET" className="relative z-10 mx-auto mt-5 grid w-full max-w-6xl gap-3 rounded-2xl border border-[#EADFD1] bg-white p-4 shadow-[0_14px_38px_rgba(80,55,30,0.12)] sm:p-5 lg:-mt-1 lg:grid-cols-[1fr_auto_1fr_1fr_auto] lg:items-center lg:gap-4 lg:rounded-[24px] lg:px-6 lg:py-5">
             {stopsSearchEnabled && <input type="hidden" name="stopsSearch" value="1" />}
