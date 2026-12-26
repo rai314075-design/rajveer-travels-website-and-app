@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { BusSearchResults } from "./BusSearchResults";
 import { findStopsJourney, segmentDuration } from "@/lib/stopsSearch";
+import { createPerfTiming } from "@/lib/perfTiming";
 
 async function mapWithConcurrency<T, R>(items: T[], concurrency: number, callback: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
@@ -38,9 +39,10 @@ export default async function SearchPage({
   const canBook = Boolean(user?.phoneVerified && user?.emailVerified);
 
   const now = new Date();
+  const perf = createPerfTiming("/search");
   const stopsSearchEnabled = process.env.NEXT_PUBLIC_ENABLE_STOPS_SEARCH === "true" && (searchParams.stopsSearch === undefined || searchParams.stopsSearch === "1");
 
-  const candidateTrips = await prisma.trip.findMany({
+  const candidateTrips = await perf.db("trip.findMany", () => prisma.trip.findMany({
     where: {
       ...(date && {
         travelDate: {
@@ -97,7 +99,7 @@ export default async function SearchPage({
       },
     },
     orderBy: { departureTime: "asc" },
-  });
+  }));
   const selectedCandidates = stopsSearchEnabled && source && destination
     ? candidateTrips.filter((trip) => findStopsJourney(trip, source, destination))
     : candidateTrips;
@@ -108,12 +110,12 @@ export default async function SearchPage({
     const fromKm = from ? Number(from.distanceFromStartKm) : 0;
     const toKm = to ? Number(to.distanceFromStartKm) : Math.max(1, ...trip.bus.routePoints.map((point) => Number(point.distanceFromStartKm)));
     const seatNumbers = [...new Set(trip.seats.map((seat) => seat.seatNumber))];
-    const availableForStretch = toKm > fromKm ? await getSeatAvailabilityByNumber(trip.id, seatNumbers, fromKm, toKm) : new Map<string, boolean>();
+    const availableForStretch = toKm > fromKm ? await getSeatAvailabilityByNumber(trip.id, seatNumbers, fromKm, toKm, undefined, perf.db) : new Map<string, boolean>();
     const availableSeats = [...availableForStretch.values()].filter(Boolean).length;
     let availableFromSuggestion: string | null = null;
     if (availableSeats === 0 && destination) {
       for (const point of trip.bus.routePoints.filter((point) => point.type === "PICKUP" && Number(point.distanceFromStartKm) > fromKm && Number(point.distanceFromStartKm) < toKm).sort((a, b) => Number(a.distanceFromStartKm) - Number(b.distanceFromStartKm))) {
-        const availableFromPoint = await getSeatAvailabilityByNumber(trip.id, seatNumbers, Number(point.distanceFromStartKm), toKm);
+        const availableFromPoint = await getSeatAvailabilityByNumber(trip.id, seatNumbers, Number(point.distanceFromStartKm), toKm, undefined, perf.db);
         if ([...availableFromPoint.values()].some(Boolean)) { availableFromSuggestion = point.city; break; }
       }
     }
@@ -149,6 +151,7 @@ export default async function SearchPage({
       })).values()]
     : [];
 
+  perf.finish();
   return (
     <section id="results" className="mx-auto min-h-[calc(100vh-80px)] max-w-5xl bg-gray-50 px-4 py-6 sm:px-6 sm:py-10">
       <header className="mb-6">

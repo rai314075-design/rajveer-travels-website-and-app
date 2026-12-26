@@ -5,6 +5,7 @@ import { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { isValidRecordId } from "@/lib/recordId";
 import { DEFAULT_BASE_FARE } from "@/lib/calculateFare";
+import { createPerfTiming } from "@/lib/perfTiming";
 
 interface TripData {
   id: string;
@@ -77,13 +78,15 @@ function formatTime(date: Date): string {
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
   if (!await getCustomSession()) return { title: "Log in to view trip | Rajveer Travels" };
   if (!isValidRecordId(params.id)) return { title: "Trip Not Found | Rajveer Travels" };
-  const trip = await prisma.trip.findUnique({
+  const perf = createPerfTiming("/trip/[id]:metadata");
+  const trip = await perf.db("trip.findUnique metadata", () => prisma.trip.findUnique({
     where: { id: params.id },
     select: {
       bus: { select: { operator: true, busNumber: true } },
       route: { select: { source: true, destination: true } },
     },
-  });
+  }));
+  perf.finish();
   if (!trip) return { title: "Trip Not Found" };
   return {
     title: `${trip.bus.operator} — ${trip.bus.busNumber} | ${trip.route.source} → ${trip.route.destination}`,
@@ -103,7 +106,8 @@ export default async function TripPage({ params, searchParams }: { params: { id:
   const searchedTo = searchParams.to ?? searchParams.destination;
 
   // Fetch trip data
-  const trip = await prisma.trip.findUnique({
+  const perf = createPerfTiming("/trip/[id]");
+  const trip = await perf.db("trip.findUnique", () => prisma.trip.findUnique({
     where: { id: tripId },
     select: {
       id: true,
@@ -150,7 +154,7 @@ export default async function TripPage({ params, searchParams }: { params: { id:
         },
       },
     },
-  });
+  }));
 
   if (!trip) notFound();
 
@@ -217,5 +221,6 @@ export default async function TripPage({ params, searchParams }: { params: { id:
         })),
   };
 
+  perf.finish();
   return <TripClient trip={tripData} userId={userId} phoneVerified={Boolean(sessionUser.phoneVerified)} tripId={tripId} />;
 }

@@ -3,19 +3,21 @@ import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import BookingHistoryClient from "@/components/BookingHistoryClient";
 import { expireBookingHold } from "@/lib/bookingPayment";
+import { createPerfTiming } from "@/lib/perfTiming";
 
 export default async function SettingsPage() {
+  const perf = createPerfTiming("/settings:my-bookings");
   const sessionUser = await getCustomSession();
   if (!sessionUser) redirect("/login");
 
-  const expiredBookings = await prisma.booking.findMany({
+  const expiredBookings = await perf.db("booking.findMany expired holds", () => prisma.booking.findMany({
     where: { userId: sessionUser.id, status: "PENDING", paymentStatus: "UNPAID", holdExpiresAt: { lte: new Date() } },
     select: { id: true },
     take: 100,
-  });
+  }));
   await Promise.all(expiredBookings.map((booking) => expireBookingHold(booking.id)));
 
-  const bookings = await prisma.booking.findMany({
+  const bookings = await perf.db("booking.findMany user history", () => prisma.booking.findMany({
     where: { userId: sessionUser.id, hiddenByUserAt: null },
     orderBy: { createdAt: "desc" },
     select: {
@@ -39,9 +41,10 @@ export default async function SettingsPage() {
       payment: { select: { status: true } },
       refundRequest: { select: { status: true } },
     },
-  });
+  }));
   const hasConductorAccess = sessionUser.role === "CONDUCTOR" || sessionUser.role === "SUPER_ADMIN";
 
+  perf.finish();
   return (
     <section className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
       <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand-700">Rajveer Travels</p>

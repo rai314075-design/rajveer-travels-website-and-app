@@ -5,6 +5,7 @@ import { ownedTripWhere } from "@/lib/ownership";
 import { isValidRecordId } from "@/lib/recordId";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { getCustomSession } from "@/lib/session";
+import { createPerfTiming } from "@/lib/perfTiming";
 export const dynamic = "force-dynamic";
 
 
@@ -20,7 +21,8 @@ export async function GET(
 ) {
   if (!await getCustomSession()) return NextResponse.json({ error: "Log in to view trip details." }, { status: 401 });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
-  const trip = await prisma.trip.findUnique({
+  const perf = createPerfTiming("/api/trips/[id]");
+  const trip = await perf.db("trip.findUnique", () => prisma.trip.findUnique({
     where: { id: params.id },
     select: {
       id: true,
@@ -101,7 +103,7 @@ export async function GET(
         },
       },
     },
-  });
+  }));
 
   if (!trip) {
     return NextResponse.json({ error: "Trip not found" }, { status: 404 });
@@ -111,7 +113,7 @@ export async function GET(
     trip.vehicle?.seatTemplates.map((template) => [template.seatNumber, template]) ?? [],
   );
   const { imageMetadata, ...busFields } = trip.bus;
-  return NextResponse.json({
+  const response = {
     ...trip,
     travelDate: trip.travelDate.toISOString(),
     departureTime: trip.departureTime.toISOString(),
@@ -132,7 +134,9 @@ export async function GET(
         yPosition: template?.yPosition,
       };
     }),
-  });
+  };
+  perf.finish();
+  return NextResponse.json(response);
 }
 
 /**

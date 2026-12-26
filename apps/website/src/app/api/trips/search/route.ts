@@ -6,6 +6,7 @@ import { logRedactedError } from "@rajveer/shared";
 import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 import { getCustomSession } from "@/lib/session";
 import { normalizeBusImageGallery } from "@rajveer/shared";
+import { createPerfTiming } from "@/lib/perfTiming";
 
 // ISR Configuration - revalidate every 60 seconds for trip searches
 export const revalidate = 60;
@@ -26,13 +27,14 @@ export async function GET(req: NextRequest) {
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return NextResponse.json({ error: "date must be YYYY-MM-DD" }, { status: 400 });
   }
+  const perf = createPerfTiming("/api/trips/search");
 
   try {
     // Use global Prisma pool for connection reuse in serverless
     const client = prisma;
 
     // Include seats so we can distinguish sold-out trips from tickets remaining.
-    const trips = await client.trip.findMany({
+    const trips = await perf.db("trip.findMany", () => client.trip.findMany({
       where: {
         ...(date && {
           travelDate: {
@@ -76,7 +78,7 @@ export async function GET(req: NextRequest) {
         seats: { select: { status: true, seatNumber: true } },
       },
       orderBy: { departureTime: "asc" },
-    });
+    }));
 
     const result = [];
     for (const trip of trips) {
@@ -88,12 +90,12 @@ export async function GET(req: NextRequest) {
       const shownFare = fromPoint && toPoint
         ? calculateFare(trip, fromPoint.id, toPoint.id, 1).farePerSeat
         : Math.max(DEFAULT_BASE_FARE, await calculateMinPrice(trip));
-      const availability = toKm > fromKm ? await getSeatAvailabilityByNumber(trip.id, seatNumbers, fromKm, toKm) : new Map<string, boolean>();
+      const availability = toKm > fromKm ? await getSeatAvailabilityByNumber(trip.id, seatNumbers, fromKm, toKm, undefined, perf.db) : new Map<string, boolean>();
       const availableSeats = [...availability.values()].filter(Boolean).length;
       let availableFromSuggestion: string | null = null;
       if (availableSeats === 0 && destination) {
         for (const point of trip.bus.routePoints.filter((item) => item.type === 'PICKUP' && Number(item.distanceFromStartKm) > fromKm && Number(item.distanceFromStartKm) < toKm)) {
-          const suggestions = await getSeatAvailabilityByNumber(trip.id, seatNumbers, Number(point.distanceFromStartKm), toKm);
+          const suggestions = await getSeatAvailabilityByNumber(trip.id, seatNumbers, Number(point.distanceFromStartKm), toKm, undefined, perf.db);
           const count = [...suggestions.values()].filter(Boolean).length;
           if (count > 0) { availableFromSuggestion = point.city; break; }
         }
@@ -135,8 +137,10 @@ export async function GET(req: NextRequest) {
       }
     });
     Object.entries(ipRate.headers).forEach(([key, value]) => response.headers.set(key, value));
+    perf.finish();
     return response;
   } catch (error) {
+    perf.finish();
     logRedactedError("Failed to load trips search data", error);
     return NextResponse.json({ error: "Unable to load trips search data" }, { status: 500 });
   }

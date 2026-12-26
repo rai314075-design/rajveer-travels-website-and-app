@@ -15,6 +15,7 @@ import { randomBytes } from "crypto";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { formatError } from "@/lib/formatError";
+import { createPerfTiming } from "@/lib/perfTiming";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ class BookingRequestError extends Error {
  */
 export const revalidate = 0;
 export async function GET(req: Request) {
+  const perf = createPerfTiming("/api/bookings [GET]");
   try {
     const sessionUser = await getCustomSession();
     if (!sessionUser) return NextResponse.json({ error: "Log in to view bookings" }, { status: 401 });
@@ -42,13 +44,13 @@ export async function GET(req: Request) {
       : null;
 
     const client = prisma;
-    const expiredBookings = await client.booking.findMany({
+    const expiredBookings = await perf.db("booking.findMany expired holds", () => client.booking.findMany({
       where: { userId: sessionUser.id, status: "PENDING", paymentStatus: "UNPAID", holdExpiresAt: { lte: new Date() } },
       select: { id: true },
       take: 100,
-    });
+    }));
     for (const booking of expiredBookings) await expireBookingHold(booking.id);
-    const rows = await client.booking.findMany({
+    const rows = await perf.db("booking.findMany user history", () => client.booking.findMany({
       where: {
         userId: sessionUser.id,
         hiddenByUserAt: null,
@@ -76,7 +78,7 @@ export async function GET(req: Request) {
           },
         },
       },
-    });
+    }));
     const jsonRows = toJsonRow(rows).map((booking) => {
       const bus = booking.trip.bus;
       const { images, imageMetadata, ...busFields } = bus;
@@ -89,10 +91,13 @@ export async function GET(req: Request) {
     if (status === "ALL") {
       // Keep the generic wrapper so other consumers aren't surprised by shape changes;
       // the frontend layer unwraps the array itself.
+      perf.finish();
       return NextResponse.json({ items: jsonRows }, { headers: { 'Cache-Control': 'private, no-cache, must-revalidate' } });
     }
+    perf.finish();
     return NextResponse.json(jsonRows, { headers: { 'Cache-Control': 'private, no-cache, must-revalidate' } });
   } catch (error) {
+    perf.finish();
     logRedactedError("Unable to load bookings", error);
     return NextResponse.json({ error: "Unable to load bookings" }, { status: 500 });
   }
