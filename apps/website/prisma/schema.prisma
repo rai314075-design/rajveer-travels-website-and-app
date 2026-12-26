@@ -315,6 +315,7 @@ model Trip {
 
   @@index([travelDate])
   @@index([routeId, travelDate])
+  @@index([isActive, departureTime])
 }
 
 model TripConductor {
