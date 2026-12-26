@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { RecaptchaVerifier, getAuth, signInWithPhoneNumber, type ConfirmationResult } from "firebase/auth";
-import { getApps, initializeApp } from "firebase/app";
+import { useRef, useState } from "react";
+import type { ConfirmationResult, RecaptchaVerifier as RecaptchaVerifierInstance } from "firebase/auth";
 import { useLanguage } from "@/components/LanguageProvider";
 import { logRedactedError } from "@rajveer/shared";
 
@@ -15,9 +14,15 @@ const firebaseConfig = {
 const hasFirebaseConfig = Object.values(firebaseConfig).every(
   (value) => typeof value === "string" && value.trim().length > 0
 );
-const firebaseApp = hasFirebaseConfig
-  ? getApps()[0] ?? initializeApp(firebaseConfig)
-  : null;
+async function loadFirebasePhoneAuth() {
+  const [firebase, phoneAuth] = await Promise.all([import("firebase/app"), import("firebase/auth")]);
+  const app = firebase.getApps()[0] ?? firebase.initializeApp(firebaseConfig);
+  return {
+    auth: phoneAuth.getAuth(app),
+    RecaptchaVerifier: phoneAuth.RecaptchaVerifier,
+    signInWithPhoneNumber: phoneAuth.signInWithPhoneNumber,
+  };
+}
 
 export type ProfileValues = {
   name: string;
@@ -47,7 +52,7 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
   const [emailCode, setEmailCode] = useState("");
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const confirmationResult = useRef<ConfirmationResult | null>(null);
-  const recaptchaVerifier = useRef<RecaptchaVerifier | null>(null);
+  const recaptchaVerifier = useRef<RecaptchaVerifierInstance | null>(null);
 
   function currentValues(): ProfileValues {
     return {
@@ -60,28 +65,6 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
       emailVerified: emailIsVerified,
     };
   }
-
-  // Initialize the invisible reCAPTCHA verifier once on mount so the
-  // grecaptcha script is loaded before the user requests phone OTP.
-  useEffect(() => {
-    if (typeof window === "undefined" || !firebaseApp) return;
-    try {
-      const auth = getAuth(firebaseApp);
-      if (!recaptchaVerifier.current) {
-        recaptchaVerifier.current = new RecaptchaVerifier(auth, "phone-recaptcha", {
-          size: "invisible",
-          callback: () => {
-            // reCAPTCHA solved — the verifier will be used by signInWithPhoneNumber.
-          },
-        });
-      }
-    } catch (error) {
-      logRedactedError("Failed to initialize Firebase phone verification", error);
-      setMessage(hindi
-        ? "फोन सत्यापन अभी उपलब्ध नहीं है। कृपया Firebase सेटिंग जांचें।"
-        : "Phone verification is unavailable. Please check the Firebase configuration.");
-    }
-  }, [firebaseApp, hindi]);
 
   async function saveProfile(event: React.FormEvent) {
     event.preventDefault();
@@ -116,10 +99,29 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
   }
 
   async function sendOtp() {
-    if (!firebaseApp) {
+    if (!hasFirebaseConfig) {
       setMessage(hindi
         ? "फोन सत्यापन अभी उपलब्ध नहीं है क्योंकि वेबसाइट पर Firebase कॉन्फ़िगर नहीं है।"
         : "Phone verification is unavailable because Firebase is not configured for this website.");
+      return;
+    }
+
+    let phoneAuth: Awaited<ReturnType<typeof loadFirebasePhoneAuth>>;
+    try {
+      phoneAuth = await loadFirebasePhoneAuth();
+      if (!recaptchaVerifier.current) {
+        recaptchaVerifier.current = new phoneAuth.RecaptchaVerifier(phoneAuth.auth, "phone-recaptcha", {
+          size: "invisible",
+          callback: () => {
+            // reCAPTCHA solved — the verifier will be used by signInWithPhoneNumber.
+          },
+        });
+      }
+    } catch (error) {
+      logRedactedError("Failed to initialize Firebase phone verification", error);
+      setMessage(hindi
+        ? "फोन सत्यापन अभी उपलब्ध नहीं है। कृपया Firebase सेटिंग जांचें।"
+        : "Phone verification is unavailable. Please check the Firebase configuration.");
       return;
     }
 
@@ -135,8 +137,7 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
     const data = await response.json().catch(() => ({ error: "Could not send phone verification code. Please try again." }));
     if (response.ok) {
       try {
-        const auth = getAuth(firebaseApp);
-        confirmationResult.current = await signInWithPhoneNumber(auth, data.phone || phoneValue, verifier);
+        confirmationResult.current = await phoneAuth.signInWithPhoneNumber(phoneAuth.auth, data.phone || phoneValue, verifier);
         setMessage(hindi ? "फोन पर सत्यापन कोड भेज दिया गया है।" : "Phone verification code sent.");
       } catch (error) {
         const firebaseCode = error && typeof error === "object" && "code" in error ? String(error.code) : "unknown-error";
@@ -262,7 +263,7 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
           <input id="phone" type="tel" value={phoneValue} onChange={(event) => { setPhoneValue(event.target.value); setPhoneIsVerified(event.target.value === phone ? phoneVerified : false); }} className="w-full border rounded-lg px-3 py-2" placeholder="Enter phone with country code" />
         )}
         {!otpSent && <p className="text-xs text-gray-500">{hindi ? "स्थिति:" : "Status:"} {phoneIsVerified && phoneValue === phone ? (hindi ? "सत्यापित" : "Verified") : (hindi ? "सत्यापित नहीं" : "Not verified")}</p>}
-        {(!otpSent && (!phoneIsVerified || phoneValue !== phone)) && <button type="button" onClick={sendOtp} className="text-sm font-medium text-brand-700">{hindi ? "फोन सत्यापन कोड भेजें" : "Send phone verification code"}</button>}
+        {(!otpSent && (!phoneIsVerified || phoneValue !== phone)) && <button type="button" onClick={sendOtp} className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-700">{hindi ? "फोन सत्यापन कोड भेजें" : "Send phone verification code"}</button>}
         {otpSent && (
           <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3">
             <p className="mb-2 text-sm font-medium text-gray-700">{hindi ? "OTP दर्ज करने के बाद सत्यापित करें" : "After entering the OTP, verify your phone"}</p>
