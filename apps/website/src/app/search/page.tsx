@@ -150,20 +150,38 @@ export default async function SearchPage({
     : [];
 
   return (
-    <section id="results" className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
-      <div className="mb-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">Rajveer Travels</p>
-        <h1 className="mt-2 text-3xl font-bold text-gray-950">Book a bus</h1>
-        <p className="mt-1 text-sm text-gray-500">Compare buses, choose your seat, and travel comfortably.</p>
+    <section id="results" className="min-h-[calc(100vh-80px)] bg-slate-50">
+      <div className="bg-gray-950 text-white">
+        <div className="mx-auto max-w-6xl px-4 py-9 sm:px-6 sm:py-12">
+          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-orange-300">Rajveer Travels · Your journey, your way</p>
+          <div className="mt-3 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Book a bus</h1>
+              <p className="mt-2 max-w-xl text-sm leading-6 text-gray-300 sm:text-base">Compare available services, find a comfortable departure, and choose your seat.</p>
+            </div>
+            {(source || destination || date) && <div className="flex flex-wrap gap-2 text-sm">
+              {source && <span className="rounded-full border border-white/15 bg-white/10 px-3 py-2"><span className="mr-2 text-orange-300">From</span>{source}</span>}
+              {destination && <span className="rounded-full border border-white/15 bg-white/10 px-3 py-2"><span className="mr-2 text-orange-300">To</span>{destination}</span>}
+              {date && <span className="rounded-full border border-white/15 bg-white/10 px-3 py-2"><span className="mr-2 text-orange-300">Date</span>{new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>}
+            </div>}
+          </div>
+          <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-white/10 pt-4 text-xs text-gray-300 sm:text-sm">
+            <span><span className="mr-2 text-orange-300">01</span>Compare buses</span>
+            <span><span className="mr-2 text-orange-300">02</span>Choose your seat</span>
+            <span><span className="mr-2 text-orange-300">03</span>Confirm your trip</span>
+          </div>
+        </div>
       </div>
 
+      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
       {!canBook && (
-        <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900 shadow-sm">
           {hindi ? "आप बस का समय, मार्ग, जानकारी और किराया देख सकते हैं। बुकिंग के लिए लॉग इन या रजिस्टर करें, Auth0 में ईमेल सत्यापित करें और प्रोफ़ाइल में फोन OTP सत्यापित करें।" : "You can view bus times, routes, details, and prices. To book a bus, log in or register, verify your Gmail in Auth0, and verify your phone with the OTP in your profile."}
         </div>
       )}
 
       <BusSearchResults trips={serializableTrips} source={source} destination={destination} date={date} seats={searchParams.seats} isLoggedIn={Boolean(user)} canBook={canBook} hindi={hindi} stopsSearchEnabled={stopsSearchEnabled} routeSuggestions={routeSuggestions} />
+      </div>
     </section>
   );
 }
