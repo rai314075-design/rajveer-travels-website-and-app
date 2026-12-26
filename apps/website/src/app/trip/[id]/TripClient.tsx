@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -9,9 +10,13 @@ import { clearSeatCart, setSeatCart, toggleSeat } from "@rajveer/shared";
 import type { BusImage } from "@rajveer/shared";
 import type { RootState } from "@rajveer/shared";
 import type { SeatState } from "@/types/seat";
-import { SeatMap } from "@/components/seats/SeatMap";
 import { BusPhotoGallery } from "@/components/BusPhotoGallery";
 import { bookingPhoneVerificationHref, clearBookingProgress, readBookingProgress, saveBookingProgress } from "@/lib/bookingProgress";
+
+const SeatMap = dynamic(() => import("@/components/seats/SeatMap").then((module) => module.SeatMap), {
+  ssr: false,
+  loading: () => <div className="min-h-64 rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-500">Loading seat map...</div>,
+});
 
 interface TripData {
   id: string;
@@ -95,8 +100,8 @@ export function TripClient({ trip, userId, phoneVerified, tripId }: { trip: Trip
     },
     refetchInterval: 20_000,
   });
-  const handleSeatSelect = (seatIds: string[]) => seatIds.forEach((seatTemplateId) => dispatch(toggleSeat({ tripId, seatTemplateId })));
-  const handleSeatDeselect = (seatIds: string[]) => seatIds.forEach((seatTemplateId) => dispatch(toggleSeat({ tripId, seatTemplateId })));
+  const handleSeatSelect = useCallback((seatIds: string[]) => seatIds.forEach((seatTemplateId) => dispatch(toggleSeat({ tripId, seatTemplateId }))), [dispatch, tripId]);
+  const handleSeatDeselect = useCallback((seatIds: string[]) => seatIds.forEach((seatTemplateId) => dispatch(toggleSeat({ tripId, seatTemplateId }))), [dispatch, tripId]);
   const chooseStretch = (stretch: { from: { city: string }; to: { city: string }; fromKm: number; toKm: number }) => {
     setActiveStretch({ fromKm: stretch.fromKm, toKm: stretch.toKm, fromCity: stretch.from.city, toCity: stretch.to.city });
     setInspectedSeat(null);

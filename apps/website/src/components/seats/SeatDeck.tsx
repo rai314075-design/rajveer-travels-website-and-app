@@ -18,7 +18,7 @@ export function SeatDeck({
   columns: number;
   rows: number;
   getSeatState: (seat: SeatState) => SeatVisualState;
-  onSeatClick: (seat: SeatState) => void;
+  onSeatClick: (seatId: string) => void;
 }) {
   const deckLabel = deck === "LOWER" ? "Lower deck" : "Upper deck";
   const deckSeats = seats.filter((seat) => seat.deck === deck);
@@ -46,7 +46,7 @@ export function SeatDeck({
             key={seat.seatTemplateId}
             seat={seat}
             state={getSeatState(seat)}
-            onClick={() => onSeatClick(seat)}
+            onClick={onSeatClick}
           />
         ))}
       </div>

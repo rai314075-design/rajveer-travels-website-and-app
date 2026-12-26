@@ -79,7 +79,10 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   if (!isValidRecordId(params.id)) return { title: "Trip Not Found | Rajveer Travels" };
   const trip = await prisma.trip.findUnique({
     where: { id: params.id },
-    include: { bus: true, route: true },
+    select: {
+      bus: { select: { operator: true, busNumber: true } },
+      route: { select: { source: true, destination: true } },
+    },
   });
   if (!trip) return { title: "Trip Not Found" };
   return {
@@ -102,16 +105,48 @@ export default async function TripPage({ params, searchParams }: { params: { id:
   // Fetch trip data
   const trip = await prisma.trip.findUnique({
     where: { id: tripId },
-    include: {
-      bus: { include: { routePoints: { orderBy: [{ type: "asc" }, { order: "asc" }] }, operatorInformation: true } },
-      route: true,
-      vehicle: { include: { seatTemplates: true } },
+    select: {
+      id: true,
+      travelDate: true,
+      departureTime: true,
+      arrivalTime: true,
+      fare: true,
+      bus: { select: {
+        operator: true,
+        busNumber: true,
+        description: true,
+        ownerPhone: true,
+        registrationNumber: true,
+        type: true,
+        amenities: true,
+        hasWifi: true,
+        hasChargingPoints: true,
+        images: true,
+        cancellationPolicy: true,
+        luggagePolicy: true,
+        boardingInstructions: true,
+        operatorInformation: { select: { supportPhone: true } },
+        routePoints: {
+          orderBy: [{ type: "asc" }, { order: "asc" }],
+          select: { id: true, type: true, name: true, city: true, address: true, distanceFromStartKm: true, distanceKm: true, fare: true, order: true, time: true },
+        },
+      } },
+      route: { select: {
+        source: true,
+        destination: true,
+        pickupPoint: true,
+        dropPoint: true,
+        pickupAddress: true,
+        pickupMapsUrl: true,
+        dropAddress: true,
+        dropMapsUrl: true,
+      } },
+      vehicle: { select: { seatTemplates: { select: { id: true, seatNumber: true, type: true } } } },
       seats: {
         select: {
           id: true,
           seatNumber: true,
           status: true,
-          lockedUntil: true,
         },
       },
     },

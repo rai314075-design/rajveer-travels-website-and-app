@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import type { SeatState } from "@/types/seat";
 
 interface SeatProps {
@@ -8,7 +9,7 @@ interface SeatProps {
   onClick: (seatId: string) => void;
 }
 
-export function Seat({ seat, state, onClick }: SeatProps) {
+export const Seat = memo(function Seat({ seat, state, onClick }: SeatProps) {
   const horizontalSleeper = seat.type === "SLEEPER" && seat.colSpan > seat.rowSpan;
   const stateStyles = {
     selected: "border-brand-600 bg-brand-600 text-white shadow-sm",
@@ -44,4 +45,4 @@ export function Seat({ seat, state, onClick }: SeatProps) {
       {state === "partial" && <span className="absolute bottom-0 right-0 text-[9px]" aria-label="Partially available">◷</span>}
     </button>
   );
-}
+});

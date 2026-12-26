@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   SeatState,
   Deck,
@@ -31,6 +31,8 @@ export function SeatMap({
   const [remainingSeats, setRemainingSeats] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedSeats, setSelectedSeats] = useState<string[]>(initialSelection);
+  const selectedSeatsRef = useRef(selectedSeats);
+  selectedSeatsRef.current = selectedSeats;
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [activeDeck, setActiveDeck] = useState<Deck>("LOWER");
 
@@ -79,16 +81,20 @@ export function SeatMap({
 
   // --- Seat selection actions ------------------------------------------
 
-  const toggleSeat = (seatId: string) => {
-    if (selectedSeats.includes(seatId)) {
-      const newSelection = selectedSeats.filter((id) => id !== seatId);
+  const toggleSeat = useCallback((seatId: string) => {
+    const current = selectedSeatsRef.current;
+    if (current.includes(seatId)) {
+      const newSelection = current.filter((id) => id !== seatId);
+      selectedSeatsRef.current = newSelection;
       setSelectedSeats(newSelection);
       onSeatDeselect([seatId]);
     } else {
-      setSelectedSeats([...selectedSeats, seatId]);
+      const newSelection = [...current, seatId];
+      selectedSeatsRef.current = newSelection;
+      setSelectedSeats(newSelection);
       onSeatSelect([seatId]);
     }
-  };
+  }, [onSeatDeselect, onSeatSelect]);
 
   const lockSelectedSeats = async () => {
     if (selectedSeats.length === 0) {
@@ -141,6 +147,20 @@ export function SeatMap({
       default: return "available";
     }
   };
+
+  const handleSeatClick = useCallback((seatId: string) => {
+    const seat = seats.find((item) => item.seatTemplateId === seatId);
+    if (!seat) return;
+    const unavailable = !selectedSeatsRef.current.includes(seatId) && (
+      seat.availabilityState === "HELD"
+      || seat.availabilityState === "PARTIAL"
+      || seat.status === "LOCKED"
+      || seat.status === "PAYMENT_PENDING"
+      || seat.status === "BOOKED"
+    );
+    if (unavailable) onInspectSeat?.(seat);
+    else toggleSeat(seatId);
+  }, [onInspectSeat, seats, toggleSeat]);
 
   // --- Render ----------------------------------------------------------
 
@@ -196,14 +216,7 @@ export function SeatMap({
           columns={maxX}
           rows={maxY}
           getSeatState={getSeatState}
-          onSeatClick={(seat) => {
-            const state = getSeatState(seat);
-            if (state === "booked" || state === "locked" || state === "partial") {
-              onInspectSeat?.(seat);
-              return;
-            }
-            toggleSeat(seat.seatTemplateId);
-          }}
+          onSeatClick={handleSeatClick}
         />
       </div>
 
