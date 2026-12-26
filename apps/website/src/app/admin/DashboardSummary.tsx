@@ -2,8 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import { useQuery } from "@tanstack/react-query";
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+
+const CancellationChart = dynamic(() => import("./CancellationChart"), {
+  ssr: false,
+  loading: () => <div className="h-[100px] rounded-lg bg-red-100" aria-label="Loading cancellation chart" />,
+});
 
 type Summary = {
   busesListed: number; routes: number; scheduledTrips: number; confirmedBookings: number;
@@ -91,7 +96,7 @@ export default function DashboardSummary() {
           : <div className="rounded-xl border border-red-200 bg-red-50 p-4">
             <div className="grid gap-4 lg:grid-cols-[180px_1fr_260px] lg:items-center">
             <a href={`/admin/bookings?status=CANCELLED&${range}`}><p className="text-3xl font-bold text-red-700">{query.data.cancelledTickets}</p><p className="text-sm text-red-800">Cancelled tickets</p><p className="text-xs text-red-700">Rate {query.data.cancellationRate}%</p></a>
-            <ResponsiveContainer width="100%" height={100}><BarChart data={query.data.cancelledSeries}><XAxis dataKey="label" hide /><YAxis allowDecimals={false} width={24} /><Tooltip /><Bar dataKey="count" fill="#b91c1c" radius={[4, 4, 0, 0]} /></BarChart></ResponsiveContainer>
+            <CancellationChart data={query.data.cancelledSeries} />
             <div className="space-y-1 text-sm text-red-900"><p>Passenger: {query.data.cancelledByPassenger}</p><p>Admin: {query.data.cancelledByAdmin}</p><p>Refunds pending: {query.data.refundsPending.count} · ₹{query.data.refundsPending.amount.toLocaleString("en-IN")}</p></div>
             </div>
           </div>}
