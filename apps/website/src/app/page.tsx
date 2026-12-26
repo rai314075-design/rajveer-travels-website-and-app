@@ -1,11 +1,11 @@
 import { getCustomSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { readRouteStops } from "@/lib/routeStops";
+import TravelHeroArtwork from "@/components/TravelHeroArtwork";
 
 export default async function HomePage() {
   const user = await getCustomSession();
-  const language = user?.language || "ENGLISH";
-  const hindi = language === "HINDI";
+  const hindi = (user?.language || "ENGLISH") === "HINDI";
   const today = new Date().toISOString().slice(0, 10);
   const stopsSearchEnabled = process.env.NEXT_PUBLIC_ENABLE_STOPS_SEARCH === "true";
   const routes = await prisma.route.findMany({
@@ -20,57 +20,67 @@ export default async function HomePage() {
     return [key, { source: route.source, destination: route.destination, via }];
   })).values()];
 
-  
-
   return (
-    <main className="min-h-[calc(100vh-80px)] bg-gray-50">
-      <section className="overflow-hidden bg-gray-950 text-white">
-        <div className="mx-auto grid max-w-6xl gap-10 px-6 py-16 sm:px-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:py-24">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-orange-300">Rajveer Travels</p>
-            <h1 className="mt-4 max-w-xl text-4xl font-bold leading-tight sm:text-6xl">
-              {hindi ? "हर सफर, आराम से शुरू करें" : "Your next journey starts here."}
-            </h1>
-            <p className="mt-5 max-w-lg text-base leading-7 text-gray-300 sm:text-lg">
-              {hindi ? "भारत भर में बसें खोजें, अपनी पसंदीदा सीट चुनें और भरोसे के साथ सफर करें।" : "Find buses across India, choose the seat you want, and travel with confidence."}
-            </p>
-            <div className="mt-8 flex flex-wrap gap-6 text-sm text-gray-300">
-              <span><strong className="text-white">{realRoutes.length}</strong> upcoming routes</span>
+    <main className="min-w-0 bg-[#F8F7F3] pb-12 text-[#242321]">
+      <section className="mx-auto max-w-7xl px-4 pb-10 pt-6 sm:px-6 sm:pb-14 sm:pt-8 lg:px-8">
+        <div className="rounded-[28px] border border-[#EADFD1] bg-gradient-to-br from-[#FFF9EF] to-[#F4EEE5] p-4 sm:p-7 lg:p-8">
+          <div className="grid min-w-0 gap-7 lg:grid-cols-[0.92fr_1.08fr] lg:items-center lg:gap-8">
+            <div className="min-w-0 px-1 py-3 sm:px-3 lg:py-8">
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-700">Rajveer Travels · Your journey, made easier</p>
+              <h1 className="mt-5 max-w-xl font-serif text-4xl font-bold leading-[1.04] tracking-tight text-[#242321] sm:text-5xl lg:text-6xl">
+                {hindi ? "हर सफ़र, आराम से शुरू करें।" : "Good journeys start right here."}
+              </h1>
+              <p className="mt-5 max-w-lg text-base leading-7 text-[#68645E] sm:text-lg">
+                {hindi ? "भारत भर में बसें खोजें, अपनी पसंदीदा सीट चुनें और भरोसे के साथ सफ़र करें।" : "Comfortable rides, trusted operators, and a smoother way to get where you’re going."}
+              </p>
+              <div className="mt-6 flex flex-wrap gap-2.5 text-xs font-semibold text-[#514C46] sm:mt-8 sm:gap-3">
+                <span className="inline-flex items-center gap-2 rounded-full border border-[#EADFD1] bg-white px-3.5 py-2.5"><span className="h-2 w-2 rounded-full bg-orange-500" />Trusted operators</span>
+                <span className="inline-flex items-center gap-2 rounded-full border border-[#EADFD1] bg-white px-3.5 py-2.5"><span className="font-bold text-brand-700">↔</span>Easy booking</span>
+              </div>
             </div>
+            <TravelHeroArtwork />
           </div>
 
-          <form action="/search" method="GET" className="rounded-2xl bg-white p-5 text-gray-900 shadow-2xl sm:p-6">
+          <form action="/search" method="GET" className="relative z-10 mx-auto mt-5 grid w-full max-w-6xl gap-3 rounded-2xl border border-[#EADFD1] bg-white p-4 shadow-[0_14px_38px_rgba(80,55,30,0.12)] sm:p-5 lg:-mt-1 lg:grid-cols-[1fr_auto_1fr_1fr_auto] lg:items-center lg:gap-4 lg:rounded-[24px] lg:px-6 lg:py-5">
             {stopsSearchEnabled && <input type="hidden" name="stopsSearch" value="1" />}
-            <div className="mb-5">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">Plan your trip</p>
-              <h2 className="mt-2 text-2xl font-bold">Where are you going?</h2>
-              <p className="mt-1 text-sm text-gray-500">Search schedules and select your seat.</p>
-            </div>
-            <div className="space-y-3">
-              <label className="block text-sm font-semibold">From<input name="source" placeholder={hindi ? "कहाँ से" : "Departure city"} required className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 font-normal outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" /></label>
-              <label className="block text-sm font-semibold">To<input name="destination" placeholder={hindi ? "कहाँ तक" : "Arrival city"} required className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 font-normal outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" /></label>
-              <label className="block text-sm font-semibold">Travel date<input name="date" type="date" min={today} defaultValue={today} required className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-3 font-normal outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" /></label>
-              <button type="submit" className="w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700">{hindi ? "बस खोजें" : "Search buses"}</button>
-            </div>
+            <label className="min-w-0 text-[10px] font-bold uppercase tracking-[0.12em] text-[#88827B]">
+              {hindi ? "कहाँ से" : "From"}
+              <input name="source" placeholder={hindi ? "प्रस्थान शहर" : "Departure city"} required className="mt-1.5 min-h-11 w-full rounded-lg border border-transparent bg-transparent px-0 text-base font-semibold normal-case tracking-normal text-[#242321] outline-none placeholder:font-normal placeholder:text-[#99928A] focus:border-orange-200 focus:px-2 focus:ring-2 focus:ring-orange-100" />
+              <span className="sr-only">Choose departure city</span>
+            </label>
+            <div className="hidden h-12 w-12 items-center justify-center rounded-full border border-[#F1DCC7] bg-[#FFF7ED] text-lg text-brand-700 lg:flex" aria-hidden="true">↔</div>
+            <label className="min-w-0 border-t border-[#EEE8DF] pt-3 text-[10px] font-bold uppercase tracking-[0.12em] text-[#88827B] lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+              {hindi ? "कहाँ तक" : "To"}
+              <input name="destination" placeholder={hindi ? "गंतव्य शहर" : "Destination city"} required className="mt-1.5 min-h-11 w-full rounded-lg border border-transparent bg-transparent px-0 text-base font-semibold normal-case tracking-normal text-[#242321] outline-none placeholder:font-normal placeholder:text-[#99928A] focus:border-orange-200 focus:px-2 focus:ring-2 focus:ring-orange-100" />
+              <span className="sr-only">Choose arrival city</span>
+            </label>
+            <label className="min-w-0 border-t border-[#EEE8DF] pt-3 text-[10px] font-bold uppercase tracking-[0.12em] text-[#88827B] lg:border-l lg:pl-4 lg:pt-0">
+              {hindi ? "यात्रा की तारीख" : "Travel date"}
+              <input name="date" type="date" min={today} defaultValue={today} required className="mt-1.5 min-h-11 w-full rounded-lg border border-transparent bg-transparent px-0 text-base font-semibold normal-case tracking-normal text-[#242321] outline-none focus:border-orange-200 focus:px-2 focus:ring-2 focus:ring-orange-100" />
+            </label>
+            <button type="submit" className="inline-flex min-h-12 items-center justify-center gap-3 rounded-full bg-brand-600 px-7 text-sm font-bold text-white transition hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700">
+              {hindi ? "बसें खोजें" : "Find buses"}<span className="text-lg" aria-hidden="true">→</span>
+            </button>
           </form>
         </div>
-      </section>
 
-      <section className="mx-auto max-w-6xl px-6 py-12 sm:px-10">
-        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-          <div><p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-600">Popular journeys</p><h2 className="mt-2 text-2xl font-bold text-gray-950">Start with a familiar route</h2></div>
-          <a href="/search" className="text-sm font-semibold text-brand-700 hover:text-brand-900">Browse all buses →</a>
-        </div>
-        <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          {realRoutes.length ? realRoutes.map((route) => <a key={`${route.source}-${route.destination}`} href={`/search?source=${encodeURIComponent(route.source)}&destination=${encodeURIComponent(route.destination)}&date=${today}`} className="group rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-md"><p className="font-semibold text-gray-950">{route.source} ? {route.destination}</p>{route.via.length > 0 && <p className="mt-2 text-sm text-gray-500">via {route.via.join(", ")}</p>}<p className="mt-2 text-sm text-gray-500">View available buses</p><span className="mt-4 block text-sm font-semibold text-brand-700 group-hover:text-brand-900">Search route ?</span></a>) : <p className="col-span-full rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-500">No upcoming routes are available right now.</p>}
+        <div className="mt-7 flex flex-wrap items-center justify-between gap-3 px-2 text-sm text-[#68645E] sm:px-4">
+          <p><strong className="text-[#242321]">{realRoutes.length}</strong> upcoming routes to explore</p>
+          <p className="font-medium">Clear trip details <span className="px-1 text-brand-600">·</span> Secure booking <span className="px-1 text-brand-600">·</span> Helpful support</p>
         </div>
       </section>
 
-      <section className="border-t border-gray-200 bg-white">
-        <div className="mx-auto grid max-w-6xl gap-8 px-6 py-12 sm:px-10 md:grid-cols-3">
-          <div><p className="text-2xl">◈</p><h3 className="mt-3 font-semibold">Choose your seat</h3><p className="mt-1 text-sm leading-6 text-gray-500">See the complete bus layout, including seater and sleeper berths.</p></div>
-          <div><p className="text-2xl">✓</p><h3 className="mt-3 font-semibold">Book with clarity</h3><p className="mt-1 text-sm leading-6 text-gray-500">Review the route, fare, bus details, and owner contact before confirming.</p></div>
-          <div><p className="text-2xl">⌁</p><h3 className="mt-3 font-semibold">Travel supported</h3><p className="mt-1 text-sm leading-6 text-gray-500">Get practical trip support from booking through departure.</p></div>
+      <section className="mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-10 lg:px-8">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+          <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Popular journeys</p><h2 className="mt-2 font-serif text-3xl font-bold text-[#242321]">Start with a familiar route</h2></div>
+          <a href="/search" className="inline-flex min-h-11 items-center font-semibold text-brand-700 hover:text-brand-900">Browse all buses <span className="ml-2 text-lg" aria-hidden="true">→</span></a>
+        </div>
+        <div className="mt-5 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {realRoutes.length ? realRoutes.slice(0, 6).map((route) => <a key={`${route.source}-${route.destination}`} href={`/search?source=${encodeURIComponent(route.source)}&destination=${encodeURIComponent(route.destination)}&date=${today}`} className="group min-w-0 rounded-2xl border border-[#EAE5DD] bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-orange-200 hover:shadow-md">
+            <p className="break-words font-semibold text-[#242321]">{route.source} <span className="px-1 text-brand-600">→</span> {route.destination}</p>
+            {route.via.length > 0 && <p className="mt-2 break-words text-sm text-[#77716A]">via {route.via.join(", ")}</p>}
+            <p className="mt-4 text-sm font-semibold text-brand-700 group-hover:text-brand-900">View available buses <span aria-hidden="true">→</span></p>
+          </a>) : <p className="col-span-full rounded-2xl border border-dashed border-[#D9D2C8] bg-white p-8 text-center text-sm text-[#77716A]">No upcoming routes are available right now.</p>}
         </div>
       </section>
     </main>

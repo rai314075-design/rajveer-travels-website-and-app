@@ -25,10 +25,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="flex min-h-screen flex-col">
         <ReduxProvider>
           <LanguageProvider initialLanguage={(user?.language as "ENGLISH" | "HINDI") || "ENGLISH"}>
-            <header className="bg-[#C84310] text-white">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-7 sm:px-6">
-                <a href="/" className="text-xl font-bold tracking-tight">
-                  Rajveer Travels
+            <header className="relative z-20 border-b border-[#EEE8DF] bg-white text-[#242321]">
+              <div className="mx-auto flex min-h-[76px] max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+                <a href="/" aria-label="Rajveer Travels home" className="inline-flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-600 text-lg font-bold text-white">R</span>
+                  <span className="leading-none"><span className="block text-lg font-bold tracking-tight">RAJVEER</span><span className="mt-1 block text-[9px] font-bold tracking-[0.28em] text-brand-700">TRAVELS</span></span>
                 </a>
                 <HeaderNav sessionUser={!!sessionUser} user={user} />
               </div>
