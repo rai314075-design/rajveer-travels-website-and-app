@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const path = require("node:path");
+const withBundleAnalyzer = require("@next/bundle-analyzer")({ enabled: process.env.ANALYZE === "true" });
 
 const nextConfig = {
   output: "standalone",
@@ -42,4 +43,4 @@ const nextConfig = {
     return [{ source: "/:path*", headers }];
   },
 };
-module.exports = nextConfig;
+module.exports = withBundleAnalyzer(nextConfig);
