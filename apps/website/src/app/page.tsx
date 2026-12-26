@@ -1,7 +1,7 @@
 import { getCustomSession } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { readRouteStops } from "@/lib/routeStops";
-import TravelHeroArtwork from "@/components/TravelHeroArtwork";
+import TravelHeroCarousel from "@/components/TravelHeroCarousel";
 
 export default async function HomePage() {
   const user = await getCustomSession();
@@ -38,7 +38,7 @@ export default async function HomePage() {
                 <span className="inline-flex items-center gap-2 rounded-full border border-[#EADFD1] bg-white px-3.5 py-2.5"><span className="font-bold text-brand-700">↔</span>Easy booking</span>
               </div>
             </div>
-            <TravelHeroArtwork />
+            <TravelHeroCarousel />
           </div>
 
           <form action="/search" method="GET" className="relative z-10 mx-auto mt-5 grid w-full max-w-6xl gap-3 rounded-2xl border border-[#EADFD1] bg-white p-4 shadow-[0_14px_38px_rgba(80,55,30,0.12)] sm:p-5 lg:-mt-1 lg:grid-cols-[1fr_auto_1fr_1fr_auto] lg:items-center lg:gap-4 lg:rounded-[24px] lg:px-6 lg:py-5">
