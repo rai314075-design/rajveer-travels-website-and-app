@@ -13,10 +13,11 @@ type Trip = { id: string; departureTime: string; arrivalTime: string; bus: { bus
 function stopsFrom(value: unknown): { city: string; name: string; time?: string }[] { return Array.isArray(value) ? value.filter((item) => item && typeof item === "object").map((item) => { const stop = item as Record<string, unknown>; return { city: typeof stop.city === "string" ? stop.city : "Stop", name: typeof stop.name === "string" ? stop.name : "", ...(typeof stop.time === "string" ? { time: stop.time } : {}) }; }) : []; }
 
 export default function AssignedTripDetailsScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, history } = useLocalSearchParams<{ id: string; history?: string }>();
+  const historyMode = history === "1";
   const { user, ready } = useAuth();
   const [now, setNow] = useState(() => new Date());
-  const query = useQuery({ queryKey: ["conductor-assigned-trip", id], queryFn: () => api<{ trip: Trip }>(`/api/conductor/my-trips/${encodeURIComponent(id ?? "")}`), enabled: ready && user?.role === "CONDUCTOR" && Boolean(id) });
+  const query = useQuery({ queryKey: ["conductor-assigned-trip", id, historyMode], queryFn: () => api<{ trip: Trip }>(historyMode ? `/api/conductor/history/trips/${encodeURIComponent(id ?? "")}` : `/api/conductor/my-trips/${encodeURIComponent(id ?? "")}`), enabled: ready && user?.role === "CONDUCTOR" && Boolean(id) });
   useEffect(() => { if (ready && !hasConductorAccess(user?.role)) router.replace(user ? "/(tabs)" : "/login"); }, [ready, user]);
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(timer); }, []);
   if (!ready || query.isLoading) return <Spinner />;
@@ -33,6 +34,6 @@ export default function AssignedTripDetailsScreen() {
     <Card style={{ gap: 6 }}><Text style={{ color: colors.gray950, fontWeight: "800" }}>Departure and arrival</Text><Text style={{ color: colors.gray700 }}>Departure · {formatDateTime(trip.departureTime)}</Text><Text style={{ color: colors.gray700 }}>Arrival · {formatDateTime(trip.arrivalTime)}</Text><Text style={{ color: colors.gray600 }}>{trip.route.durationMins} minutes · {trip.route.distanceKm} km</Text></Card>
     <Card style={{ gap: 6 }}><Text style={{ color: colors.gray950, fontWeight: "800" }}>Route and stops</Text><Text style={{ color: colors.gray700 }}>{trip.route.source} · {trip.route.pickupPoint || "Origin"}</Text>{stops.map((stop, index) => <Text key={`${index}-${stop.name}`} style={{ color: colors.gray700 }}>• {stop.city}{stop.name ? ` · ${stop.name}` : ""}{stop.time ? ` · ${stop.time}` : ""}</Text>)}<Text style={{ color: colors.gray700 }}>{trip.route.destination} · {trip.route.dropPoint || "Destination"}</Text></Card>
     <Card style={{ gap: 6 }}><Text style={{ color: colors.gray950, fontWeight: "800" }}>Bookings and seats</Text><Text style={{ color: colors.gray700 }}>Bookings: {trip.bookingCount}</Text><Text style={{ color: colors.gray700 }}>Booked seats: {trip.bookedSeatCount} / {trip.totalSeatCount}</Text></Card>
-    <Card style={{ gap: 8 }}><Text style={{ color: colors.gray950, fontWeight: "800" }}>Ticket checking</Text><Text style={{ color: colors.gray700 }}>{checking === "before" && window ? `Ticket checking opens at ${formatCheckingTime(window.opensAt)}` : checking === "open" && window ? `Ticket checking is open - closes at ${formatCheckingTime(window.closesAt)}` : "Ticket checking is closed"}</Text>{checking === "open" ? <Button title="Open ticket scanner" onPress={() => router.push("/conductor/scan")} /> : null}</Card>
+    {!historyMode ? <Card style={{ gap: 8 }}><Text style={{ color: colors.gray950, fontWeight: "800" }}>Ticket checking</Text><Text style={{ color: colors.gray700 }}>{checking === "before" && window ? `Ticket checking opens at ${formatCheckingTime(window.opensAt)}` : checking === "open" && window ? `Ticket checking is open - closes at ${formatCheckingTime(window.closesAt)}` : "Ticket checking is closed"}</Text>{checking === "open" ? <Button title="Open ticket scanner" onPress={() => router.push("/conductor/scan")} /> : null}</Card> : null}
   </Screen>;
 }

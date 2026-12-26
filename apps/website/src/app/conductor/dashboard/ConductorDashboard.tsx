@@ -50,6 +50,7 @@ export default function ConductorDashboard() {
   const [date, setDate] = useState(localDate());
   const [trips, setTrips] = useState<Trip[]>([]);
   const [expectedPassengers, setExpectedPassengers] = useState(0);
+  const [assignedTripCount, setAssignedTripCount] = useState(0);
   const [selectedTrip, setSelectedTrip] = useState("");
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [search, setSearch] = useState("");
@@ -76,6 +77,16 @@ export default function ConductorDashboard() {
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Could not load trips."); });
     return () => { active = false; };
   }, [date]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/conductor/my-trips", { cache: "no-store" }).then(async (response) => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not load assigned trips.");
+      if (active) setAssignedTripCount(data.totalCount);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!selectedTrip) {
@@ -190,9 +201,10 @@ export default function ConductorDashboard() {
 
       <section className="rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-700">Trips are shown from 3 hours before to 2 hours after departure.</section>
 
-      <section className="grid gap-3 sm:grid-cols-2">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded-xl bg-gray-950 p-5 text-white"><p className="text-sm text-gray-300">Trips in the conductor window</p><p className="mt-1 text-3xl font-bold">{trips.length}</p></div>
         <div className="rounded-xl bg-brand-700 p-5 text-white"><p className="text-sm text-brand-100">Passengers expected</p><p className="mt-1 text-3xl font-bold">{expectedPassengers}</p></div>
+        <a href="/conductor/my-trips" className="rounded-xl bg-amber-500 p-5 text-white shadow-sm transition hover:bg-amber-600"><p className="text-sm font-semibold text-amber-50">My Trips</p><p className="mt-1 text-3xl font-bold">{assignedTripCount}</p><span className="mt-2 inline-block text-sm font-semibold underline">View assigned trips</span></a>
       </section>
 
       <section className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,0.8fr)]">

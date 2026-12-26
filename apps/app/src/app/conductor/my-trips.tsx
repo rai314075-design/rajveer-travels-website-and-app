@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { formatCheckingTime } from "@rajveer/shared";
-import { Badge, Card, Heading, Notice, Screen, Spinner } from "@/components/ui";
+import { Badge, Button, Card, Heading, Notice, Screen, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { colors } from "@/lib/theme";
@@ -36,6 +36,7 @@ export default function MyTripsScreen() {
   } : null;
   return <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()}>
     <Heading>My Trips</Heading>
+    <Button title="My History" variant="amber" onPress={() => router.push("/conductor/my-history?range=month")} />
     {query.isError ? <Notice tone="error">{query.error instanceof Error ? query.error.message : "Could not load trips."}</Notice> : null}
     {query.data ? <Card style={{ backgroundColor: colors.green700 }}><Text style={{ color: colors.white, fontSize: 14, fontWeight: "600" }}>Assigned trips</Text><Text style={{ color: colors.white, fontSize: 28, fontWeight: "800" }}>{query.data.totalCount}</Text></Card> : null}
     {groups ? Object.entries(groups).map(([title, trips]) => <View key={title} style={{ gap: 8 }}><Heading style={{ fontSize: 20 }}>{title} ({trips.length})</Heading>{trips.map((trip) => <Pressable key={trip.id} onPress={() => router.push(`/conductor/my-trips/${encodeURIComponent(trip.id)}`)}><Card style={{ gap: 7 }}><View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}><Text style={{ flex: 1, color: colors.gray950, fontWeight: "700" }}>{trip.route.source} → {trip.route.destination}</Text><Badge label={`Bus ${trip.bus.busNumber}`} tone="brand" /></View><Text style={{ color: colors.gray600 }}>{formatDateTime(trip.departureTime)} · {trip.bookingCount} bookings</Text><CheckingLabel trip={trip} /></Card></Pressable>)}</View>) : null}

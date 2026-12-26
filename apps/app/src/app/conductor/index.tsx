@@ -18,6 +18,7 @@ type Trip = {
   totalSeats: number;
 };
 type Dashboard = { date: string; tripCount: number; expectedPassengers: number; trips: Trip[] };
+type AssignedTrips = { totalCount: number };
 
 function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -31,6 +32,11 @@ export default function ConductorDashboardScreen() {
     queryFn: () => api<Dashboard>(`/api/conductor/dashboard?date=${encodeURIComponent(date)}`),
     enabled: ready && hasConductorAccess(user?.role),
     refetchInterval: 30_000,
+  });
+  const assignedTrips = useQuery({
+    queryKey: ["conductor-my-trips-count"],
+    queryFn: () => api<AssignedTrips>("/api/conductor/my-trips"),
+    enabled: ready && user?.role === "CONDUCTOR",
   });
   useEffect(() => {
     if (ready && !hasConductorAccess(user?.role)) router.replace(user ? "/(tabs)" : "/login");
@@ -57,9 +63,10 @@ export default function ConductorDashboardScreen() {
       <Text style={{ color: colors.gray600 }}>Trips from 3 hours before to 2 hours after departure.</Text>
       {query.isError ? <Notice tone="error">{query.error instanceof Error ? query.error.message : "Could not load trips."}</Notice> : null}
       {query.data ? <>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <Card style={{ flex: 1, backgroundColor: colors.gray950 }}><Text style={{ color: colors.gray300 }}>Trips</Text><Text style={{ color: colors.white, fontSize: 28, fontWeight: "800" }}>{query.data.tripCount}</Text></Card>
-          <Card style={{ flex: 1, backgroundColor: colors.brand700 }}><Text style={{ color: colors.brand100 }}>Passengers expected</Text><Text style={{ color: colors.white, fontSize: 28, fontWeight: "800" }}>{query.data.expectedPassengers}</Text></Card>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+          <Card style={{ flexGrow: 1, flexBasis: 130, backgroundColor: colors.gray950 }}><Text style={{ color: colors.gray300 }}>Trips in conductor window</Text><Text style={{ color: colors.white, fontSize: 28, fontWeight: "800" }}>{query.data.tripCount}</Text></Card>
+          <Card style={{ flexGrow: 1, flexBasis: 130, backgroundColor: colors.brand700 }}><Text style={{ color: colors.brand100 }}>Passengers expected</Text><Text style={{ color: colors.white, fontSize: 28, fontWeight: "800" }}>{query.data.expectedPassengers}</Text></Card>
+          {user?.role === "CONDUCTOR" ? <Pressable style={{ flexGrow: 1, flexBasis: 130 }} onPress={() => router.push("/conductor/my-trips")}><Card style={{ height: "100%", backgroundColor: colors.amber500 }}><Text style={{ color: colors.white, fontWeight: "700" }}>My Trips</Text><Text style={{ color: colors.white, fontSize: 28, fontWeight: "800" }}>{assignedTrips.data?.totalCount ?? 0}</Text><Text style={{ color: colors.white, fontSize: 13 }}>View assigned trips</Text></Card></Pressable> : null}
         </View>
         <Button title="Scan ticket" onPress={() => router.push("/conductor/scan")} />
         <Heading style={{ fontSize: 20 }}>Trips</Heading>
