@@ -7,7 +7,7 @@ type Deck = "LOWER" | "UPPER";
 type Seat = { _id?: string; seatNo: string; row: number; col: number; deck: Deck; type: "SEATER" | "SLEEPER"; orientation: "VERTICAL" | "HORIZONTAL"; genderRestriction: "ANY" | "FEMALE" | "MALE"; status: "AVAILABLE" | "LOCKED" | "BOOKED" };
 type LayoutResponse = { bus: { id: string; busNumber: string; operator: string; description: string }; layout: { rows: number; cols: number; decks: Deck[]; seats: Seat[] } };
 
-export default function SelectBusSeatsPage({ params }: { params: { id: string } }) {
+export default function SelectBusSeatsPage({ params }: { params: { slug: string } }) {
   const [data, setData] = useState<LayoutResponse | null>(null);
   const [activeDeck, setActiveDeck] = useState<Deck>("LOWER");
   const [selected, setSelected] = useState<string[]>([]);
@@ -15,14 +15,14 @@ export default function SelectBusSeatsPage({ params }: { params: { id: string } 
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    fetch(`/api/bus/${params.id}/layout`).then((response) => response.json()).then((result) => {
+    fetch(`/api/bus/${params.slug}/layout`).then((response) => response.json()).then((result) => {
       if (result.layout) {
         setData(result);
         setActiveDeck(result.layout.decks[0] || "LOWER");
       } else setMessage(result.error || "Layout not available");
       setLoading(false);
     }).catch(() => { setMessage("Could not load this bus layout"); setLoading(false); });
-  }, [params.id]);
+  }, [params.slug]);
 
   const selectedSeats = data?.layout.seats.filter((seat) => selected.includes(`${seat.deck}-${seat.seatNo}`)) || [];
 
