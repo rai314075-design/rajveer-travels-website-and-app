@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getAllowedWebsiteOrigins } from "@/lib/allowedOrigins";
+import { isKnownPlaceAlias, placeSlug } from "@/lib/placeMatching";
 const LEGACY_SESSION_COOKIE = "session_token";
 
 // Lightweight middleware guard; endpoint-specific limits use shared Redis.
@@ -66,6 +67,30 @@ export function applyCorsHeaders(request: NextRequest, headers: HeadersInit = {}
  * Applied automatically to all routes via Next.js middleware
  */
 export async function middleware(request: NextRequest) {
+  const publicBusSlug = request.nextUrl.pathname.match(/^\/bus\/([^/]+)$/i)?.[1];
+  if (publicBusSlug) {
+    let decodedSlug = publicBusSlug;
+    try { decodedSlug = decodeURIComponent(publicBusSlug); } catch { /* the page will return 404 for malformed paths */ }
+    const parts = decodedSlug.split(/-to-/i);
+    const normalizedSlug = parts.length === 2 ? `${placeSlug(parts[0])}-to-${placeSlug(parts[1])}` : decodedSlug.toLocaleLowerCase();
+    const hasKnownAlias = parts.length === 2 && parts.some(isKnownPlaceAlias);
+    if (hasKnownAlias) {
+      try {
+        const resolveUrl = new URL("/api/routes/resolve", request.url);
+        resolveUrl.searchParams.set("from", parts[0].replace(/-/g, " "));
+        resolveUrl.searchParams.set("to", parts[1].replace(/-/g, " "));
+        const forwardedFor = request.headers.get("x-forwarded-for");
+        const resolved = await fetch(resolveUrl, { headers: forwardedFor ? { "x-forwarded-for": forwardedFor } : undefined, cache: "no-store" });
+        if (resolved.ok) {
+          const payload = await resolved.json() as { routes?: Array<{ slug?: string }> };
+          const canonical = payload.routes?.[0]?.slug;
+          if (canonical && canonical !== normalizedSlug) return NextResponse.redirect(new URL(`/bus/${canonical}`, request.url), 301);
+        }
+      } catch { /* leave matching and not-found handling to the route page */ }
+    }
+    if (normalizedSlug !== decodedSlug) return NextResponse.redirect(new URL(`/bus/${normalizedSlug}`, request.url), 301);
+  }
+
   const originHeaders = applyCorsHeaders(request);
   const hasBearer = request.headers.get("authorization")?.toLowerCase().startsWith("bearer ") ?? false;
   const changesState = ["POST", "PUT", "PATCH", "DELETE"].includes(request.method.toUpperCase());
@@ -102,6 +127,7 @@ export async function middleware(request: NextRequest) {
 // Apply middleware to all API routes
 export const config = {
   matcher: [
+    "/bus/:path*",
     "/api/:path*",
     "/admin/:path*",
     "/conductor/:path*",

@@ -1,5 +1,6 @@
 import { calculateFare } from "@/lib/calculateFare";
 import { readRouteStops } from "@/lib/routeStops";
+import { placeMatchRank } from "@/lib/placeMatching";
 
 type RoutePoint = { id: string; city: string; name: string; address: string | null; time: string | null; order: number; type: string; distanceFromStartKm: number | { toString(): string }; fare: number | { toString(): string } | null };
 type SearchTrip = { route: { source: string; destination: string; distanceKm: number; stops: Parameters<typeof readRouteStops>[0]; pickupPoint: string | null; dropPoint: string | null }; bus: { routePoints: RoutePoint[] }; baseFare: number | { toString(): string } | null };
@@ -8,14 +9,22 @@ export function normalizeCity(value: string) { return value.trim().replace(/\s+/
 
 export function findStopsJourney<T extends SearchTrip>(trip: T, source: string, destination: string) {
   const stops = readRouteStops(trip.route.stops, trip.route.source, trip.route.destination, trip.route.distanceKm, trip.route.pickupPoint, trip.route.dropPoint);
-  const fromIndex = stops.findIndex((stop) => normalizeCity(stop.name) === normalizeCity(source));
-  const toIndex = stops.findIndex((stop) => normalizeCity(stop.name) === normalizeCity(destination));
+  const matchingIndex = (query: string, type: "PICKUP" | "DROP") => stops.map((stop, index) => {
+    const pointNames = trip.bus.routePoints.filter((point) => point.order === stop.order && point.type === type).map((point) => point.name);
+    const ranks = [stop.name, stop.point, ...pointNames].map((name) => placeMatchRank(query, name)).filter((rank): rank is number => rank !== null);
+    return { index, rank: ranks.length ? Math.min(...ranks) : Infinity };
+  }).filter((item) => Number.isFinite(item.rank)).sort((a, b) => a.rank - b.rank || a.index - b.index)[0]?.index ?? -1;
+  const fromIndex = matchingIndex(source, "PICKUP");
+  const toIndex = matchingIndex(destination, "DROP");
   if (fromIndex < 0 || toIndex <= fromIndex) return null;
   const fromStop = stops[fromIndex]; const toStop = stops[toIndex];
   const points = stops.map((stop, index) => {
     const existing = trip.bus.routePoints.find((candidate) => candidate.order === stop.order && normalizeCity(candidate.city) === normalizeCity(stop.name));
-    const pickup = index < stops.length - 1 ? trip.bus.routePoints.find((candidate) => candidate.type === "PICKUP" && candidate.order === stop.order && normalizeCity(candidate.city) === normalizeCity(stop.name)) : undefined;
-    const drop = index > 0 ? trip.bus.routePoints.find((candidate) => candidate.type === "DROP" && candidate.order === stop.order && normalizeCity(candidate.city) === normalizeCity(stop.name)) : undefined;
+    const bestPoint = (type: "PICKUP" | "DROP", query: string) => trip.bus.routePoints.filter((candidate) => candidate.type === type && candidate.order === stop.order && normalizeCity(candidate.city) === normalizeCity(stop.name))
+      .map((candidate) => ({ candidate, rank: placeMatchRank(query, candidate.name) ?? placeMatchRank(query, candidate.city) ?? 10 }))
+      .sort((a, b) => a.rank - b.rank)[0]?.candidate;
+    const pickup = index < stops.length - 1 ? bestPoint("PICKUP", source) : undefined;
+    const drop = index > 0 ? bestPoint("DROP", destination) : undefined;
     const common = { id: `route-stop-${stop.order}`, city: stop.name, name: stop.point, address: null, time: existing?.time ?? null, order: stop.order, distanceFromStartKm: stop.distanceFromSource, fare: stop.fare };
     return { stop, point: existing, pickup: pickup ?? (index < stops.length - 1 ? { ...common, type: "PICKUP" } : undefined), drop: drop ?? (index > 0 ? { ...common, type: "DROP" } : undefined) };
   });

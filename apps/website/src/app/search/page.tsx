@@ -5,7 +5,8 @@ import { calculateFare, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 import { redirect } from "next/navigation";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { BusSearchResults } from "./BusSearchResults";
-import { findStopsJourney, segmentDuration } from "@/lib/stopsSearch";
+import { findStopsJourney, normalizeCity, segmentDuration } from "@/lib/stopsSearch";
+import PlaceAutocomplete from "@/components/PlaceAutocomplete";
 import { createPerfTiming } from "@/lib/perfTiming";
 
 async function mapWithConcurrency<T, R>(items: T[], concurrency: number, callback: (item: T) => Promise<R>): Promise<R[]> {
@@ -125,7 +126,7 @@ export default async function SearchPage({
     const fromTime = journey?.fromPoint.time ?? null;
     const toTime = journey?.toPoint.time ?? null;
     const originTime = trip.bus.routePoints.find((point) => point.order === 0)?.time ?? null;
-    return { ...trip, segmentFromTime: fromTime, segmentToTime: toTime, segmentDuration: fromTime && toTime ? segmentDuration(fromTime, toTime) : null, originTime, journeyStops: journey?.stops ?? [], routeSource: trip.route.source, routeDestination: trip.route.destination, bus: { ...trip.bus, isSoldOut: availableSeats === 0, imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata) }, fare: minimumPrice, availableSeats, availableFromSuggestion, searchedFrom: from?.city ?? source ?? trip.route.source, searchedTo: to?.city ?? destination ?? trip.route.destination };
+    return { ...trip, segmentFromTime: fromTime, segmentToTime: toTime, segmentDuration: fromTime && toTime ? segmentDuration(fromTime, toTime) : null, originTime, journeyStops: journey?.stops ?? [], routeSource: trip.route.source, routeDestination: trip.route.destination, bus: { ...trip.bus, isSoldOut: availableSeats === 0, imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata) }, fare: minimumPrice, availableSeats, availableFromSuggestion, searchedFrom: from?.city ?? source ?? trip.route.source, searchedTo: to?.city ?? destination ?? trip.route.destination, searchedFromPoint: from && source && normalizeCity(source) !== normalizeCity(from.city) ? from.name : null, searchedToPoint: to && destination && normalizeCity(destination) !== normalizeCity(to.city) ? to.name : null };
   });
   const serializableTrips = trips.map((trip) => ({
     id: trip.id,
@@ -136,6 +137,8 @@ export default async function SearchPage({
     availableFromSuggestion: trip.availableFromSuggestion,
     searchedFrom: trip.searchedFrom,
     searchedTo: trip.searchedTo,
+    searchedFromPoint: trip.searchedFromPoint,
+    searchedToPoint: trip.searchedToPoint,
     segmentFromTime: trip.segmentFromTime, segmentToTime: trip.segmentToTime, segmentDuration: trip.segmentDuration, originTime: trip.originTime, journeyStops: trip.journeyStops, routeSource: trip.routeSource, routeDestination: trip.routeDestination,
     bus: { operator: trip.bus.operator, busNumber: trip.bus.busNumber, type: trip.bus.type, amenities: trip.bus.amenities, description: trip.bus.description, isSoldOut: trip.bus.isSoldOut, imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata) },
   }));
@@ -161,6 +164,14 @@ export default async function SearchPage({
           {[source, destination].filter(Boolean).join(" → ")}{source && destination && date ? " · " : ""}{date ? new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : ""}
         </p>}
       </header>
+
+      <form action="/search" method="GET" className="mb-6 grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
+        {stopsSearchEnabled && <input type="hidden" name="stopsSearch" value="1" />}
+        <label className="text-xs font-semibold text-gray-600">From<PlaceAutocomplete name="source" label="From" defaultValue={source} placeholder="City or pickup point" required className="mt-1 min-h-11 w-full rounded-lg border px-3 text-sm text-gray-900" /></label>
+        <label className="text-xs font-semibold text-gray-600">To<PlaceAutocomplete name="destination" label="To" defaultValue={destination} placeholder="City or drop point" required className="mt-1 min-h-11 w-full rounded-lg border px-3 text-sm text-gray-900" /></label>
+        <label className="text-xs font-semibold text-gray-600">Date<input name="date" type="date" defaultValue={date} className="mt-1 min-h-11 w-full rounded-lg border px-3 text-sm text-gray-900" /></label>
+        <button className="min-h-11 rounded-lg bg-orange-600 px-5 font-semibold text-white">Search</button>
+      </form>
 
       {!canBook && (
         <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
