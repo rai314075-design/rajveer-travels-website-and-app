@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { signMobileToken } from "@/lib/mobileToken";
+import { createMobileSession } from "@/lib/mobileToken";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "This account cannot sign in right now." }, { status: 403 });
   }
 
-  const token = signMobileToken(user.id, user.role);
+  const token = await createMobileSession(user.id, request.headers.get("user-agent"), user.role);
   if (process.env.NODE_ENV !== "production") console.info("[AUTH] Mobile token issued", { tokenRedacted: true });
   return NextResponse.json(
     { token, user },

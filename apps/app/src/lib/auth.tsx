@@ -271,6 +271,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // Push-token cleanup is best effort; local sign-out must continue.
     }
+    try {
+      await api("/api/logout", { method: "POST" });
+    } catch {
+      // Server revocation is best effort; local sign-out must continue.
+    }
     await clearSession();
     try {
       const logoutUri = await createMobileReturnUrl("auth/logout");

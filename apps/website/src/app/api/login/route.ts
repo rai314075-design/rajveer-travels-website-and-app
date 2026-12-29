@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
-import { signMobileToken } from "@/lib/mobileToken";
+import { createMobileSession } from "@/lib/mobileToken";
 import { authLimiter, authUserHourlyLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { getHomeRouteForRole } from "@/lib/homeRoute";
 import { createWebSession, setWebSessionCookie } from "@/lib/webSession";
@@ -49,10 +49,13 @@ export async function POST(req: NextRequest) {
   const role = user.role;
 
   const isWebsiteJsonLogin = req.headers.get("x-auth-client") === "website";
+  const mobileToken = isJson && !isWebsiteJsonLogin
+    ? await createMobileSession(user.id, req.headers.get("user-agent"), role)
+    : null;
   const response = isJson
     ? NextResponse.json(isWebsiteJsonLogin
       ? { user: { id: user.id, name: user.name, email: user.email, role } }
-      : { token: signMobileToken(user.id, role), user: { id: user.id, name: user.name, email: user.email, role } })
+      : { token: mobileToken, user: { id: user.id, name: user.name, email: user.email, role } })
     : NextResponse.redirect(new URL(getHomeRouteForRole(role), req.url));
   if (!isJson || isWebsiteJsonLogin) {
     const sessionToken = await createWebSession(user.id, req.headers.get("user-agent"));

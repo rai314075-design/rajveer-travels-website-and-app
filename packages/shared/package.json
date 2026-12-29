@@ -1,12 +1,19 @@
-
-
 {
   "name": "@rajveer/shared",
   "version": "0.0.1",
   "private": true,
   "main": "./src/index.ts",
   "types": "./src/index.ts",
-  "exports": { ".": { "types": "./src/index.ts", "default": "./src/index.ts" } },
+  "exports": {
+    ".": { "types": "./src/index.ts", "default": "./src/index.ts" },
+    "./schemas": { "types": "./src/api-types.ts", "default": "./src/api-types.ts" },
+    "./store": { "types": "./src/store/index.ts", "default": "./src/store/index.ts" },
+    "./roles": { "types": "./src/roles.ts", "default": "./src/roles.ts" },
+    "./checkingWindow": { "types": "./src/checkingWindow.ts", "default": "./src/checkingWindow.ts" },
+    "./seatLock": { "types": "./src/seatLock.ts", "default": "./src/seatLock.ts" },
+    "./bus-images": { "types": "./src/bus-images.ts", "default": "./src/bus-images.ts" },
+    "./logRedactedError": { "types": "./src/logRedactedError.ts", "default": "./src/logRedactedError.ts" }
+  },
   "dependencies": {
     "@reduxjs/toolkit": "^2.6.1",
     "zod": "3.23.8"

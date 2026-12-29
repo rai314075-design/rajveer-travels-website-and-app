@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { globalPrismaPool, type PrismaClientLike } from "@rajveer/shared";
+import { globalPrismaPool, type PrismaClientLike } from "@/lib/prismaPool";
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;

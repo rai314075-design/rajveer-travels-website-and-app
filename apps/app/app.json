@@ -18,7 +18,7 @@
       }
     },
     "android": {
-      "usesCleartextTraffic": true,
+      "usesCleartextTraffic": false,
       "intentFilters": [
         {
           "action": "VIEW",

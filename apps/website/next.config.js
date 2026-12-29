@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const path = require("node:path");
 const withBundleAnalyzer = require("@next/bundle-analyzer")({ enabled: process.env.ANALYZE === "true" });
+const { withSentryConfig } = require("@sentry/nextjs/config");
 
 const nextConfig = {
   output: "standalone",
@@ -43,4 +44,11 @@ const nextConfig = {
     return [{ source: "/:path*", headers }];
   },
 };
-module.exports = withBundleAnalyzer(nextConfig);
+module.exports = withSentryConfig(withBundleAnalyzer(nextConfig), {
+  silent: true,
+  // Only upload source maps when auth token, org, and project are explicitly configured.
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  sourcemaps: { disable: !process.env.SENTRY_AUTH_TOKEN },
+});

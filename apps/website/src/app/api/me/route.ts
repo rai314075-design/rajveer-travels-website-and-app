@@ -15,5 +15,6 @@ export async function GET() {
     select: { id: true, name: true, email: true, phone: true, address: true, language: true, phoneVerified: true, emailVerified: true, role: true },
   });
   if (!user) return NextResponse.json({ error: "Not logged in" }, { status: 401 });
-  return NextResponse.json({ user, token: signMobileToken(user.id, user.role) }, { headers: { "Cache-Control": "no-store" } });
+  const token = await signMobileToken(user.id, user.role, sessionUser.mobileSessionId);
+  return NextResponse.json({ user, token }, { headers: { "Cache-Control": "no-store" } });
 }
