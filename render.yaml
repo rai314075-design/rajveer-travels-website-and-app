@@ -22,3 +22,15 @@ services:
         sync: false
       - key: CRON_SECRET
         sync: false
+
+  - type: cron
+    name: rajveer-cancellation-reminders
+    runtime: node
+    schedule: "0 * * * *"
+    buildCommand: "echo 'Cron job uses curl only'"
+    startCommand: 'curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/cancellation-reminders"'
+    envVars:
+      - key: SITE_URL
+        sync: false
+      - key: CRON_SECRET
+        sync: false

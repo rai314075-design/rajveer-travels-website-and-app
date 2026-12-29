@@ -15,10 +15,14 @@ try {
 }
 
 let failed = false;
-for (const path of ["/api/cron/expire-seat-holds", "/api/cron/reconcile-payments"]) {
+for (const { path, method } of [
+  { path: "/api/cron/expire-seat-holds", method: "GET" },
+  { path: "/api/cron/reconcile-payments", method: "GET" },
+  { path: "/api/cron/cancellation-reminders", method: "POST" },
+]) {
   try {
     const response = await fetch(new URL(path, baseUrl), {
-      method: "GET",
+      method,
       headers: { Authorization: `Bearer ${CRON_SECRET}` },
       cache: "no-store",
     });
