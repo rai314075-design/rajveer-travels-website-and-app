@@ -8,7 +8,10 @@ import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
 import { logRedactedError } from "@rajveer/shared";
 import { getBoardingState } from "@/lib/boarding";
 import { hasAllowedMutationOrigin } from "@/lib/mutationOrigin";
+import { getRequiredSecret } from "@/lib/secrets";
 import { getCheckingWindow, getCheckingWindowMessage, getCheckingWindowState } from "@rajveer/shared";
+
+export const dynamic = "force-dynamic";
 
 const scanSchema = z.object({ token: z.string().trim().min(1).max(4096), stopDistanceKm: z.number().nonnegative() });
 
@@ -26,7 +29,9 @@ export async function POST(req: NextRequest) {
   const isQr = token.split(".").length === 3;
   let payload: Awaited<ReturnType<typeof verifyTicketQr>> | null = null;
   if (isQr) {
-    if (!process.env.TICKET_QR_SECRET) {
+    try {
+      getRequiredSecret("TICKET_QR_SECRET");
+    } catch {
       return NextResponse.json({ error: "Ticket QR verification is not configured." }, { status: 503 });
     }
     try {
@@ -70,7 +75,7 @@ export async function POST(req: NextRequest) {
     : payload && (
       payload.tripId !== booking.tripId ||
       payload.ticketCode !== booking.bookingCode ||
-      [...payload.seatNumbers].sort().join("|") !== currentSeatNumbers.sort().join("|")
+      [...payload.seatNumbers].sort().join("|") !== [...currentSeatNumbers].sort().join("|")
     ) ? "QR ticket details do not match this booking"
     : booking && outsideWindow ? getCheckingWindowMessage(checkingWindow, checkingState)
     : booking && ["CANCELLED", "REFUNDED", "EXPIRED"].includes(booking.status) ? `Ticket is ${booking.status.toLowerCase()}`

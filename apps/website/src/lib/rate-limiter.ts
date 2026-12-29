@@ -199,6 +199,7 @@ export const passengerExportLimiter = new RateLimiter({ requests: 10, windowMs: 
 export const passengerConductorListLimiter = new RateLimiter({ requests: 120, windowMs: 60_000, prefix: "rl:passengers:conductor", failureMode: "open" });
 export const bookingHistoryHideLimiter = new RateLimiter({ requests: 20, windowMs: 60_000, prefix: "rl:booking:history-hide" });
 export const notificationLimiter = new RateLimiter({ requests: 60, windowMs: 60_000, prefix: "rl:notifications:user" });
+export const profileUpdateLimiter = new RateLimiter({ requests: 20, windowMs: 60_000, prefix: "rl:profile:update:user" });
 
 export async function withRateLimit(limiter: RateLimiter, handler: () => Promise<Response>): Promise<Response> {
   const result = await limiter.limit();

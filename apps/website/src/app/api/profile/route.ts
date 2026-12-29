@@ -1,9 +1,12 @@
+import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { getCustomSession } from "@/lib/session";
 import { z } from "zod";
-export const dynamic = "force-dynamic";
+import { logRedactedError } from "@rajveer/shared";
+import { prisma } from "@/lib/prisma";
+import { profileUpdateLimiter, RateLimiter } from "@/lib/rate-limiter";
+import { getCustomSession } from "@/lib/session";
 
+export const dynamic = "force-dynamic";
 
 const profileSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(120),
@@ -15,39 +18,42 @@ const profileSchema = z.object({
 export async function PATCH(req: NextRequest) {
   const sessionUser = await getCustomSession();
   if (!sessionUser) return NextResponse.json({ error: "Not logged in" }, { status: 401 });
+  const rate = await profileUpdateLimiter.limit(sessionUser.id);
+  if (!rate.success) return RateLimiter.createRateLimitResponse(rate);
 
-  const parsed = profileSchema.safeParse(await req.json());
+  const parsed = profileSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid profile details" }, { status: 400 });
 
-  const currentUser = await prisma.user.findUnique({ where: { id: sessionUser.id }, select: { phone: true, phoneVerified: true } });
-  if (!currentUser) return NextResponse.json({ error: "Profile not found" }, { status: 404 });
-  const phone = parsed.data.phone.trim().replace(/[^\d+]/g, "");
+  try {
+    const currentUser = await prisma.user.findUnique({ where: { id: sessionUser.id }, select: { phone: true, phoneVerified: true } });
+    if (!currentUser) return NextResponse.json({ error: "Profile not found" }, { status: 404 });
+    const phone = parsed.data.phone.trim().replace(/[^\d+]/g, "");
 
-  // The phone only has to be OTP-verified when it is actually being changed.
-  // Saving other fields (name, address, language) must not be blocked by an
-  // unverified phone number.
-  const phoneChanged = phone !== (currentUser.phone ?? "");
-  if (phoneChanged && !currentUser.phoneVerified) {
-    return NextResponse.json({ error: "Verify the new phone number with OTP before saving" }, { status: 400 });
+    // Phone changes must go through /api/profile/phone/send + /verify so the
+    // new number itself is proven with OTP before it is saved.
+    const phoneChanged = phone !== (currentUser.phone ?? "");
+    if (phoneChanged) {
+      return NextResponse.json({ error: "Verify the new phone number with OTP before saving" }, { status: 400 });
+    }
+
+    const user = await prisma.user.update({
+      where: { id: sessionUser.id },
+      data: {
+        name: parsed.data.name.trim(),
+        address: parsed.data.address || null,
+        language: parsed.data.language,
+      },
+      select: { phone: true, address: true, language: true, name: true },
+    });
+
+    return NextResponse.json(user);
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "This phone number already exists. Try another phone number." }, { status: 409 });
+    }
+    logRedactedError("Unable to update profile", error);
+    return NextResponse.json({ error: "Could not update profile." }, { status: 500 });
   }
-  if (phone) {
-    const existingPhone = await prisma.user.findFirst({ where: { phone, NOT: { id: sessionUser.id } }, select: { id: true } });
-    if (existingPhone) return NextResponse.json({ error: "This phone number already exists. Try another phone number." }, { status: 409 });
-  }
-
-  const user = await prisma.user.update({
-    where: { id: sessionUser.id },
-    data: {
-      name: parsed.data.name.trim(),
-      phone: phone || null,
-      phoneVerified: phoneChanged ? false : currentUser.phoneVerified,
-      address: parsed.data.address || null,
-      language: parsed.data.language,
-    },
-    select: { phone: true, address: true, language: true, name: true },
-  });
-
-  return NextResponse.json(user);
 }
 
 export async function GET() {

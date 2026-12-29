@@ -3,7 +3,7 @@ import { placeSuggestLimiter, RateLimiter } from "@/lib/rate-limiter";
 import type { GroupedPlaceSuggestions } from "@/lib/placeSearchV2";
 import { getPlaceSuggestionRoutes, suggestPlacesV2 } from "@/lib/placeSearchV2";
 
-export const revalidate = 120;
+export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   const limited = await placeSuggestLimiter.limit();
