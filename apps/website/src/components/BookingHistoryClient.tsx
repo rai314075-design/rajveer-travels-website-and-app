@@ -143,7 +143,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
   }
 
   return (
-    <section className="mt-8 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
+    <section className="mt-8 rounded-2xl border border-[#EAE5DD] bg-white p-5 shadow-[0_8px_24px_rgba(80,55,30,0.06)] sm:p-7">
       <div className="mb-5 flex items-end justify-between gap-4 border-b border-gray-100 pb-4">
         <div>
           <h2 className="text-xl font-semibold text-gray-900">{hindi ? "बुकिंग इतिहास" : "Booking history"}</h2>
@@ -151,7 +151,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
         </div>
         <span className="text-sm text-gray-400">{bookings.length}</span>
       </div>
-      {bookings.length === 0 ? <p className="text-sm text-gray-500">{hindi ? "अभी कोई बुकिंग नहीं है।" : "No bookings yet."}</p> : (
+      {bookings.length === 0 ? <div className="rounded-xl border border-dashed border-[#E5DED4] bg-[#FBFAF8] p-6 text-center"><p className="text-sm text-gray-600">{hindi ? "अभी कोई बुकिंग नहीं है।" : "No bookings yet."}</p><a href="/search" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-brand-600 px-5 text-sm font-bold text-white transition hover:bg-brand-700">{hindi ? "बस खोजें" : "Search buses"}</a></div> : (
         <div className="space-y-4">
           {bookings.map((booking) => {
             const canCancel = booking.status === "CONFIRMED" && booking.payment?.status === "PAID" && !booking.refundRequest;
@@ -161,7 +161,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
               ? String((booking.passengerInfo as { seatNumbers?: string[] }).seatNumbers?.join(", ") || "-")
               : "-";
             return (
-              <article key={booking.id} className="rounded-xl border border-gray-200 p-4">
+              <article key={booking.id} className="rounded-2xl border border-[#EAE5DD] p-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <BusPhotoFrame url={booking.trip.bus.imageGallery?.[0]?.url} alt={booking.trip.bus.busNumber} width={120} aspect="square" className="mb-2 w-16" />
