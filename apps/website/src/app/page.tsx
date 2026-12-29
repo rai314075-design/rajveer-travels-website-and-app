@@ -11,7 +11,7 @@ export default async function HomePage() {
   const today = new Date().toISOString().slice(0, 10);
   const stopsSearchEnabled = process.env.NEXT_PUBLIC_ENABLE_STOPS_SEARCH === "true";
   const routes = await prisma.route.findMany({
-    where: { isActive: true, trips: { some: { isActive: true, departureTime: { gt: new Date() }, bus: { isActive: true } } } },
+    where: { isActive: true, trips: { some: { isActive: true, deletedAt: null, departureTime: { gt: new Date() }, bus: { isActive: true, deletedAt: null } } } },
     select: { id: true, source: true, destination: true, distanceKm: true, stops: true, pickupPoint: true, dropPoint: true },
     orderBy: [{ source: "asc" }, { destination: "asc" }],
   });

@@ -6,6 +6,7 @@ import { ownedTripWhere } from "@/lib/ownership";
 import { calculateMinPrice } from "@/lib/calculateFare";
 import { readRouteStops, syncBusRoutePoints } from "@/lib/routeStops";
 import { logRedactedError } from "@rajveer/shared";
+import { deleteTripForAdmin } from "@/lib/adminDeletion";
 export const dynamic = "force-dynamic";
 
 
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   const trips = await prisma.trip.findMany({
     // Past trips are exposed through /api/admin/expired-buses instead of the
     // active schedule so the two admin sections cannot show the same trip.
-    where: { isActive: true, departureTime: { gte: new Date() }, ...ownedTripWhere(guard.user) },
+    where: { isActive: true, deletedAt: null, departureTime: { gte: new Date() }, AND: [{ bus: { deletedAt: null } }, ownedTripWhere(guard.user)] },
     select: {
       id: true,
       busId: true,
@@ -250,27 +251,27 @@ export async function DELETE(req: NextRequest) {
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const tripId = new URL(req.url).searchParams.get("id");
-  if (!tripId) return NextResponse.json({ error: "Trip id is required" }, { status: 400 });
-
-  const trip = await prisma.trip.findFirst({
-    where: { id: tripId, ...ownedTripWhere(guard.user) },
-    include: {
-      _count: { select: { bookings: true } },
-      bookings: { where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } }, select: { id: true } },
-    },
-  });
-  if (!trip) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
-  if (trip.bookings.length > 0) {
-    return NextResponse.json({ error: "Cancel or move the bookings first" }, { status: 409 });
+  const url = new URL(req.url);
+  if (tripId) {
+    const result = await deleteTripForAdmin(tripId, guard.user);
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    return NextResponse.json({ success: true, deletionType: result.deletionType });
   }
-
-  // Hard delete the whole trip and its dependent rows so the row really leaves
-  // the database (not just marked inactive). Match the per-trip endpoint so admin
-  // and direct deletion give the same protection against orphaned tickets/payments.
-  await prisma.$transaction(async (tx) => {
-    await tx.seatReservation.deleteMany({ where: { scheduleId: tripId } });
-    await tx.seat.deleteMany({ where: { tripId } });
-    await tx.trip.delete({ where: { id: tripId } });
+  if (url.searchParams.get("action") !== "bulk-expired") return NextResponse.json({ error: "Trip id is required" }, { status: 400 });
+  const expired = await prisma.trip.findMany({
+    where: { isActive: true, deletedAt: null, arrivalTime: { lt: new Date() }, AND: [{ bus: { deletedAt: null } }, ownedTripWhere(guard.user)] },
+    select: { id: true },
   });
-  return NextResponse.json({ success: true });
+  let deletedCount = 0;
+  let hardDeletedCount = 0;
+  let softDeletedCount = 0;
+  for (const trip of expired) {
+    const result = await deleteTripForAdmin(trip.id, guard.user);
+    if (result.ok) {
+      deletedCount += 1;
+      if (result.deletionType === "hard") hardDeletedCount += 1;
+      else softDeletedCount += 1;
+    }
+  }
+  return NextResponse.json({ success: true, deletedCount, hardDeletedCount, softDeletedCount });
 }

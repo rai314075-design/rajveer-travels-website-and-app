@@ -20,6 +20,7 @@ type Bus = {
   ownerPhone?: string | null;
   routeId: string | null;
   route: RouteOption | null;
+  deleteAvailableAt?: string | null;
 };
 
 type RouteOption = {
@@ -362,11 +363,13 @@ export default function AdminBusesPage() {
               <button
                 type="button"
                 onClick={() => setDeleteConfirm({ open: true, bus: b })}
-                disabled={deleteMutation.isPending}
-                className="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                disabled={deleteMutation.isPending || Boolean(b.deleteAvailableAt)}
+                title={b.deleteAvailableAt ? `Available after arrival at ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(b.deleteAvailableAt))}` : undefined}
+                className="min-h-11 rounded-full border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {deleteMutation.isPending ? "Removing..." : "Delete"}
               </button>
+              {b.deleteAvailableAt && <p className="max-w-48 text-right text-xs text-[#68645E]">Available after arrival at {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(b.deleteAvailableAt))}</p>}
             </div>
           </div>
         ))}
@@ -424,7 +427,7 @@ export default function AdminBusesPage() {
         open={deleteConfirm.open}
         onOpenChange={(open) => setDeleteConfirm((prev) => ({ ...prev, open }))}
         title="Delete this bus?"
-        description={`Bus ${deleteConfirm.bus?.busNumber} will be permanently removed. If it has upcoming trips with active bookings, cancel or move them first.`}
+        description={`Delete bus ${deleteConfirm.bus?.busNumber}? The bus will be hidden from schedules and public listings while existing trip, booking, ticket, payment, and conductor history is retained.`}
         onConfirm={async () => {
           if (deleteConfirm.bus) {
             await deleteMutation.mutateAsync(deleteConfirm.bus.id);

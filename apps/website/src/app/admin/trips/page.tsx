@@ -10,6 +10,7 @@ import {
   type TripJourneyStatus,
 } from "@rajveer/shared";
 import TripConductorAssignment from "./TripConductorAssignment";
+import { getTripDeletionReason } from "@/lib/tripDeleteRules";
 
 type Bus = { id: string; busNumber: string; ownerPhone?: string | null };
 type RouteRow = { id: string; source: string; destination: string; pickupPoint?: string | null; dropPoint?: string | null };
@@ -179,7 +180,7 @@ export default function AdminTripsPage() {
 
   function confirmDeleteTrip(trip: Trip) {
     const confirmed = window.confirm(
-      `Are you sure you want to delete this trip?\n\n${trip.bus.busNumber}: ${trip.route.source} to ${trip.route.destination} on ${formatDate(trip.travelDate)}.\n\nThis permanently removes it from the dashboard, trip list, and route counts. Trips with booking history cannot be deleted.`
+      `Delete the trip ${trip.bus.busNumber}: ${trip.route.source} to ${trip.route.destination} on ${formatDate(trip.travelDate)}? Trips with booking or conductor history will be hidden from schedules while that history remains available. Trips with no preserved history will be permanently removed.`
     );
     if (!confirmed) return;
 
@@ -270,11 +271,13 @@ export default function AdminTripsPage() {
             <button
               type="button"
               onClick={() => confirmDeleteTrip(t)}
-              disabled={deleteMutation.isPending}
-              className="min-h-11 rounded-lg border border-red-200 px-3 py-2 font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+              disabled={deleteMutation.isPending || Boolean(getTripDeletionReason(new Date(t.arrivalTime)))}
+              title={getTripDeletionReason(new Date(t.arrivalTime)) ?? undefined}
+              className="min-h-11 rounded-full border border-red-200 px-4 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {deleteMutation.isPending ? "Deleting..." : "Delete"}
             </button>
+            {getTripDeletionReason(new Date(t.arrivalTime)) && <span className="basis-full text-xs text-[#68645E]">{getTripDeletionReason(new Date(t.arrivalTime))}</span>}
           </div>
           );
         })}

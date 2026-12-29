@@ -24,6 +24,8 @@ export async function GET(req: NextRequest) {
   const trips = await prisma.trip.findMany({
     where: {
       isActive: true,
+      deletedAt: null,
+      bus: { isActive: true, deletedAt: null },
       departureTime: { gte: new Date(now.getTime() - CONDUCTOR_PASSENGER_WINDOW.beforeDepartureMs), lte: new Date(now.getTime() + CONDUCTOR_PASSENGER_WINDOW.afterDepartureMs) },
       ...(guard.user.role !== "SUPER_ADMIN" ? { busId: { in: guard.user.assignedBusIds } } : {}),
     },

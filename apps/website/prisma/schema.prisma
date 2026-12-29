@@ -222,6 +222,7 @@ model Bus {
   luggagePolicy       String?
   boardingInstructions String?
   isActive            Boolean              @default(true)
+  deletedAt           DateTime?
   amenities           String[]             @default([])
   hasWifi             Boolean              @default(false)
   hasChargingPoints   Boolean              @default(false)
@@ -249,6 +250,7 @@ model Bus {
 
   @@index([routeId])
   @@index([ownerId])
+  @@index([deletedAt])
 }
 
 model BusConductor {
@@ -298,6 +300,7 @@ model Trip {
   fare          Decimal             @db.Decimal(10, 2)
   baseFare      Decimal             @default(799) @db.Decimal(10, 2)
   isActive      Boolean             @default(true)
+  deletedAt     DateTime?
   createdAt     DateTime            @default(now())
   seats         Seat[]
   bookings      Booking[]
@@ -316,6 +319,7 @@ model Trip {
   @@index([travelDate])
   @@index([routeId, travelDate])
   @@index([isActive, departureTime])
+  @@index([deletedAt])
 }
 
 model TripConductor {

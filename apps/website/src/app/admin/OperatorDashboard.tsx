@@ -7,8 +7,8 @@ export default async function OperatorDashboard({ ownerId, showRevenue = false, 
   monthStart.setDate(1);
   monthStart.setHours(0, 0, 0, 0);
   const [buses, trips, bookings, conductors, revenue, monthRevenue] = await Promise.all([
-    prisma.bus.count({ where: { ownerId, isActive: true } }),
-    prisma.trip.count({ where: { isActive: true, bus: { ownerId } } }),
+    prisma.bus.count({ where: { ownerId, isActive: true, deletedAt: null } }),
+    prisma.trip.count({ where: { isActive: true, deletedAt: null, bus: { ownerId, deletedAt: null } } }),
     prisma.booking.count({ where: { trip: { bus: { ownerId } } } }),
     prisma.busConductor.findMany({
       where: { bus: { ownerId } },

@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   const pageSize = 25;
   const userWhere = { role: "CONDUCTOR" as const, ...(parsed.data.search ? { OR: [ { name: { contains: parsed.data.search, mode: "insensitive" as const } }, { email: { contains: parsed.data.search, mode: "insensitive" as const } }, { phone: { contains: parsed.data.search, mode: "insensitive" as const } } ] } : {}) };
   const [buses, conductors, total] = await Promise.all([
-    prisma.bus.findMany({ where: { isActive: true, ...ownedBusWhere(guard.user) }, select: { id: true, busNumber: true, conductors: { select: { conductor: { select: { id: true, name: true, email: true, phone: true, isActive: true } } } } }, orderBy: { busNumber: "asc" } }),
+    prisma.bus.findMany({ where: { isActive: true, deletedAt: null, ...ownedBusWhere(guard.user) }, select: { id: true, busNumber: true, conductors: { select: { conductor: { select: { id: true, name: true, email: true, phone: true, isActive: true } } } } }, orderBy: { busNumber: "asc" } }),
     prisma.user.findMany({ where: userWhere, select: { id: true, name: true, email: true, phone: true, isActive: true }, orderBy: [{ name: "asc" }, { id: "asc" }], skip: (parsed.data.page - 1) * pageSize, take: pageSize }),
     prisma.user.count({ where: userWhere }),
   ]);

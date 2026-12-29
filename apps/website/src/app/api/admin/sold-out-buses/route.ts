@@ -9,11 +9,11 @@ export async function GET(req: NextRequest) {
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const buses = await prisma.bus.findMany({
-    where: { isSoldOut: true },
+    where: { isSoldOut: true, deletedAt: null, isActive: true },
     orderBy: { busNumber: "asc" },
     include: {
       trips: {
-        where: { isActive: true, departureTime: { gt: new Date() } },
+        where: { isActive: true, deletedAt: null, departureTime: { gt: new Date() } },
         orderBy: { departureTime: "asc" },
         include: {
           route: { select: { source: true, destination: true, pickupPoint: true, dropPoint: true } },

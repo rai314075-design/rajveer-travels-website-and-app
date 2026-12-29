@@ -1,18 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireSuperAdmin } from "@/lib/requireAdmin";
+import { requireAdmin } from "@/lib/requireAdmin";
+import { ownedTripWhere } from "@/lib/ownership";
 import { toJsonRow } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 export async function GET(req: NextRequest) {
-  const guard = await requireSuperAdmin(req);
+  const guard = await requireAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const now = new Date();
   const trips = await prisma.trip.findMany({
-    where: { isActive: true, departureTime: { lt: now } },
+    where: { isActive: true, deletedAt: null, arrivalTime: { lt: now }, AND: [{ bus: { deletedAt: null } }, ownedTripWhere(guard.user)] },
     orderBy: { departureTime: "desc" },
     include: {
       bus: { select: { id: true, busNumber: true, operator: true } },

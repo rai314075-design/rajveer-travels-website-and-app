@@ -8,6 +8,7 @@ type ExpiredBus = {
   operator: string;
   route: { source: string; destination: string };
   departureTime: string;
+  arrivalTime: string;
   totalSeats: number;
   seatsSold: number;
   totalRevenue: number;
@@ -34,19 +35,33 @@ export default function ExpiredBusesPage() {
       queryClient.invalidateQueries({ queryKey: ["admin-expired-buses"] });
     },
   });
+  const bulkDeleteMutation = useMutation({
+    mutationFn: async () => {
+      const response = await fetch("/api/admin/trips?action=bulk-expired", { method: "DELETE" });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error ?? "Unable to delete expired trips");
+      return result as { deletedCount: number };
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin-expired-buses"] }),
+  });
 
   const buses = data?.buses ?? [];
   function deleteExpiredTrip(bus: ExpiredBus) {
-    if (!window.confirm(`Permanently delete the expired ${bus.busNumber} trip from ${bus.route.source} to ${bus.route.destination}? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete the expired trip for ${bus.busNumber}, ${bus.route.source} to ${bus.route.destination}? Trips with booking or conductor history will be hidden from schedules while that history remains available. Trips with no preserved history will be permanently removed.`)) return;
     deleteMutation.mutate(bus);
   }
 
   return (
     <div className="space-y-6">
-      <header className="rounded-2xl bg-gray-950 px-6 py-7 text-white">
-        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-orange-300">Fleet history</p>
+      <header className="rounded-[28px] border border-[#EADFD1] bg-gradient-to-br from-[#FFF9EF] to-[#F4EEE5] px-6 py-7 text-[#242321]">
+        <p className="text-xs font-bold uppercase tracking-[0.22em] text-brand-700">Fleet history</p>
         <h1 className="mt-2 text-3xl font-bold">Expired Buses</h1>
-        <p className="mt-1 text-sm text-gray-300">Trips are considered expired when their departure time is before the current time. Trips with booking history cannot be permanently deleted.</p>
+        <p className="mt-1 text-sm text-[#68645E]">Trips are expired after their scheduled arrival time. Booking and conductor history is kept when a trip is deleted.</p>
+        {buses.length > 0 && <button type="button" disabled={bulkDeleteMutation.isPending} onClick={() => {
+          if (window.confirm(`Delete all ${buses.length} expired trips? Trips with booking or conductor history will be hidden while that history is retained.`)) bulkDeleteMutation.mutate();
+        }} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-brand-600 px-5 text-sm font-bold text-white hover:bg-brand-700 disabled:opacity-60">Delete all {buses.length} expired trips <span aria-hidden="true">→</span></button>}
+        {bulkDeleteMutation.isSuccess && <p role="status" className="mt-2 text-sm font-semibold text-green-800">Deleted {bulkDeleteMutation.data.deletedCount} expired trips.</p>}
+        {bulkDeleteMutation.isError && <p role="alert" className="mt-2 text-sm text-red-700">{bulkDeleteMutation.error.message}</p>}
       </header>
       <section className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
         {isLoading && <p className="p-5 text-sm text-gray-500">Loading expired buses...</p>}

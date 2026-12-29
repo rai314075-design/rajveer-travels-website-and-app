@@ -56,8 +56,9 @@ export default async function SearchPage({
       },
       ...(!stopsSearchEnabled && source ? { OR: [{ route: { source: { equals: source, mode: "insensitive" } } }, { bus: { routePoints: { some: { type: "PICKUP", city: { equals: source, mode: "insensitive" } } } } }] } : {}),
       ...(!stopsSearchEnabled && destination ? { AND: [{ OR: [{ route: { destination: { equals: destination, mode: "insensitive" } } }, { bus: { routePoints: { some: { type: "DROP", city: { equals: destination, mode: "insensitive" } } } } }] }] } : {}),
-      bus: { isActive: true },
+      bus: { isActive: true, deletedAt: null },
       isActive: true,
+      deletedAt: null,
       departureTime: {
         gt: now,
       },

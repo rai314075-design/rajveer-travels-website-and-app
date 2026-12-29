@@ -42,7 +42,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           {user.role === "ADMIN" && <a href="/admin/todays-passengers" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Today’s Passengers</a>}
           {user.role === "SUPER_ADMIN" && <a href="/super-admin/todays-passengers" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Today’s Passengers</a>}
           {user.role === "SUPER_ADMIN" && <a href="/admin/sold-out-buses" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Sold-Out Bus Listings</a>}
-          {user.role === "SUPER_ADMIN" && <a href="/admin/expired-buses" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Expired Buses</a>}
+          <a href="/admin/expired-buses" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Expired Trips</a>
         </nav>
         <p className="mb-2 mt-6 text-xs font-bold uppercase tracking-[0.16em] text-[#88827B]">Support</p>
         {user.role === "SUPER_ADMIN" && <nav className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">

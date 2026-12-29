@@ -89,6 +89,8 @@ export function buildTripWhere(input: {
   window?: { now: Date };
 }): Prisma.TripWhereInput {
   const tripWhere: Prisma.TripWhereInput = {
+    deletedAt: null,
+    AND: [{ bus: { isActive: true, deletedAt: null } }, ownedTripWhere(input.actor)],
     ...ownedTripWhere(input.actor),
     ...(input.query.tripId ? { id: input.query.tripId } : {}),
     ...(input.query.busId ? { busId: input.query.busId } : {}),
@@ -135,7 +137,7 @@ export function maskPassengerPhone(value: string | null) {
 
 export async function getPassengerFilterOptions(actor: PassengerActor) {
   const [buses, routes, operators] = await Promise.all([
-    prisma.bus.findMany({ where: { ...ownedBusWhere(actor), isActive: true }, orderBy: { busNumber: "asc" }, select: { id: true, busNumber: true } }),
+    prisma.bus.findMany({ where: { ...ownedBusWhere(actor), isActive: true, deletedAt: null }, orderBy: { busNumber: "asc" }, select: { id: true, busNumber: true } }),
     prisma.route.findMany({ where: { ...ownedRouteWhere(actor), isActive: true }, orderBy: { source: "asc" }, select: { id: true, source: true, destination: true } }),
     actor.role === "SUPER_ADMIN"
       ? prisma.user.findMany({ where: { role: "ADMIN", isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true } })

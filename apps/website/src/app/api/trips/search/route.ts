@@ -53,8 +53,9 @@ export async function GET(req: NextRequest) {
           { route: { destination: { equals: destination, mode: "insensitive" } } },
           { bus: { routePoints: { some: { type: "DROP", city: { equals: destination, mode: "insensitive" } } } } },
         ] }] } : {}),
-        bus: { isActive: true },
+        bus: { isActive: true, deletedAt: null },
         isActive: true,
+        deletedAt: null,
         departureTime: { gt: new Date() },
       },
       include: {

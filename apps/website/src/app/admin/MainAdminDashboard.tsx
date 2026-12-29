@@ -20,9 +20,9 @@ export default async function AdminDashboard() {
   const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
   const [busCount, routeCount, tripCount, bookingCount, todayTrips, todaySeatsSold, todayBoarded, todayRevenue, monthRevenue, noShows, suspiciousScans, upcomingTrips, recentBookings, fleetBuses, fleetLayouts] = await Promise.all([
-    prisma.bus.count({ where: { isActive: true } }),
+    prisma.bus.count({ where: { isActive: true, deletedAt: null } }),
     prisma.route.count({ where: { isActive: true } }),
-    prisma.trip.count({ where: { isActive: true } }),
+    prisma.trip.count({ where: { isActive: true, deletedAt: null, bus: { deletedAt: null } } }),
     prisma.booking.count({ where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } } }),
     prisma.trip.count({ where: { departureTime: { gte: dayStart, lt: dayEnd }, isActive: true } }),
     prisma.seat.count({ where: { status: "BOOKED", booking: { is: { status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] }, paymentStatus: "PAID", payment: { is: { status: "PAID" } }, createdAt: { gte: dayStart, lt: dayEnd } } } } }),
@@ -32,7 +32,7 @@ export default async function AdminDashboard() {
     prisma.booking.count({ where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } }, trip: { departureTime: { lt: today } } } }),
     prisma.scanLog.findMany({ where: { result: "DUPLICATE", scannedAt: { gte: dayStart, lt: dayEnd } }, orderBy: { scannedAt: "desc" }, take: 5 }),
     prisma.trip.findMany({
-      where: { isActive: true, departureTime: { gte: new Date() } },
+      where: { isActive: true, deletedAt: null, departureTime: { gte: new Date() }, bus: { deletedAt: null } },
       include: { bus: true, route: true },
       orderBy: { departureTime: "asc" },
       take: 4,
@@ -51,7 +51,7 @@ export default async function AdminDashboard() {
         type: true,
         totalSeats: true,
         trips: {
-          where: { isActive: true },
+          where: { isActive: true, deletedAt: null },
           select: { id: true, route: { select: { source: true, destination: true } } },
         },
       },

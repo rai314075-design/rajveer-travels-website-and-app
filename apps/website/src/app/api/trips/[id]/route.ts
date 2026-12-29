@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
-import { ownedTripWhere } from "@/lib/ownership";
 import { isValidRecordId } from "@/lib/recordId";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { getCustomSession } from "@/lib/session";
 import { createPerfTiming } from "@/lib/perfTiming";
+import { deleteTripForAdmin } from "@/lib/adminDeletion";
 export const dynamic = "force-dynamic";
 
 
@@ -151,21 +151,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid trip ID" }, { status: 400 });
 
-  const trip = await prisma.trip.findFirst({
-    where: { id: params.id, ...ownedTripWhere(guard.user) },
-    include: {
-      _count: { select: { bookings: true } },
-    },
-  });
-  if (!trip) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
-  if (trip._count.bookings > 0) {
-    return NextResponse.json({ error: "This trip has booking history and cannot be permanently deleted. Cancel or move its bookings first." }, { status: 409 });
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.seatReservation.deleteMany({ where: { scheduleId: params.id } });
-    await tx.seat.deleteMany({ where: { tripId: params.id } });
-    await tx.trip.delete({ where: { id: params.id } });
-  });
-  return NextResponse.json({ success: true });
+  const result = await deleteTripForAdmin(params.id, guard.user);
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+  return NextResponse.json({ success: true, deletionType: result.deletionType });
 }

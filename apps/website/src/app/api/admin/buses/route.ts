@@ -5,7 +5,7 @@ import { logRedactedError } from "@rajveer/shared";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { z } from "zod";
 import { ownedBusWhere } from "@/lib/ownership";
-import { writeAuditLog } from "@/lib/auditLog";
+import { deleteBusForAdmin } from "@/lib/adminDeletion";
 export const dynamic = "force-dynamic";
 
 const busSchema = z.object({
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   const guard = await requireAdmin(req);
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   const buses = await prisma.bus.findMany({
-    where: { isActive: true, ...ownedBusWhere(guard.user) },
+    where: { isActive: true, deletedAt: null, ...ownedBusWhere(guard.user) },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -39,9 +39,15 @@ export async function GET(req: NextRequest) {
       isSoldOut: true,
       soldOutAt: true,
       createdAt: true,
+      trips: {
+        where: { deletedAt: null, isActive: true, OR: [{ departureTime: { gt: new Date() } }, { arrivalTime: { gt: new Date() } }] },
+        select: { arrivalTime: true },
+        orderBy: { arrivalTime: "asc" },
+        take: 1,
+      },
     },
   });
-  return NextResponse.json(buses);
+  return NextResponse.json(buses.map(({ trips, ...bus }) => ({ ...bus, deleteAvailableAt: trips[0]?.arrivalTime ?? null })));
 }
 
 export async function POST(req: NextRequest) {
@@ -110,25 +116,7 @@ export async function DELETE(req: NextRequest) {
   const busId = searchParams.get("id");
   if (!busId) return NextResponse.json({ error: "Bus id is required" }, { status: 400 });
 
-  const bus = await prisma.bus.findFirst({
-    where: { id: busId, ...ownedBusWhere(guard.user) },
-    include: { _count: { select: { trips: true } } },
-  });
-  if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
-
-  // Block deletion if the bus has trips with confirmed bookings
-  const tripsWithConfirmedBookings = await prisma.trip.findMany({
-    where: { busId: bus.id, isActive: true, bookings: { some: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } } } },
-    include: { _count: { select: { bookings: { where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } } } } } },
-  });
-
-  if (tripsWithConfirmedBookings.length > 0) {
-    return NextResponse.json({ error: "Cancel or move the bookings first" }, { status: 409 });
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.bus.update({ where: { id: busId }, data: { isActive: false } });
-    await writeAuditLog(tx, { actorId: guard.user.id, action: "BUS_DELETED", targetId: busId, before: { busNumber: bus.busNumber, ownerId: bus.ownerId }, after: { isActive: false } });
-  });
+  const result = await deleteBusForAdmin(busId, guard.user);
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json({ success: true });
 }

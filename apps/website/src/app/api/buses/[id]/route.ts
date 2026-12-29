@@ -1,9 +1,9 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
-import { ownedBusWhere } from "@/lib/ownership";
 import { isValidRecordId } from "@/lib/recordId";
 import { getCustomSession } from "@/lib/session";
+import { deleteBusForAdmin } from "@/lib/adminDeletion";
 export const dynamic = "force-dynamic";
 
 /**
@@ -18,7 +18,7 @@ export async function GET(
   if (!await getCustomSession()) return NextResponse.json({ error: "Log in to view bus details." }, { status: 401 });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid bus ID" }, { status: 400 });
   const bus = await prisma.bus.findUnique({
-    where: { id: params.id },
+    where: { id: params.id, deletedAt: null, isActive: true },
     select: {
       id: true,
       operator: true,
@@ -35,6 +35,7 @@ export async function GET(
       soldOutAt: true,
       createdAt: true,
       trips: {
+        where: { deletedAt: null },
         select: {
           id: true,
           busId: true,
@@ -81,32 +82,8 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid bus ID" }, { status: 400 });
 
-  const bus = await prisma.bus.findFirst({
-    where: { id: params.id, ...ownedBusWhere(guard.user) },
-    include: {
-      _count: { select: { trips: true } },
-      trips: {
-        where: { isActive: true },
-        include: {
-          _count: { select: { bookings: { where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } } } } },
-          bookings: { where: { status: "CONFIRMED", paymentStatus: "PAID", payment: { is: { status: "PAID" } } }, select: { id: true } },
-        },
-      },
-    },
-  });
-
-  if (!bus) return NextResponse.json({ error: "Bus not found" }, { status: 404 });
-
-  // Check if any upcoming active trip for this bus has confirmed bookings
-  const tripsWithConfirmedBookings = bus.trips.filter((t) => t._count.bookings > 0);
-  if (tripsWithConfirmedBookings.length > 0) {
-    return NextResponse.json(
-      { error: "Cancel or move the bookings first" },
-      { status: 409 }
-    );
-  }
-
-  await prisma.bus.update({ where: { id: params.id }, data: { isActive: false } });
+  const result = await deleteBusForAdmin(params.id, guard.user);
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json({ success: true });
 }
 

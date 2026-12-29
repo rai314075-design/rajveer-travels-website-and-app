@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
   if (guard.user.role !== "CONDUCTOR") return NextResponse.json({ error: "Conductor access required." }, { status: 403 });
   const assignments = await prisma.tripConductor.findMany({
-    where: { conductorId: guard.user.id },
+    where: { conductorId: guard.user.id, trip: { isActive: true, deletedAt: null, bus: { deletedAt: null } } },
     select: { trip: { select: { id: true, departureTime: true, arrivalTime: true, travelDate: true, isActive: true, bus: { select: { busNumber: true } }, route: { select: { source: true, destination: true } }, journeyState: { select: { status: true } }, bookings: { where: { status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] }, paymentStatus: "PAID", payment: { is: { status: "PAID" } } }, select: { id: true } } } } },
     orderBy: { trip: { departureTime: "asc" } },
   });

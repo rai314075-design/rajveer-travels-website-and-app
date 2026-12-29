@@ -28,8 +28,8 @@ export async function GET(request: NextRequest, { params }: { params: { adminId:
 
   if (resource === "dashboard") {
     const [buses, trips, bookings, conductors, revenue] = await Promise.all([
-      prisma.bus.count({ where: { ownerId: admin.id, isActive: true } }),
-      prisma.trip.count({ where: { isActive: true, bus: { ownerId: admin.id } } }),
+      prisma.bus.count({ where: { ownerId: admin.id, isActive: true, deletedAt: null } }),
+      prisma.trip.count({ where: { isActive: true, deletedAt: null, bus: { ownerId: admin.id, deletedAt: null } } }),
       prisma.booking.count({ where: { trip: { bus: { ownerId: admin.id } } } }),
       prisma.busConductor.findMany({ where: { bus: { ownerId: admin.id } }, distinct: ["conductorId"], select: { conductor: { select: { id: true, name: true, email: true } } }, take: 10 }),
       prisma.payment.aggregate({ where: { status: "PAID", booking: { is: { status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] }, trip: { bus: { ownerId: admin.id } } } } }, _sum: { amount: true }, _count: { _all: true } }),
@@ -42,13 +42,13 @@ export async function GET(request: NextRequest, { params }: { params: { adminId:
 
   if (resource === "buses") {
     const [items, total] = await Promise.all([
-      prisma.bus.findMany({ where: { ownerId: admin.id }, select: { id: true, busNumber: true, type: true, totalSeats: true, isActive: true, trips: { select: { id: true, departureTime: true, route: { select: { source: true, destination: true } } }, orderBy: { departureTime: "desc" }, take: 5 } }, orderBy: { busNumber: "asc" }, skip: (page - 1) * pageSize, take: pageSize }),
-      prisma.bus.count({ where: { ownerId: admin.id } }),
+      prisma.bus.findMany({ where: { ownerId: admin.id, deletedAt: null }, select: { id: true, busNumber: true, type: true, totalSeats: true, isActive: true, trips: { where: { deletedAt: null }, select: { id: true, departureTime: true, route: { select: { source: true, destination: true } } }, orderBy: { departureTime: "desc" }, take: 5 } }, orderBy: { busNumber: "asc" }, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.bus.count({ where: { ownerId: admin.id, deletedAt: null } }),
     ]);
     return NextResponse.json({ admin, items, page, pageSize, total });
   }
   if (resource === "trips") {
-    const where = { bus: { ownerId: admin.id } };
+    const where = { deletedAt: null, bus: { ownerId: admin.id, deletedAt: null } };
     const [items, total] = await Promise.all([
       prisma.trip.findMany({ where, select: { id: true, departureTime: true, arrivalTime: true, fare: true, isActive: true, bus: { select: { id: true, busNumber: true } }, route: { select: { source: true, destination: true } }, _count: { select: { bookings: true } } }, orderBy: { departureTime: "desc" }, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.trip.count({ where }),

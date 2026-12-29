@@ -10,7 +10,7 @@ export default async function ExpiredBusesLayout({ children }: { children: React
     where: { id: session.id },
     select: { role: true, isActive: true },
   });
-  if (user?.role !== "SUPER_ADMIN" || !user.isActive) notFound();
+  if ((user?.role !== "ADMIN" && user?.role !== "SUPER_ADMIN") || !user.isActive) notFound();
 
   return children;
 }

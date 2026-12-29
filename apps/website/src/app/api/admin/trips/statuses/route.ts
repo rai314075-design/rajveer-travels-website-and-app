@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: guard.status });
 
   const states = await prisma.tripJourneyState.findMany({
-    where: { trip: { isActive: true, departureTime: { gte: new Date() }, ...ownedTripWhere(guard.user) } },
+    where: { trip: { isActive: true, deletedAt: null, departureTime: { gte: new Date() }, AND: [{ bus: { deletedAt: null } }, ownedTripWhere(guard.user)] } },
     orderBy: { trip: { departureTime: "asc" } },
     select: { tripId: true, status: true, updatedAt: true, startedAt: true, completedAt: true },
   });
