@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 
+type RouteStop = { name: string; point: string; distanceFromSource: number; fare: number; distanceKm?: number; order?: number };
+type RouteStopDraft = RouteStop & { id: string };
+
 type RouteRow = {
   id: string;
   source: string;
@@ -11,10 +14,8 @@ type RouteRow = {
   distanceKm: number;
   durationMins: number;
   scheduledTripCount: number;
-  stops: RouteStopDraft[];
+  stops: RouteStop[];
 };
-
-type RouteStopDraft = { name: string; point: string; distanceFromSource: number; fare: number; distanceKm?: number; order?: number };
 
 type EditableRouteInfo = {
   id: string;
@@ -30,7 +31,7 @@ type EditableRouteInfo = {
 
 function StopsEditor({ stops, onChange, source, destination, distanceKm, originFare, destinationFare, onOriginFareChange, onDestinationFareChange }: { stops: RouteStopDraft[]; onChange: (stops: RouteStopDraft[]) => void; source: string; destination: string; distanceKm: number; originFare: number; destinationFare: number; onOriginFareChange: (fare: number) => void; onDestinationFareChange: (fare: number) => void }) {
   const [dragged, setDragged] = useState<number | null>(null);
-  const update = (index: number, changes: Partial<RouteStopDraft>) => onChange(stops.map((stop, i) => i === index ? { ...stop, ...changes } : stop));
+  const update = (id: string, changes: Partial<RouteStop>) => onChange(stops.map((stop) => stop.id === id ? { ...stop, ...changes } : stop));
   const move = (from: number, to: number) => {
     if (to < 0 || to >= stops.length || from === to) return;
     const next = [...stops];
@@ -54,6 +55,7 @@ function StopsEditor({ stops, onChange, source, destination, distanceKm, originF
     if (!canAddStop) return;
     const gap = addableGaps.reduce((best, candidate) => candidate.score > best.score ? candidate : best);
     const stop = {
+      id: crypto.randomUUID(),
       name: "",
       point: "",
       distanceFromSource: Number(((gap.from.distanceFromSource + gap.to.distanceFromSource) / 2).toFixed(2)),
@@ -68,12 +70,12 @@ function StopsEditor({ stops, onChange, source, destination, distanceKm, originF
     <p className="text-xs text-gray-600">City is the town shown in the route. Pickup / drop point is the exact boarding location, such as a bus stand or landmark. Distance is measured from the route start; fare is the per-seat fare from the route start to this stop.</p>
     <div className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] gap-2 text-xs font-semibold text-gray-500"><span>Stop / city</span><span>Pickup / drop point</span><span>Distance from start (km)</span><span>Fare from start (INR)</span><span /></div>
     <div className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white px-2 py-2 text-sm"><span>{source || "Source city"}</span><span>{source || "Source point"}</span><span>0 km</span><input aria-label="Origin fare" type="number" min="0.01" step="0.01" required value={originFare} onChange={(event) => onOriginFareChange(Number(event.target.value))} className="min-h-11 w-full rounded border px-2 py-2" /><span>Start</span></div>
-    {stops.map((stop, index) => <div key={`${index}-${stop.name}`} draggable onDragStart={() => setDragged(index)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (dragged !== null) move(dragged, index); setDragged(null); }} className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white p-2">
-      <input aria-label={`Stop ${index + 1} city`} placeholder="e.g. Agra" value={stop.name} onChange={(event) => update(index, { name: event.target.value })} className="min-h-11 min-w-0 rounded border px-2 py-2" />
-      <input aria-label={`Stop ${index + 1} point`} placeholder="e.g. Agra bypass parking" value={stop.point} onChange={(event) => update(index, { point: event.target.value })} className="min-h-11 min-w-0 rounded border px-2 py-2" />
-      <label className="text-xs text-gray-500">Km from start<input aria-label={`Stop ${index + 1} distance from route start in kilometres`} type="number" min="0" max={distanceKm} step="0.01" value={stop.distanceFromSource} onChange={(event) => update(index, { distanceFromSource: Number(event.target.value) })} className="mt-1 min-h-11 w-full rounded border px-2 py-2 text-sm text-gray-900" /></label>
-      <label className="text-xs text-gray-500">Fare from start (INR)<input aria-label={`Stop ${index + 1} fare from route start in rupees per seat`} type="number" min="0.01" step="0.01" required value={stop.fare} onChange={(event) => update(index, { fare: Number(event.target.value) })} className="mt-1 min-h-11 w-full rounded border px-2 py-2 text-sm text-gray-900" /></label>
-      <div className="flex flex-wrap gap-1"><button type="button" aria-label="Move stop up" onClick={() => move(index, index - 1)} className="min-h-11 min-w-11 rounded border px-2 py-1">↑</button><button type="button" aria-label="Move stop down" onClick={() => move(index, index + 1)} className="min-h-11 min-w-11 rounded border px-2 py-1">↓</button><button type="button" aria-label="Remove stop" onClick={() => onChange(stops.filter((_, i) => i !== index))} className="min-h-11 min-w-11 rounded border border-red-200 px-2 py-1 text-red-600">×</button></div>
+    {stops.map((stop, index) => <div key={stop.id} draggable onDragStart={() => setDragged(index)} onDragOver={(event) => event.preventDefault()} onDrop={() => { if (dragged !== null) move(dragged, index); setDragged(null); }} className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white p-2">
+      <input aria-label={`Stop ${index + 1} city`} placeholder="e.g. Agra" value={stop.name} onChange={(event) => update(stop.id, { name: event.target.value })} className="min-h-11 min-w-0 rounded border px-2 py-2" />
+      <input aria-label={`Stop ${index + 1} point`} placeholder="e.g. Agra bypass parking" value={stop.point} onChange={(event) => update(stop.id, { point: event.target.value })} className="min-h-11 min-w-0 rounded border px-2 py-2" />
+      <label className="text-xs text-gray-500">Km from start<input aria-label={`Stop ${index + 1} distance from route start in kilometres`} type="number" min="0" max={distanceKm} step="0.01" value={stop.distanceFromSource} onChange={(event) => update(stop.id, { distanceFromSource: Number(event.target.value) })} className="mt-1 min-h-11 w-full rounded border px-2 py-2 text-sm text-gray-900" /></label>
+      <label className="text-xs text-gray-500">Fare from start (INR)<input aria-label={`Stop ${index + 1} fare from route start in rupees per seat`} type="number" min="0.01" step="0.01" required value={stop.fare} onChange={(event) => update(stop.id, { fare: Number(event.target.value) })} className="mt-1 min-h-11 w-full rounded border px-2 py-2 text-sm text-gray-900" /></label>
+      <div className="flex flex-wrap gap-1"><button type="button" aria-label="Move stop up" onClick={() => move(index, index - 1)} className="min-h-11 min-w-11 rounded border px-2 py-1">↑</button><button type="button" aria-label="Move stop down" onClick={() => move(index, index + 1)} className="min-h-11 min-w-11 rounded border px-2 py-1">↓</button><button type="button" aria-label="Remove stop" onClick={() => onChange(stops.filter((item) => item.id !== stop.id))} className="min-h-11 min-w-11 rounded border border-red-200 px-2 py-1 text-red-600">×</button></div>
     </div>)}
     <div className="grid grid-cols-1 lg:grid-cols-[1fr_1fr_7rem_9rem_auto] items-center gap-2 rounded border bg-white px-2 py-2 text-sm"><span>{destination || "Destination city"}</span><span>{destination || "Destination point"}</span><span>{distanceKm || "Total"} km</span><input aria-label="Destination fare from origin" type="number" min="0.01" step="0.01" required value={destinationFare} onChange={(event) => onDestinationFareChange(Number(event.target.value))} className="min-h-11 w-full rounded border px-2 py-2" /><span>End</span></div>
     <button type="button" disabled={!canAddStop} onClick={addStop} title={canAddStop ? "Add another intermediate stop" : "There is no room between the current stops. Adjust stop distances or fares to create a gap."} className="min-h-11 rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700 disabled:cursor-not-allowed disabled:opacity-50">+ Add stop</button>
@@ -105,7 +107,7 @@ export default function AdminRoutesPage() {
 
   function openStopsEditor(route: RouteRow) {
     setEditingStopsId(route.id);
-    setEditingStops(route.stops.slice(1, -1).map(({ name, point, distanceFromSource, fare }) => ({ name, point, distanceFromSource, fare })));
+    setEditingStops(route.stops.slice(1, -1).map(({ name, point, distanceFromSource, fare }) => ({ id: crypto.randomUUID(), name, point, distanceFromSource, fare })));
     setEditingDistance(route.distanceKm);
     setEditingOriginFare(route.stops[0]?.fare ?? 1);
     setEditingDestinationFare(route.stops[route.stops.length - 1]?.fare ?? 799);
@@ -132,7 +134,7 @@ export default function AdminRoutesPage() {
         durationMins: Number(form.durationMins),
         stops: [
           { name: form.source.trim(), point: form.pickupPoint.trim() || form.source.trim(), distanceFromSource: 0, fare: Number(form.originFare), order: 0 },
-          ...form.stops.map((stop, index) => ({ ...stop, order: index + 1 })),
+          ...form.stops.map((stop, index) => ({ name: stop.name, point: stop.point, distanceFromSource: stop.distanceFromSource, fare: stop.fare, order: index + 1 })),
           { name: form.destination.trim(), point: form.dropPoint.trim() || form.destination.trim(), distanceFromSource: Number(form.distanceKm), fare: Number(form.destinationFare), order: form.stops.length + 1 },
         ],
       }),
@@ -152,7 +154,7 @@ export default function AdminRoutesPage() {
     setError("");
     const stops = [
       { name: route.source, point: route.pickupPoint || route.source, distanceFromSource: 0, fare: editingOriginFare, order: 0 },
-      ...editingStops.map((stop, index) => ({ ...stop, order: index + 1 })),
+      ...editingStops.map((stop, index) => ({ name: stop.name, point: stop.point, distanceFromSource: stop.distanceFromSource, fare: stop.fare, order: index + 1 })),
       { name: route.destination, point: route.dropPoint || route.destination, distanceFromSource: editingDistance, fare: editingDestinationFare, order: editingStops.length + 1 },
     ];
     try {
