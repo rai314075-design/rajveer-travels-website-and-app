@@ -8,6 +8,8 @@ import { CreateBookingResponseSchema } from "@rajveer/shared";
 import { RazorpayCheckoutButton } from "@/components/RazorpayCheckoutButton";
 import { bookingPhoneVerificationHref, clearBookingProgress, saveBookingProgress } from "@/lib/bookingProgress";
 import { BusPhotoFrame } from "@/components/BusPhotoFrame";
+import { BookingStepIndicator } from "@/components/BookingStepIndicator";
+import { uiCard, uiPrimaryAction } from "@/lib/uiTheme";
 import type { BusImage } from "@rajveer/shared";
 
 type StopPoint = { id: string; type: string; name: string; city: string; address: string | null; distanceFromStartKm: number; time: string | null };
@@ -35,8 +37,14 @@ function useTripFlowData(tripId: string) {
   return { data, error };
 }
 
-function flowHeader(trip: TripFlowData, step: string, seats: Array<{ seatNumber: string; type?: string }>) {
-  return <header className="rounded-2xl bg-gray-950 p-5 text-white shadow sm:p-7"><div className="flex items-center gap-3"><BusPhotoFrame url={trip.bus.imageGallery?.[0]?.url} alt={`${trip.bus.operator} ${trip.bus.busNumber}`} width={120} aspect="square" className="w-16 shrink-0" /><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-orange-300">{step}</p><p className="mt-1 truncate font-semibold">{trip.bus.operator} · {trip.bus.busNumber}</p><p className="text-xs text-gray-300">{trip.route.source} → {trip.route.destination}</p></div></div><p className="mt-3 text-sm text-gray-300">{new Date(trip.departureTime).toLocaleString()}</p><p className="mt-2 text-sm text-gray-200">Seats: {seats.map((seat) => `${seat.seatNumber} (${seat.type === "SLEEPER" ? "Sleeper" : "Seater"})`).join(", ")}</p></header>;
+function flowHeader(trip: TripFlowData, current: "Stops" | "Passengers", seats: Array<{ seatNumber: string; type?: string }>) {
+  return <>
+    <BookingStepIndicator current={current} />
+    <header className={`flex min-w-0 items-center gap-3 p-4 sm:p-5 ${uiCard}`}>
+      <BusPhotoFrame url={trip.bus.imageGallery?.[0]?.url} alt={`${trip.bus.operator} ${trip.bus.busNumber}`} width={120} aspect="square" className="w-16 shrink-0" />
+      <div className="min-w-0"><p className="truncate font-semibold text-[#242321]">{trip.bus.operator} · {trip.bus.busNumber}</p><p className="break-words text-sm text-[#68645E]">{trip.route.source} → {trip.route.destination}</p><p className="mt-1 text-xs text-[#77716A]">{new Date(trip.departureTime).toLocaleString()}</p><p className="mt-1 break-words text-xs text-[#514A43]">Seats: {seats.map((seat) => `${seat.seatNumber} (${seat.type === "SLEEPER" ? "Sleeper" : "Seater"})`).join(", ")}</p></div>
+    </header>
+  </>;
 }
 
 export function BoardingStep({ tripId, seatIds }: { tripId: string; seatIds: string[] }) {
@@ -103,9 +111,25 @@ export function BoardingStep({ tripId, seatIds }: { tripId: string; seatIds: str
     finally { setBusy(false); }
   }
 
-  if (loadError) return <FlowFrame>{<p className="rounded-lg bg-red-50 p-4 text-red-700">{loadError}</p>}</FlowFrame>;
-  if (!trip) return <FlowFrame>{<p className="rounded-lg bg-white p-4">Loading trip…</p>}</FlowFrame>;
-  return <FlowFrame>{flowHeader(trip, "Pickup and drop", selectedSeats)}<section className="grid gap-4 rounded-2xl border bg-white p-5 sm:grid-cols-2"><label className="text-sm font-medium text-gray-800">Pickup point<select value={pickupId} onChange={(event) => setPickupId(event.target.value)} className="mt-1 min-h-12 w-full rounded-lg border p-3">{pickups.map((point) => <option key={point.id} value={point.id}>{point.city} · {point.name}</option>)}</select></label><label className="text-sm font-medium text-gray-800">Drop point<select value={dropId} onChange={(event) => setDropId(event.target.value)} className="mt-1 min-h-12 w-full rounded-lg border p-3">{validDrops.map((point) => <option key={point.id} value={point.id}>{point.city} · {point.name}</option>)}</select></label>{fare && <div className="rounded-lg bg-gray-50 p-4 text-sm sm:col-span-2"><p>Distance: {fare.distanceKm} km</p>{fare.priceLines.map((line, index) => <p key={index}>{selectedSeats[index]?.seatNumber} · {line.seatType === "SLEEPER" ? "Sleeper" : "Seater"}: ₹{line.baseFare}{line.addOn ? ` + ₹${line.addOn} add-on` : ""}</p>)}<p className="mt-2 text-lg font-bold">Total: ₹{fare.totalAmount}</p></div>}</section><p className="text-xs text-gray-500">After you continue, seats are held for {SEAT_LOCK_MINUTES} minutes while you enter passenger details. Submitting them adds {SEAT_PAYMENT_EXTENSION_MINUTES} minutes once for payment.</p>{error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}<button type="button" disabled={!fare || busy || !validDrops.some((point) => point.id === dropId)} onClick={() => void continueToPassengers()} className="w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white disabled:opacity-50 sm:w-auto">{busy ? "Checking seats…" : "Continue to passenger details"}</button></FlowFrame>;
+  if (loadError) return <FlowFrame><p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-red-800">{loadError}</p></FlowFrame>;
+  if (!trip) return <FlowFrame><div aria-label="Loading trip" className="h-32 animate-pulse rounded-2xl border border-[#EAE5DD] bg-white" /></FlowFrame>;
+  return <FlowFrame>{flowHeader(trip, "Stops", selectedSeats)}
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section className={`p-4 sm:p-5 ${uiCard}`} aria-labelledby="pickup-heading">
+        <h1 id="pickup-heading" className="font-serif text-xl font-bold text-[#242321]">Choose your boarding point</h1>
+        <div className="mt-3 grid gap-2">{pickups.map((point) => { const selected = pickupId === point.id; return <button key={point.id} type="button" aria-pressed={selected} onClick={() => setPickupId(point.id)} className={`min-h-11 rounded-2xl border p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 ${selected ? "border-brand-600 bg-[#FFF7ED]" : "border-[#EAE5DD] bg-white"}`}><span className="flex items-start justify-between gap-3"><span className="min-w-0"><span className="block break-words font-semibold text-[#242321]">{point.city} · {point.name}</span>{point.time && <span className="mt-1 block text-sm text-[#68645E]">{point.time}</span>}{point.address && <span className="mt-1 block break-words text-sm text-[#77716A]">{point.address}</span>}</span><span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-sm ${selected ? "border-brand-600 bg-brand-600 text-white" : "border-[#D7D1C8] text-transparent"}`}>✓</span></span></button>; })}</div>
+      </section>
+      <section className={`p-4 sm:p-5 ${uiCard}`} aria-labelledby="drop-heading">
+        <h2 id="drop-heading" className="font-serif text-xl font-bold text-[#242321]">Choose your dropping point</h2>
+        <div className="mt-3 grid gap-2">{validDrops.map((point) => { const selected = dropId === point.id; return <button key={point.id} type="button" aria-pressed={selected} onClick={() => setDropId(point.id)} className={`min-h-11 rounded-2xl border p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 ${selected ? "border-brand-600 bg-[#FFF7ED]" : "border-[#EAE5DD] bg-white"}`}><span className="flex items-start justify-between gap-3"><span className="min-w-0"><span className="block break-words font-semibold text-[#242321]">{point.city} · {point.name}</span>{point.time && <span className="mt-1 block text-sm text-[#68645E]">{point.time}</span>}{point.address && <span className="mt-1 block break-words text-sm text-[#77716A]">{point.address}</span>}</span><span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-sm ${selected ? "border-brand-600 bg-brand-600 text-white" : "border-[#D7D1C8] text-transparent"}`}>✓</span></span></button>; })}</div>
+      </section>
+    </div>
+    {points.length > 0 && <section className={`p-4 sm:p-5 ${uiCard}`} aria-labelledby="route-timeline-heading"><h2 id="route-timeline-heading" className="font-serif text-xl font-bold text-[#242321]">Route stops</h2><ol className="mt-4">{points.map((point, index) => { const boarding = point.id === pickupId; const dropping = point.id === dropId; return <li key={point.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-3 pb-4 last:pb-0"><span className="flex flex-col items-center"><span className={`mt-1 h-3 w-3 rounded-full ${boarding || dropping ? "bg-brand-600" : "bg-[#D7D1C8]"}`} />{index < points.length - 1 && <span className="mt-1 w-px flex-1 bg-[#EAE5DD]" />}</span><span className="min-w-0 break-words"><span className="font-semibold text-[#242321]">{point.city} · {point.name}</span>{point.time && <span className="ml-2 text-sm text-[#68645E]">{point.time}</span>}{point.address && <span className="mt-1 block text-sm text-[#77716A]">{point.address}</span>}{boarding && <span className="mt-1 inline-flex rounded-full bg-[#FFF4E8] px-2.5 py-1 text-xs font-semibold text-brand-800">Boarding</span>}{dropping && <span className="mt-1 inline-flex rounded-full bg-[#FFF4E8] px-2.5 py-1 text-xs font-semibold text-brand-800">Dropping</span>}</span></li>; })}</ol></section>}
+    {fare && <section className={`p-4 text-sm sm:p-5 ${uiCard}`} aria-label="Fare summary"><p>Distance: {fare.distanceKm} km</p>{fare.priceLines.map((line, index) => <p key={index} className="mt-1">{selectedSeats[index]?.seatNumber} · {line.seatType === "SLEEPER" ? "Sleeper" : "Seater"}: ₹{line.baseFare}{line.addOn ? ` + ₹${line.addOn} add-on` : ""}</p>)}<p className="mt-2 text-xl font-bold text-brand-700">Total: ₹{fare.totalAmount}</p></section>}
+    <p className="text-sm text-[#68645E]">After you continue, seats are held for {SEAT_LOCK_MINUTES} minutes while you enter passenger details. Submitting them adds {SEAT_PAYMENT_EXTENSION_MINUTES} minutes once for payment.</p>
+    {error && <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+    <button type="button" disabled={!fare || busy || !validDrops.some((point) => point.id === dropId)} onClick={() => void continueToPassengers()} className={`${uiPrimaryAction} w-full sm:w-auto disabled:opacity-50`}>{busy ? "Checking seats…" : "Continue to passenger details"} <span aria-hidden="true">→</span></button>
+  </FlowFrame>;
 }
 
 export function PassengerDetailsStep({ tripId, seatIds, pickupId, dropId, accountEmail }: { tripId: string; seatIds: string[]; pickupId: string; dropId: string; accountEmail: string }) {
