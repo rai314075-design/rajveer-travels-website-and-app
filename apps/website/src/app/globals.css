@@ -40,3 +40,64 @@ button:not(:disabled):active {
     transition: none;
   }
 }
+
+/* Shared admin console treatment. Kept scoped so passenger and conductor pages
+   continue to use their own visual language. */
+.admin-shell aside nav a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  padding: 0.625rem 0.875rem;
+  color: #514a43;
+  font-size: 0.875rem;
+  font-weight: 650;
+  text-decoration: none;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.admin-shell aside nav a:hover {
+  border-color: #eadfd1;
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+.admin-shell aside nav a[href="/admin/bus/create"] {
+  border-color: #d45d18;
+  background: #c94f0b;
+  color: white;
+}
+
+.admin-shell aside nav a[href="/admin/bus/create"]:hover {
+  background: #a83e08;
+  color: white;
+}
+
+.admin-shell :is(h1, h2) {
+  color: #242321;
+}
+
+.admin-shell h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: -0.025em;
+}
+
+.admin-shell :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #c94f0b;
+  outline-offset: 2px;
+}
+
+.admin-shell main,
+.admin-shell section,
+.admin-shell article,
+.admin-shell table {
+  min-width: 0;
+}
+
+@media (max-width: 639px) {
+  .admin-shell button {
+    min-height: 44px;
+  }
+}

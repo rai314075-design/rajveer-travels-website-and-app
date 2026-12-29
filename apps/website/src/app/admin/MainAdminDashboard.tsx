@@ -5,6 +5,7 @@ import DashboardSummary from "./DashboardSummary";
 import { getCustomSession } from "@/lib/session";
 import { redirect } from "next/navigation";
 import OperatorDashboard from "./OperatorDashboard";
+import { adminCard, adminPage, adminPrimaryAction, adminPill } from "./adminStyles";
 
 export const dynamic = "force-dynamic";
 
@@ -83,24 +84,24 @@ export default async function AdminDashboard() {
   ];
 
   return (
-    <div className="min-w-0 space-y-6">
-      <div className="flex flex-col gap-4 rounded-2xl bg-gray-950 px-6 py-7 text-white md:flex-row md:items-end md:justify-between">
+    <div className={adminPage}>
+      <div className="flex flex-col gap-4 rounded-[28px] border border-[#EADFD1] bg-gradient-to-br from-[#FFF9EF] to-[#F4EEE5] px-6 py-7 md:flex-row md:items-end md:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-orange-300">Operations centre</p>
+          <p className="text-xs font-bold uppercase tracking-[0.22em] text-brand-700">Operations centre</p>
           <h1 className="mt-2 text-3xl font-bold">Good day, admin.</h1>
-          <p className="mt-1 text-sm text-gray-300">Keep the fleet, routes, and bookings moving from one place.</p>
+          <p className="mt-1 text-sm text-[#68645E]">Keep the fleet, routes, and bookings moving from one place.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/admin/users?promote=ADMIN" className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-semibold hover:bg-gray-800">Add Admin</Link>
-          <Link href="/admin/users?promote=CONDUCTOR" className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-semibold hover:bg-gray-800">Add Conductor</Link>
-          <Link href="/admin/buses" className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold hover:bg-brand-700">Add bus</Link>
-          <Link href="/admin/trips" className="rounded-lg border border-gray-600 px-4 py-2 text-sm font-semibold hover:bg-gray-800">Schedule trip</Link>
+          <Link href="/admin/users?promote=ADMIN" className={adminPill}>Add Admin</Link>
+          <Link href="/admin/users?promote=CONDUCTOR" className={adminPill}>Add Conductor</Link>
+          <Link href="/admin/buses" className={adminPrimaryAction}>Add bus <span aria-hidden="true">→</span></Link>
+          <Link href="/admin/trips" className={adminPill}>Schedule trip</Link>
         </div>
       </div>
       <DashboardSummary />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
         {stats.map((s) => (
-          <Link key={s.label} href={s.href} className={`flex min-w-0 flex-col justify-between rounded-xl border p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 sm:p-4 ${s.accent}`}>
+          <Link key={s.label} href={s.href} className={`${adminCard} flex flex-col justify-between border-l-4 border-l-brand-500 p-3 transition hover:-translate-y-0.5 hover:border-orange-300 sm:p-4`}>
             <p className={`break-words text-2xl font-bold sm:text-3xl ${s.valueColor}`}>{s.value}</p>
             <p className="mt-1 flex items-center justify-between text-sm text-gray-500"><span>{s.label}</span><span aria-hidden="true">→</span></p>
           </Link>

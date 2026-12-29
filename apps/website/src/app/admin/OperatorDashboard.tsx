@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { adminCard, adminPage } from "./adminStyles";
 
 export default async function OperatorDashboard({ ownerId, showRevenue = false, readOnly = false }: { ownerId: string; showRevenue?: boolean; readOnly?: boolean }) {
   const monthStart = new Date();
@@ -26,17 +27,17 @@ export default async function OperatorDashboard({ ownerId, showRevenue = false, 
   ] as const;
 
   return (
-    <main className="min-w-0 space-y-6">
-      <header className="rounded-2xl bg-gray-950 p-5 text-white sm:p-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-orange-300">Operator workspace</p>
+    <main className={adminPage}>
+      <header className="rounded-[28px] border border-[#EADFD1] bg-gradient-to-br from-[#FFF9EF] to-[#F4EEE5] p-5 sm:p-6">
+        <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-700">Operator workspace</p>
         <h1 className="mt-2 text-2xl font-bold sm:text-3xl">Your operation</h1>
-        <p className="mt-2 text-sm text-gray-300">Only buses and trips owned by your account are included.</p>
+        <p className="mt-2 text-sm text-[#68645E]">Only buses and trips owned by your account are included.</p>
       </header>
       <section className="grid grid-cols-2 items-stretch gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         {cards.map(([label, count, href]) => (
-          readOnly ? <article key={label} className="flex min-w-0 flex-col justify-between rounded-xl border bg-white p-4 shadow-sm sm:p-5">
+          readOnly ? <article key={label} className={`${adminCard} flex flex-col justify-between p-4 sm:p-5`}>
             <p className="text-2xl font-bold sm:text-3xl">{count}</p><p className="mt-2 break-words text-sm text-gray-600">{label}</p>
-          </article> : <Link key={label} href={href} className="flex min-w-0 flex-col justify-between rounded-xl border bg-white p-4 shadow-sm hover:border-brand-300 sm:p-5">
+          </article> : <Link key={label} href={href} className={`${adminCard} flex flex-col justify-between p-4 transition hover:border-orange-300 sm:p-5`}>
             <p className="text-2xl font-bold sm:text-3xl">{count}</p><p className="mt-2 break-words text-sm text-gray-600">{label}</p>
           </Link>
         ))}
@@ -45,7 +46,7 @@ export default async function OperatorDashboard({ ownerId, showRevenue = false, 
         <article className="rounded-xl border bg-white p-4 shadow-sm sm:p-5"><p className="text-sm text-gray-500">Total paid revenue</p><p className="mt-1 text-2xl font-bold">₹{Number(revenue?._sum.amount ?? 0).toLocaleString("en-IN")}</p><p className="mt-1 text-xs text-gray-500">{revenue?._count._all ?? 0} paid payments</p></article>
         <article className="rounded-xl border bg-white p-4 shadow-sm sm:p-5"><p className="text-sm text-gray-500">Revenue this month</p><p className="mt-1 text-2xl font-bold">₹{Number(monthRevenue?._sum.amount ?? 0).toLocaleString("en-IN")}</p></article>
       </section>}
-      <section className="min-w-0 rounded-xl border bg-white p-4 sm:p-5">
+      <section className={`${adminCard} p-4 sm:p-5`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-semibold">My Conductors</h2>
           {!readOnly && <Link href="/admin/conductors" className="text-sm font-medium text-brand-700">Manage assignments</Link>}

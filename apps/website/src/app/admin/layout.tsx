@@ -21,13 +21,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const user = await ensureAdmin();
 
   return (
-    <div className="flex min-h-[calc(100vh-80px)] flex-col bg-gray-100 lg:flex-row">
-      <aside className="w-full bg-gray-950 p-4 text-gray-200 lg:sticky lg:top-0 lg:min-h-[calc(100vh-80px)] lg:w-64">
+    <div className="admin-shell flex min-h-[calc(100vh-80px)] min-w-0 flex-col bg-[#F8F7F3] text-[#242321] lg:flex-row">
+      <aside className="w-full border-b border-[#EAE5DD] bg-white p-4 text-[#514A43] lg:sticky lg:top-0 lg:max-h-screen lg:min-h-[calc(100vh-80px)] lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <div className="mb-5 flex items-center justify-between">
-          <div><p className="text-xs uppercase tracking-[0.2em] text-orange-300">Rajveer</p><p className="mt-1 text-lg font-bold text-white">{user.role === "SUPER_ADMIN" ? "Main admin" : "Operator console"}</p></div>
-          <a href="/" className="text-xs font-semibold text-gray-400 hover:text-white">View site</a>
+          <div><p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-700">Rajveer</p><p className="mt-1 text-lg font-bold text-[#242321]">{user.role === "SUPER_ADMIN" ? "Main admin" : "Operator console"}</p></div>
+          <a href="/" className="inline-flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-[#68645E] hover:bg-[#F8F7F3] hover:text-brand-800">View site</a>
         </div>
-        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-gray-500">Operations</p>
+        <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-[#88827B]">Operations</p>
         <nav className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
           {user.role === "SUPER_ADMIN" && <a href="/admin" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Main dashboard</a>}
           <a href="/admin/buses" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Buses</a>
@@ -44,7 +44,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           {user.role === "SUPER_ADMIN" && <a href="/admin/sold-out-buses" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Sold-Out Bus Listings</a>}
           {user.role === "SUPER_ADMIN" && <a href="/admin/expired-buses" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Expired Buses</a>}
         </nav>
-        <p className="mb-2 mt-6 text-xs font-semibold uppercase tracking-[0.16em] text-gray-500">Support</p>
+        <p className="mb-2 mt-6 text-xs font-bold uppercase tracking-[0.16em] text-[#88827B]">Support</p>
         {user.role === "SUPER_ADMIN" && <nav className="grid gap-1 sm:grid-cols-2 lg:grid-cols-1">
           <a href="/admin/notifications" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Notifications</a>
           <a href="/admin/support" className="rounded-lg px-3 py-2 text-sm font-semibold hover:bg-gray-800">Complaints & Refunds</a>
