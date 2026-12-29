@@ -17,6 +17,11 @@ export default function ConductorTripBookingsScreen() {
   const [boarded, setBoarded] = useState<"all" | "boarded" | "not_boarded">("all");
   const [busyKey, setBusyKey] = useState("");
   const [actionError, setActionError] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   useEffect(() => { if (ready && !hasConductorAccess(user?.role)) router.replace(user ? "/(tabs)" : "/login"); }, [ready, user]);
   const query = useQuery({
     queryKey: ["todays-passengers", "conductor", id, search, page, boarded],
@@ -45,7 +50,7 @@ export default function ConductorTripBookingsScreen() {
     {actionError ? <Notice tone="error">{actionError}</Notice> : null}
     {query.data.rows.map((row) => {
       const key = row.bookingId + ":" + row.seatNumber;
-      const withinUndoWindow = row.boardedAt && Date.now() - new Date(row.boardedAt).getTime() <= 5 * 60_000;
+      const withinUndoWindow = row.boardedAt && now - new Date(row.boardedAt).getTime() <= 5 * 60_000;
       return <Card key={key} style={{ gap: 7 }}>
         <Text style={{ color: colors.gray950, fontWeight: "700" }}>{row.passengerName} · Seat {row.seatNumber}</Text>
         <Text style={{ color: colors.gray600 }}>{row.phone || "No phone"} · {row.pickupPoint} → {row.dropPoint}</Text>

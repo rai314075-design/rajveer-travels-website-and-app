@@ -14,12 +14,22 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   if (!user) return NextResponse.json({ error: "Log in to check booking status" }, { status: 401 });
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID" }, { status: 400 });
 
-  await expireBookingHold(params.id);
-  const booking = await prisma.booking.findFirst({
+  const initial = await prisma.booking.findFirst({
     where: { id: params.id, userId: user.id },
     select: { status: true, paymentStatus: true, bookingCode: true, holdExpiresAt: true, payment: { select: { status: true } } },
   });
-  if (!booking) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+  if (!initial) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+
+  let booking = initial;
+  if (initial.status === "PENDING" && initial.paymentStatus === "UNPAID" && initial.holdExpiresAt && initial.holdExpiresAt <= new Date()) {
+    await expireBookingHold(params.id);
+    const refreshed = await prisma.booking.findFirst({
+      where: { id: params.id, userId: user.id },
+      select: { status: true, paymentStatus: true, bookingCode: true, holdExpiresAt: true, payment: { select: { status: true } } },
+    });
+    if (!refreshed) return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+    booking = refreshed;
+  }
 
   const paidAndConfirmed = booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status);
   return NextResponse.json(BookingPaymentStateSchema.parse({
@@ -39,6 +49,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: { id: 
     const limit = await bookingHistoryHideLimiter.limit(user.id);
     if (!limit.success) return RateLimiter.createRateLimitResponse(limit);
     const now = new Date();
+    const arrivalCutoff = new Date(now.getTime() - 48 * 60 * 60 * 1000);
     const result = await prisma.$transaction(async (tx) => {
       const booking = await tx.booking.findFirst({
         where: { id: params.id, userId: user.id },
@@ -56,7 +67,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: { id: 
           userId: user.id,
           hiddenByUserAt: null,
           status: { in: [...HISTORY_DELETE_STATUSES] },
-          trip: { is: { arrivalTime: { lt: new Date(now.getTime() - 48 * 60 * 60 * 1000) } } },
+          trip: { is: { arrivalTime: { lt: arrivalCutoff } } },
         },
         data: { hiddenByUserAt: now },
       });

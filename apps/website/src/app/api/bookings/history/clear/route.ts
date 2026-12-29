@@ -23,27 +23,41 @@ export async function POST() {
     const eligible = bookings.filter((booking) => getHistoryDeleteEligibility(booking, booking.trip, now).eligible);
     if (eligible.length === 0) return NextResponse.json({ success: true, count: 0 }, { headers: { "Cache-Control": "no-store" } });
 
-    const cutoff = new Date(now.getTime() - 48 * 60 * 60 * 1000);
+    const arrivalCutoff = new Date(now.getTime() - 48 * 60 * 60 * 1000);
+    const eligibleIds = eligible.map((booking) => booking.id);
     const count = await prisma.$transaction(async (tx) => {
-      let hiddenCount = 0;
-      for (const booking of eligible) {
-        const updated = await tx.booking.updateMany({
-          where: {
-            id: booking.id,
-            userId: user.id,
-            hiddenByUserAt: null,
-            status: { in: [...HISTORY_DELETE_STATUSES] },
-            trip: { is: { arrivalTime: { lt: cutoff } } },
-          },
-          data: { hiddenByUserAt: now },
-        });
-        if (updated.count === 0) continue;
-        await tx.bookingAuditLog.create({
-          data: { bookingId: booking.id, userId: user.id, action: "USER_BOOKING_HISTORY_HIDDEN", metadata: { hiddenAt: now.toISOString(), source: "clear_old_history" } },
-        });
-        hiddenCount += 1;
-      }
-      return hiddenCount;
+      const toHide = await tx.booking.findMany({
+        where: {
+          id: { in: eligibleIds },
+          userId: user.id,
+          hiddenByUserAt: null,
+          status: { in: [...HISTORY_DELETE_STATUSES] },
+          trip: { is: { arrivalTime: { lt: arrivalCutoff } } },
+        },
+        select: { id: true },
+      });
+      if (toHide.length === 0) return 0;
+
+      const hiddenIds = toHide.map((row) => row.id);
+      const updated = await tx.booking.updateMany({
+        where: {
+          id: { in: hiddenIds },
+          userId: user.id,
+          hiddenByUserAt: null,
+          status: { in: [...HISTORY_DELETE_STATUSES] },
+        },
+        data: { hiddenByUserAt: now },
+      });
+      if (updated.count === 0) return 0;
+      await tx.bookingAuditLog.createMany({
+        data: hiddenIds.map((bookingId) => ({
+          bookingId,
+          userId: user.id,
+          action: "USER_BOOKING_HISTORY_HIDDEN",
+          metadata: { hiddenAt: now.toISOString(), source: "clear_old_history" },
+        })),
+      });
+      return updated.count;
     });
     return NextResponse.json({ success: true, count }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

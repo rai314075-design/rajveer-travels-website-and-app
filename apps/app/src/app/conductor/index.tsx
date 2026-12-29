@@ -26,7 +26,7 @@ function localDate(date = new Date()) {
 
 export default function ConductorDashboardScreen() {
   const { user, ready, signOut } = useAuth();
-  const [date, setDate] = useState(localDate());
+  const [date] = useState(localDate);
   const query = useQuery({
     queryKey: ["conductor-dashboard", date],
     queryFn: () => api<Dashboard>(`/api/conductor/dashboard?date=${encodeURIComponent(date)}`),
@@ -41,12 +41,6 @@ export default function ConductorDashboardScreen() {
   useEffect(() => {
     if (ready && !hasConductorAccess(user?.role)) router.replace(user ? "/(tabs)" : "/login");
   }, [ready, user]);
-
-  function shiftDate(days: number) {
-    const value = new Date(`${date}T00:00:00`);
-    value.setDate(value.getDate() + days);
-    setDate(localDate(value));
-  }
 
   if (!ready || query.isLoading) return <Spinner />;
   if (!hasConductorAccess(user?.role)) {

@@ -25,6 +25,7 @@
     "@radix-ui/react-alert-dialog": "^1.1.24",
     "@rajveer/shared": "workspace:*",
     "@reduxjs/toolkit": "^2.6.1",
+    "@sentry/nextjs": "^11.29.0",
     "@tanstack/react-query": "5.51.23",
     "@upstash/ratelimit": "^2.0.7",
     "@upstash/redis": "^1.34.3",

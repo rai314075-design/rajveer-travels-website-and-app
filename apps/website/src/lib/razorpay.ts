@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import Razorpay from "razorpay";
 
 /**
@@ -56,9 +57,12 @@ function authHeader() {
   return `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
 }
 
+const RAZORPAY_TIMEOUT_MS = 15_000;
+
 async function request<T>(path: string, init: RequestInit): Promise<T> {
   const res = await fetch(`https://api.razorpay.com/v1${path}`, {
     ...init,
+    signal: init.signal ?? AbortSignal.timeout(RAZORPAY_TIMEOUT_MS),
     headers: {
       "Content-Type": "application/json",
       Authorization: authHeader(),
@@ -66,8 +70,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     },
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`Razorpay API failed (${res.status}): ${body || res.statusText}`);
+    throw new Error(`Razorpay API failed (${res.status}${res.statusText ? `: ${res.statusText}` : ""})`);
   }
   return (await res.json()) as T;
 }
@@ -111,26 +114,22 @@ export async function fetchRazorpayOrderPayments(orderId: string) {
  */
 export function verifyRazorpaySignature(input: RazorpayVerifyInput): boolean {
   const { keySecret } = getCredentials();
-  const crypto = require("node:crypto");
-  const signature = crypto
-    .createHmac("sha256", keySecret)
+  if (!input.razorpaySignature || !/^[a-fA-F0-9]+$/.test(input.razorpaySignature)) return false;
+  const expected = createHmac("sha256", keySecret)
     .update(`${input.razorpayOrderId}|${input.razorpayPaymentId}`)
     .digest("hex");
-  try {
-    return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(input.razorpaySignature));
-  } catch {
-    return false;
-  }
+  const actualBuffer = Buffer.from(input.razorpaySignature, "hex");
+  const expectedBuffer = Buffer.from(expected, "hex");
+  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer);
 }
 
 export function verifyRazorpayWebhookSignature(body: string, signature: string): boolean {
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
-  if (!secret || !signature) return false;
-  const crypto = require("node:crypto");
-  const expected = crypto.createHmac("sha256", secret).update(body).digest("hex");
+  if (!secret || !signature || !/^[a-fA-F0-9]+$/.test(signature)) return false;
+  const expected = createHmac("sha256", secret).update(body).digest("hex");
   const actualBuffer = Buffer.from(signature, "hex");
   const expectedBuffer = Buffer.from(expected, "hex");
-  return actualBuffer.length === expectedBuffer.length && crypto.timingSafeEqual(actualBuffer, expectedBuffer);
+  return actualBuffer.length === expectedBuffer.length && timingSafeEqual(actualBuffer, expectedBuffer);
 }
 
 /**

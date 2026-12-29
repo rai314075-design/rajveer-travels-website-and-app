@@ -51,12 +51,12 @@ export async function POST(req: NextRequest) {
 
   let decodedBody: unknown;
   try { decodedBody = JSON.parse(rawBody); } catch {
-    console.error("Ignoring malformed signed Razorpay webhook", { eventId, reason: "invalid_json" });
+    logRedactedError("Ignoring malformed signed Razorpay webhook", new Error("invalid_json"), { eventId });
     return NextResponse.json({ success: true, ignored: true });
   }
   const parsedPayload = gatewayWebhookSchema.safeParse(decodedBody);
   if (!parsedPayload.success) {
-    console.error("Ignoring malformed signed Razorpay webhook", { eventId, reason: "invalid_payload" });
+    logRedactedError("Ignoring malformed signed Razorpay webhook", new Error("invalid_payload"), { eventId });
     return NextResponse.json({ success: true, ignored: true });
   }
   const payload: GatewayPayload = parsedPayload.data;
@@ -94,7 +94,7 @@ export async function POST(req: NextRequest) {
         if (!captured?.id || !Number.isSafeInteger(captured.amount)) throw new Error("Captured payment is missing payment or amount details");
         if (captured.currency !== "INR") {
           const reason = `Captured payment currency mismatch for event ${eventId}`;
-          console.error("Razorpay payment requires reconciliation", { eventId, reason });
+          logRedactedError("Razorpay payment requires reconciliation", new Error(reason), { eventId });
           await prisma.paymentWebhookEvent.update({ where: { gatewayEventId: eventId }, data: { status: "FAILED", error: reason } });
           return NextResponse.json({ success: true, reconciliationRequired: true });
         }
@@ -157,7 +157,7 @@ export async function POST(req: NextRequest) {
           const booking = await prisma.booking.findUnique({ where: { id: existing.bookingId }, select: { userId: true, tripId: true, trip: { select: { bus: { select: { ownerId: true } } } } } });
           await prisma.$transaction(async (tx) => {
           const request = await tx.refundRequest.findUnique({ where: { bookingId: existing.bookingId } });
-          if (request && request.status === "APPROVED") await tx.refundRequest.update({ where: { id: request.id }, data: { status: "FAILED", refundError: "Razorpay reported that the refund failed." } });
+          if (request && (request.status === "APPROVED" || request.status === "PROCESSING")) await tx.refundRequest.update({ where: { id: request.id }, data: { status: "FAILED", refundError: "Razorpay reported that the refund failed." } });
           await tx.booking.updateMany({ where: { id: existing.bookingId, refundStatus: "INITIATED" }, data: { refundStatus: "FAILED", refundError: "Razorpay reported that the refund failed." } });
           await tx.bookingAuditLog.create({ data: { bookingId: existing.bookingId, action: "RAZORPAY_REFUND_FAILED", metadata: { paymentId, refundId: refund?.id ?? null } } });
           }, { isolationLevel: "Serializable" });

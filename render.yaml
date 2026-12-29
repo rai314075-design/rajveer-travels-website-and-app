@@ -1,0 +1,24 @@
+services:
+  - type: cron
+    name: rajveer-expire-seat-holds
+    runtime: node
+    schedule: "* * * * *"
+    buildCommand: "echo 'Cron job uses curl only'"
+    startCommand: 'curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/expire-seat-holds"'
+    envVars:
+      - key: SITE_URL
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+
+  - type: cron
+    name: rajveer-reconcile-payments
+    runtime: node
+    schedule: "*/5 * * * *"
+    buildCommand: "echo 'Cron job uses curl only'"
+    startCommand: 'curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/reconcile-payments"'
+    envVars:
+      - key: SITE_URL
+        sync: false
+      - key: CRON_SECRET
+        sync: false

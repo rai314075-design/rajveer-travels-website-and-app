@@ -104,15 +104,17 @@ export default function TripScreen() {
     queryFn: () => api<{ seats: SeatState[]; remainingSeats: number }>(`/api/seats/status?tripId=${id}&fromKm=${activeFromKm}&toKm=${activeToKm}`),
     refetchInterval: 20_000,
   });
+  const { refetch: refetchSeats } = seatQuery;
+  const { refetch: refetchAvailability } = availability;
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        void seatQuery.refetch();
-        void availability.refetch();
+        void refetchSeats();
+        void refetchAvailability();
       }
     });
     return () => subscription.remove();
-  }, [seatQuery.refetch, availability.refetch]);
+  }, [refetchSeats, refetchAvailability]);
   useEffect(() => {
     const realtimeUrl = process.env.EXPO_PUBLIC_REALTIME_URL;
     if (!realtimeUrl || !id) return;
@@ -132,6 +134,13 @@ export default function TripScreen() {
   const seats = seatQuery.data?.seats ?? EMPTY_SEATS;
   const remainingSeats = seatQuery.data?.remainingSeats ?? seats.filter((seat) => seat.status === 'AVAILABLE').length;
 
+  const [error, setError] = useState('');
+  const [pickupId, setPickupId] = useState('');
+  const [dropId, setDropId] = useState('');
+  const seatErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (seatErrorTimerRef.current) clearTimeout(seatErrorTimerRef.current);
+  }, []);
   const dispatch = useDispatch();
   const selectedIds = useSelector((state: RootState) => state.seatCart.tripId === id ? state.seatCart.seatTemplateIds : []);
   const chooseStretch = (stretch: { from: { city: string }; to: { city: string }; fromKm: number; toKm: number }) => {
@@ -148,14 +157,13 @@ export default function TripScreen() {
     if (!unavailable.length) return;
     unavailable.forEach((seatId) => dispatch(toggleSeat({ tripId: id, seatTemplateId: seatId })));
     const names = unavailable.map((seatId) => seatQuery.data!.seats.find((seat) => seat.seatTemplateId === seatId)?.seatNumber ?? seatId);
-    setError(`${names.map((name) => `Seat ${name}`).join(', ')} ${names.length === 1 ? 'was' : 'were'} just booked or held. Choose another seat.`);
+    const message = `${names.map((name) => `Seat ${name}`).join(', ')} ${names.length === 1 ? 'was' : 'were'} just booked or held. Choose another seat.`;
+    if (seatErrorTimerRef.current) clearTimeout(seatErrorTimerRef.current);
+    seatErrorTimerRef.current = setTimeout(() => setError(message), 0);
   }, [dispatch, id, seatQuery.data, selectedIds]);
   const selected = seats.length
     ? selectedIds.filter((sid) => seats.some((seat) => seat.seatTemplateId === sid && seat.status === 'AVAILABLE'))
     : selectedIds;
-  const [error, setError] = useState('');
-  const [pickupId, setPickupId] = useState('');
-  const [dropId, setDropId] = useState('');
   const fareQuote = useQuery({
     queryKey: ['trip-fare', id, pickupId, dropId, selected.length],
     queryFn: () => api<{ distanceKm: number; farePerSeat: number; feeAmount: number; totalAmount: number }>(`/api/trips/${encodeURIComponent(id)}/fare?pickupId=${encodeURIComponent(pickupId)}&dropId=${encodeURIComponent(dropId)}&seatCount=${selected.length}`),

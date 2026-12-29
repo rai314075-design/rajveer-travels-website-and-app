@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
+    "cron:check": "node tools/cron-check.mjs",
   "expo": "node apps/app/scripts/start-expo.cjs"
   },
   "devDependencies": { "turbo": "^2.5.0" }

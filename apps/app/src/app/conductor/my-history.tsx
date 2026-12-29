@@ -21,22 +21,55 @@ export default function MyHistoryScreen() {
   const params = useLocalSearchParams<{ range?: string }>();
   const { user, ready } = useAuth();
   const range: Range = validRange(params.range) ? params.range : "month";
-  const [trips, setTrips] = useState<Trip[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [moreError, setMoreError] = useState("");
+  const [extra, setExtra] = useState<{ range: Range; baseCursor: string | null; trips: Trip[]; cursor: string | null; error: string }>({
+    range,
+    baseCursor: null,
+    trips: [],
+    cursor: null,
+    error: "",
+  });
   const [loadingMore, setLoadingMore] = useState(false);
   const summary = useQuery({ queryKey: ["conductor-history-summary", range], queryFn: () => api<Summary>(`/api/conductor/history/summary?range=${range}`), enabled: ready && user?.role === "CONDUCTOR" });
   const page = useQuery({ queryKey: ["conductor-history-trips", range], queryFn: () => api<Page>(`/api/conductor/history/trips?range=${range}`), enabled: ready && user?.role === "CONDUCTOR" });
   useEffect(() => { if (ready && !validRange(params.range)) router.replace("/conductor/my-history?range=month"); }, [ready, params.range]);
-  useEffect(() => { setTrips(page.data?.trips ?? []); setCursor(page.data?.nextCursor ?? null); setMoreError(""); }, [page.data, range]);
   useEffect(() => { if (ready && !hasConductorAccess(user?.role)) router.replace(user ? "/(tabs)" : "/login"); }, [ready, user]);
+
+  const baseCursor = page.data?.nextCursor ?? null;
+  const usingExtra = extra.range === range && extra.baseCursor === baseCursor;
+  const trips = usingExtra ? [...(page.data?.trips ?? []), ...extra.trips] : (page.data?.trips ?? []);
+  const cursor = usingExtra ? extra.cursor : baseCursor;
+  const moreError = usingExtra ? extra.error : "";
 
   async function loadMore() {
     if (!cursor) return;
-    setLoadingMore(true); setMoreError("");
-    try { const result = await api<Page>(`/api/conductor/history/trips?range=${range}&cursor=${encodeURIComponent(cursor)}`); setTrips((current) => [...current, ...result.trips]); setCursor(result.nextCursor); }
-    catch (error) { setMoreError(error instanceof Error ? error.message : "Could not load more trips."); }
-    finally { setLoadingMore(false); }
+    setLoadingMore(true);
+    setExtra((current) => ({
+      range,
+      baseCursor,
+      trips: current.range === range && current.baseCursor === baseCursor ? current.trips : [],
+      cursor,
+      error: "",
+    }));
+    try {
+      const result = await api<Page>(`/api/conductor/history/trips?range=${range}&cursor=${encodeURIComponent(cursor)}`);
+      setExtra((current) => ({
+        range,
+        baseCursor,
+        trips: [...(current.range === range && current.baseCursor === baseCursor ? current.trips : []), ...result.trips],
+        cursor: result.nextCursor,
+        error: "",
+      }));
+    } catch (error) {
+      setExtra((current) => ({
+        range,
+        baseCursor,
+        trips: current.range === range && current.baseCursor === baseCursor ? current.trips : [],
+        cursor,
+        error: error instanceof Error ? error.message : "Could not load more trips.",
+      }));
+    } finally {
+      setLoadingMore(false);
+    }
   }
 
   if (!ready || summary.isLoading || page.isLoading) return <Spinner />;

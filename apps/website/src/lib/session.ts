@@ -19,7 +19,7 @@ export interface SessionUser {
 }
 
 export async function getCustomSession(): Promise<SessionUser | null> {
-  const authHeader = headers().get("authorization");
+  const authHeader = (await headers()).get("authorization");
   if (authHeader?.toLowerCase().startsWith("bearer ")) {
     const token = authHeader.slice(7).trim();
     const userId = verifyMobileToken(token);
@@ -50,7 +50,8 @@ export async function getCustomSession(): Promise<SessionUser | null> {
     }
     return user && user.isActive !== false && (!user.bannedUntil || user.bannedUntil <= new Date()) ? user : null;
   }
-  // 1Ã¯Â¸ÂÃ¢Æ’Â£ Try our custom session cookie
+
+  // Try the database-backed web session cookie.
   const cookieStore = await cookies();
   const token = cookieStore.get(WEB_SESSION_COOKIE)?.value;
   if (token) {
@@ -62,6 +63,5 @@ export async function getCustomSession(): Promise<SessionUser | null> {
     }
   }
 
-  // 2Ã¯Â¸ÂÃ¢Æ’Â£ Fallback to Auth0 session
   return null;
 }

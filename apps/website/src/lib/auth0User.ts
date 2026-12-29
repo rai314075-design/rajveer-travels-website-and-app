@@ -34,9 +34,11 @@ export async function findAuth0UserBySub(sub: string) {
       select: { user: { select: userSelect } },
     });
     return identity?.user ?? null;
-  } catch {
-    // The new table may not exist until its migration is deployed.
-    return null;
+  } catch (error) {
+    // Only tolerate missing-table errors before the additive identity-link migration is deployed.
+    const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    if (code === "P2021" || code === "P2022") return null;
+    throw error;
   }
 }
 
