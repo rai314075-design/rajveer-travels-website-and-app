@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { BusPhotoFrame } from "@/components/BusPhotoFrame";
+import { BookingStepIndicator } from "@/components/BookingStepIndicator";
+import { uiCard, uiPrimaryAction } from "@/lib/uiTheme";
 
 type CheckoutDetails = { keyId: string; orderId: string; amount: number; currency: string; bookingId: string; bus?: { operator: string; busNumber: string; route: { source: string; destination: string }; photoUrl: string | null } };
 type RazorpayResult = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
@@ -70,13 +72,17 @@ export default function CheckoutClient({ token }: { token: string }) {
   };
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center px-5 py-12">
-      <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-        <p className="text-xs font-semibold uppercase tracking-widest text-brand-700">Rajveer Travels</p>
-        <h1 className="mt-2 text-2xl font-bold text-gray-950">Secure payment</h1>
-        {details?.bus && <div className="mt-4 flex items-center gap-3 rounded-lg border p-3"><BusPhotoFrame url={details.bus.photoUrl} alt={`${details.bus.operator} ${details.bus.busNumber}`} width={120} aspect="square" className="w-16 shrink-0" /><div className="min-w-0"><p className="truncate text-sm font-semibold text-gray-900">{details.bus.operator} · {details.bus.busNumber}</p><p className="truncate text-xs text-gray-600">{details.bus.route.source} → {details.bus.route.destination}</p></div></div>}
-        <p className="mt-3 text-sm leading-6 text-gray-600">{message}</p>
-        <button disabled={busy} onClick={() => window.location.reload()} className="mt-5 rounded-lg bg-brand-700 px-4 py-3 font-semibold text-white disabled:opacity-50">Retry checkout</button>
+    <main className="flex min-h-screen items-center bg-[#F8F7F3] px-4 py-8 text-[#242321] sm:px-6">
+      <div className="mx-auto grid w-full max-w-lg gap-4">
+        <BookingStepIndicator current="Payment" />
+        <section className={`p-5 sm:p-7 ${uiCard}`}>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Rajveer Travels</p>
+          <h1 className="mt-2 font-serif text-3xl font-bold text-[#242321]">Review and pay</h1>
+          {details?.bus && <div className="mt-5 flex min-w-0 items-center gap-3 rounded-2xl border border-[#EAE5DD] bg-[#FBF8F3] p-3"><BusPhotoFrame url={details.bus.photoUrl} alt={`${details.bus.operator} ${details.bus.busNumber}`} width={120} aspect="square" className="w-16 shrink-0" /><div className="min-w-0"><p className="break-words text-sm font-semibold text-[#242321]">{details.bus.operator} · {details.bus.busNumber}</p><p className="mt-1 break-words text-sm text-[#68645E]">{details.bus.route.source} → {details.bus.route.destination}</p></div></div>}
+          {details && <div className="mt-5 rounded-2xl bg-[#FFF4E8] p-4"><p className="text-sm font-semibold text-[#514A43]">Total payment</p><p className="mt-1 text-3xl font-bold tracking-tight text-brand-700">{new Intl.NumberFormat("en-IN", { style: "currency", currency: details.currency }).format(details.amount / 100)}</p></div>}
+          <p aria-live="polite" className="mt-4 text-sm leading-6 text-[#68645E]">{message}</p>
+          <button type="button" disabled={busy} onClick={() => window.location.reload()} className={`mt-5 w-full ${uiPrimaryAction} disabled:opacity-50`}>Pay <span aria-hidden="true">→</span></button>
+        </section>
       </div>
     </main>
   );
