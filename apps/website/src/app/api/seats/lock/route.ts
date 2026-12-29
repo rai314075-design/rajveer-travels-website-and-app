@@ -11,12 +11,18 @@ import { calculateFare } from "@/lib/calculateFare";
 
 export const dynamic = "force-dynamic";
 
+class SeatLockError extends Error {
+  constructor(message: string, readonly status = 409) {
+    super(message);
+  }
+}
+
 const lockSchema = z.object({
-  tripId: z.string(),
-  seatTemplateIds: z.array(z.string()).min(1).max(6).optional(),
+  tripId: z.string().min(1),
+  seatTemplateIds: z.array(z.string().min(1)).min(1).max(6).optional(),
   seatNo: z.string().min(1).optional(),
-  pickupId: z.string().optional(),
-  dropId: z.string().optional(),
+  pickupId: z.string().min(1).optional(),
+  dropId: z.string().min(1).optional(),
 }).refine((value) => value.seatTemplateIds?.length || value.seatNo, {
   message: "seatTemplateIds or seatNo is required",
 });
@@ -137,16 +143,16 @@ export async function POST(req: NextRequest) {
       select: { id: true, seatNumber: true },
     })).sort((a, b) => a.seatNumber.localeCompare(b.seatNumber));
     if (templates.length !== new Set(seatTemplateIds).size) {
-      throw new Error("One or more selected seats are invalid");
+      throw new SeatLockError("One or more selected seats are invalid");
     }
     const points = trip.bus.routePoints;
-    if (points.length && (!parsed.data.pickupId || !parsed.data.dropId)) throw new Error("Choose a pickup and drop point first");
+    if (points.length && (!parsed.data.pickupId || !parsed.data.dropId)) throw new SeatLockError("Choose a pickup and drop point first");
     const pickup = points.find((point) => point.id === parsed.data.pickupId && point.type === "PICKUP");
     const drop = points.find((point) => point.id === parsed.data.dropId && point.type === "DROP");
-    if (points.length && (!pickup || !drop)) throw new Error("Invalid pickup or drop point");
+    if (points.length && (!pickup || !drop)) throw new SeatLockError("Invalid pickup or drop point");
     const fromKm = pickup ? Number(pickup.distanceFromStartKm) : 0;
     const toKm = drop ? Number(drop.distanceFromStartKm) : 1_000_000_000;
-    if (toKm <= fromKm) throw new Error("Drop point must be after pickup point");
+    if (toKm <= fromKm) throw new SeatLockError("Drop point must be after pickup point");
     // Acquire all per-seat transaction locks in a stable order, then make the
     // availability checks and reservation insert as batched queries.
     const seatNumbers = [...new Set(templates.map((template) => template.seatNumber))].sort();
@@ -191,7 +197,7 @@ export async function POST(req: NextRequest) {
       if ((seat.status === "LOCKED" && seat.lockedUntil && seat.lockedUntil > now) || (seat.status === "BOOKED" && blockingBooking)) blockedSeatNumbers.add(seat.seatNumber);
     }
     if (templates.some((template) => reservedSeatIds.has(template.id) || blockedSeatNumbers.has(template.seatNumber))) {
-      throw new Error("This seat is not available for this stretch, please choose another seat");
+      throw new SeatLockError("This seat is not available for this stretch, please choose another seat");
     }
 
     await tx.seatReservation.createMany({
@@ -209,18 +215,14 @@ export async function POST(req: NextRequest) {
 
       return { lockedUntil: lockedUntil.toISOString() };
     }, { maxWait: 5000, timeout: 10000 });
-    console.info(`[seat-lock-timing] tripId=${tripId} elapsedMs=${(performance.now() - transactionStartedAt).toFixed(1)}`);
+    if (process.env.DEBUG_SEAT_LOCK === "true") {
+      console.info(`[seat-lock-timing] tripId=${tripId} elapsedMs=${(performance.now() - transactionStartedAt).toFixed(1)}`);
+    }
     await invalidateSeatCache(tripId);
     await publishBookingEvent(tripId, "seat_held", { tripId, seatTemplateIds, holdExpiresAt: result.lockedUntil });
   } catch (error) {
-    console.error("Seat lock transaction failed", {
-      code: error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined,
-      message: error instanceof Error ? error.message : String(error),
-      meta: error instanceof Prisma.PrismaClientKnownRequestError ? error.meta : undefined,
-      elapsedMs: Number((performance.now() - transactionStartedAt).toFixed(1)),
-    });
-    if (error instanceof Error && (error.message.includes("not available") || error.message.includes("invalid") || error.message.includes("Choose a") || error.message.includes("Drop point"))) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error instanceof SeatLockError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
     }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json({ error: "One or more seats have already been taken. Please choose different seats." }, { status: 409 });

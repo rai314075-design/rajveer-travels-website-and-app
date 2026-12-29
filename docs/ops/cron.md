@@ -4,7 +4,7 @@ The three recovery endpoints are protected by an exact `Authorization: Bearer <C
 
 ## Render Blueprint setup
 
-The root `render.yaml` defines two Render Cron Jobs. Render evaluates schedules in UTC:
+The root `render.yaml` defines three Render Cron Jobs. Render evaluates schedules in UTC:
 
 | Job | Schedule | Endpoint |
 |---|---|---|

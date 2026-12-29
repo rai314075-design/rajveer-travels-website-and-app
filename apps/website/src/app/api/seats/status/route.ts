@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSeatBlockers, seatIntervalsOverlap } from "@/lib/isSeatAvailable";
+import { getSeatBlockersByNumber, seatIntervalsOverlap } from "@/lib/isSeatAvailable";
 import { getCustomSession } from "@/lib/session";
+import { tripInfoLimiter, RateLimiter } from "@/lib/rate-limiter";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  if (!await getCustomSession()) return NextResponse.json({ error: "Log in to view seat availability." }, { status: 401 });
+  const sessionUser = await getCustomSession();
+  if (!sessionUser) return NextResponse.json({ error: "Log in to view seat availability." }, { status: 401 });
+  const rateLimit = await tripInfoLimiter.limit(sessionUser.id);
+  if (!rateLimit.success) return RateLimiter.createRateLimitResponse(rateLimit);
   const { searchParams } = new URL(req.url);
   const tripId = searchParams.get("tripId");
   if (!tripId) return NextResponse.json({ error: "Missing tripId query parameter" }, { status: 400 });
@@ -24,9 +28,10 @@ export async function GET(req: NextRequest) {
   });
   const legacySeatMap = new Map(trip.seats.map((seat) => [seat.seatNumber, seat]));
   const now = new Date();
+  const blockersBySeat = await getSeatBlockersByNumber(tripId, templates.map((seat) => seat.seatNumber), { now });
   const seats = [];
   for (const seat of templates) {
-    const blockers = await getSeatBlockers(tripId, seat.seatNumber, { now });
+    const blockers = blockersBySeat.get(seat.seatNumber) ?? [];
     const overlapping = blockers.filter((blocker) => seatIntervalsOverlap(blocker.fromKm, blocker.toKm, fromKm, toKm));
     const available = overlapping.length === 0;
     const held = overlapping.filter((blocker) => blocker.kind === "HELD");

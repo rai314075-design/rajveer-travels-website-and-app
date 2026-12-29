@@ -4,7 +4,7 @@ services:
     runtime: node
     schedule: "* * * * *"
     buildCommand: "echo 'Cron job uses curl only'"
-    startCommand: 'curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/expire-seat-holds"'
+    startCommand: 'curl -fsS --max-time 30 -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/expire-seat-holds"'
     envVars:
       - key: SITE_URL
         sync: false
@@ -16,7 +16,7 @@ services:
     runtime: node
     schedule: "*/5 * * * *"
     buildCommand: "echo 'Cron job uses curl only'"
-    startCommand: 'curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/reconcile-payments"'
+    startCommand: 'curl -fsS --max-time 30 -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/reconcile-payments"'
     envVars:
       - key: SITE_URL
         sync: false
@@ -28,7 +28,7 @@ services:
     runtime: node
     schedule: "0 * * * *"
     buildCommand: "echo 'Cron job uses curl only'"
-    startCommand: 'curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/cancellation-reminders"'
+    startCommand: 'curl -fsS --max-time 30 -X POST -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/cron/cancellation-reminders"'
     envVars:
       - key: SITE_URL
         sync: false

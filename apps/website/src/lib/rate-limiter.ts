@@ -160,6 +160,7 @@ export class RateLimiter {
 export const bookingCreateLimiter = new RateLimiter({ requests: 20, windowMs: 60_000, prefix: "rl:booking:create" });
 export const seatHoldUserLimiter = new RateLimiter({ requests: 10, windowMs: 60_000, prefix: "rl:seat:user" });
 export const seatHoldIpLimiter = new RateLimiter({ requests: 20, windowMs: 60_000, prefix: "rl:seat:ip" });
+export const seatUnlockUserLimiter = new RateLimiter({ requests: 30, windowMs: 60_000, prefix: "rl:seat:unlock:user" });
 export const searchLimiter = new RateLimiter({ requests: 100, windowMs: 60_000, prefix: "rl:search:user" });
 export const searchIpLimiter = new RateLimiter({ requests: 300, windowMs: 60_000, prefix: "rl:search:ip" });
 export const placeSuggestLimiter = new RateLimiter({ requests: 90, windowMs: 60_000, prefix: "rl:places:suggest" });

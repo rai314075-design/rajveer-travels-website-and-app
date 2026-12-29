@@ -25,6 +25,7 @@ for (const { path, method } of [
       method,
       headers: { Authorization: `Bearer ${CRON_SECRET}` },
       cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
     });
     console.log(`${path} ${response.status}`);
     if (!response.ok) failed = true;

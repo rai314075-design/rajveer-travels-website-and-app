@@ -83,20 +83,23 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         before: { role: target.role },
         after: { role: user.role },
       });
-      await createUserNotification({
-        userId: target.id,
-        type: "role_changed",
-        title: "Account role changed",
-        message: `Your account role is now ${user.role === "ADMIN" ? "Secondary Admin" : user.role === "CONDUCTOR" ? "Conductor" : "User"}.`,
-        link: "/profile",
-      });
       return { kind: "updated" as const, user };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     if (result.kind === "not-found") return NextResponse.json({ error: "User not found." }, { status: 404 });
     if (result.kind === "asset-disposition-required") return NextResponse.json({ error: "Choose whether to transfer this operator's buses and related records to the main admin or deactivate them before demoting this account." }, { status: 409 });
     if (result.kind === "last-main-admin") return NextResponse.json({ error: "The last main admin cannot be demoted." }, { status: 409 });
-    if (result.kind === "updated") await revokeAllWebSessions(result.user.id);
+    if (result.kind === "updated") {
+      await revokeAllWebSessions(result.user.id);
+      // Send MongoDB notification outside the Postgres Serializable transaction.
+      await createUserNotification({
+        userId: result.user.id,
+        type: "role_changed",
+        title: "Account role changed",
+        message: `Your account role is now ${result.user.role === "ADMIN" ? "Secondary Admin" : result.user.role === "CONDUCTOR" ? "Conductor" : "User"}.`,
+        link: "/profile",
+      }).catch((error) => logRedactedError("Could not send role change notification", error));
+    }
     return NextResponse.json({ user: result.user });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
