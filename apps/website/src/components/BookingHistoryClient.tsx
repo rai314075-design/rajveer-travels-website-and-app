@@ -8,6 +8,8 @@ import { formatDateTime } from "@/lib/formatDate";
 import BookingJourneyInfo from "@/components/BookingJourneyInfo";
 import { RazorpayCheckoutButton } from "@/components/RazorpayCheckoutButton";
 import { BusPhotoFrame } from "@/components/BusPhotoFrame";
+import { toast } from "sonner";
+import { getHistoryDeleteEligibility } from "@/lib/bookingHistoryEligibility";
 
 type Booking = {
   id: string;
@@ -31,21 +33,6 @@ type Booking = {
 
 function formatBookingDate(value: string) {
   return formatDateTime(value);
-}
-
-function canHideBooking(booking: Booking, now: number) {
-  const tripHasEnded = Date.parse(booking.trip.departureTime) <= now
-    && ["CONFIRMED", "BOARDED", "COMPLETED"].includes(booking.status)
-    && booking.paymentStatus === "PAID"
-    && booking.payment?.status === "PAID";
-  const refundSettled = ["CANCELLED", "REFUNDED"].includes(booking.status)
-    && booking.refundStatus === "REFUNDED"
-    && booking.payment?.status === "REFUNDED"
-    && booking.refundRequest?.status === "PAID";
-  const expiredUnpaid = booking.status === "EXPIRED"
-    && booking.paymentStatus === "UNPAID"
-    && (!booking.payment || booking.payment.status === "FAILED");
-  return tripHasEnded || refundSettled || expiredUnpaid;
 }
 
 export default function BookingHistoryClient({ initialBookings }: { hindi?: boolean; initialBookings?: Booking[] }) {
@@ -100,6 +87,11 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
     return () => window.clearInterval(timer);
   }, [bookings]);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   async function refreshBookings() {
     const response = await fetch("/api/bookings", { cache: "no-store" });
     if (response.ok) setBookings(await response.json());
@@ -131,15 +123,54 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
     return Array.isArray(seats) ? seats.filter((seat): seat is string => typeof seat === "string") : [];
   }
 
-  async function deleteBooking(id: string) {
-    if (!window.confirm("Remove this ticket from your history? This cannot be undone from your side.")) return;
+  async function deleteBooking(booking: Booking) {
+    const route = `${booking.trip.route.source} -> ${booking.trip.route.destination}`;
+    const departureDate = formatBookingDate(booking.trip.departureTime);
+    if (!window.confirm(`Remove ${route}, ${departureDate} from your history? This cannot be undone from the app. Your ticket records stay with Rajveer Travels for payment and support purposes.`)) return;
     setBusy(true);
     setMessage("");
-    const response = await fetch(`/api/bookings/${id}`, { method: "DELETE" });
-    const data = await response.json().catch(() => ({}));
-    if (response.ok) setBookings((current) => current.filter((booking) => booking.id !== id));
-    else setMessage(data.error || "Could not delete booking.");
-    setBusy(false);
+    try {
+      const response = await fetch(`/api/bookings/${encodeURIComponent(booking.id)}`, { method: "DELETE" });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        setBookings((current) => current.filter((item) => item.id !== booking.id));
+        toast.success("Booking history removed.");
+      } else {
+        setMessage(data.error || "Could not delete booking.");
+        toast.error(data.error || "Could not delete booking.");
+      }
+    } catch {
+      setMessage("Could not delete booking.");
+      toast.error("Could not delete booking.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const eligibleCount = bookings.filter((booking) => getHistoryDeleteEligibility(booking, booking.trip, new Date(now)).eligible).length;
+
+  async function clearOldHistory() {
+    if (eligibleCount === 0) return;
+    if (!window.confirm(`Clear ${eligibleCount} old booking${eligibleCount === 1 ? "" : "s"} from your history? Your ticket records stay with Rajveer Travels for payment and support purposes.`)) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/bookings/history/clear", { method: "POST" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setMessage(data.error || "Could not clear old history.");
+        toast.error(data.error || "Could not clear old history.");
+        return;
+      }
+      const hiddenIds = new Set(bookings.filter((booking) => getHistoryDeleteEligibility(booking, booking.trip, new Date()).eligible).map((booking) => booking.id));
+      setBookings((current) => current.filter((booking) => !hiddenIds.has(booking.id)));
+      toast.success(`${data.count ?? hiddenIds.size} booking${data.count === 1 ? "" : "s"} removed from history.`);
+    } catch {
+      setMessage("Could not clear old history.");
+      toast.error("Could not clear old history.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -149,13 +180,13 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
           <h2 className="text-xl font-semibold text-gray-900">{hindi ? "बुकिंग इतिहास" : "Booking history"}</h2>
           <p className="mt-1 text-sm text-gray-500">{hindi ? "अपनी यात्राएं देखें और बुकिंग प्रबंधित करें।" : "View your trips and manage your bookings."}</p>
         </div>
-        <span className="text-sm text-gray-400">{bookings.length}</span>
+        <div className="flex flex-wrap items-center justify-end gap-3"><button type="button" disabled={busy || eligibleCount === 0} onClick={() => void clearOldHistory()} className="inline-flex min-h-10 items-center rounded-full border border-[#E5DED4] bg-white px-4 text-sm font-semibold text-[#514A43] transition hover:border-orange-300 hover:bg-[#FFF7ED] disabled:cursor-not-allowed disabled:opacity-50">Clear old history ({eligibleCount})</button><span className="text-sm text-gray-400">{bookings.length}</span></div>
       </div>
       {bookings.length === 0 ? <div className="rounded-xl border border-dashed border-[#E5DED4] bg-[#FBFAF8] p-6 text-center"><p className="text-sm text-gray-600">{hindi ? "अभी कोई बुकिंग नहीं है।" : "No bookings yet."}</p><a href="/search" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-brand-600 px-5 text-sm font-bold text-white transition hover:bg-brand-700">{hindi ? "बस खोजें" : "Search buses"}</a></div> : (
         <div className="space-y-4">
           {bookings.map((booking) => {
             const canCancel = booking.status === "CONFIRMED" && booking.payment?.status === "PAID" && !booking.refundRequest;
-            const canDelete = canHideBooking(booking, now);
+            const deleteEligibility = getHistoryDeleteEligibility(booking, booking.trip, new Date(now));
             const cancellationStep = ({ REQUESTED: 1, PROCESSING: 2, APPROVED: 3, PAID: 4 } as Record<string, number>)[booking.refundRequest?.status ?? ""];
             const seats = booking.passengerInfo && typeof booking.passengerInfo === "object" && "seatNumbers" in booking.passengerInfo
               ? String((booking.passengerInfo as { seatNumbers?: string[] }).seatNumbers?.join(", ") || "-")
@@ -189,7 +220,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
                   {canCancel && <button type="button" onClick={() => { setSelectedBooking(booking.id); setCancelSeats(seatsFor(booking.id)); setCancelReason("CHANGE_OF_PLANS"); setCancelNote(""); setAcceptedCancelTerms(false); setMessage(""); }} className="rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:opacity-60" disabled={busy}>{hindi ? "रद्द करने का अनुरोध" : "Request cancellation"}</button>}
                   {booking.status === "PENDING" && booking.paymentStatus === "UNPAID" && booking.holdExpiresAt && Date.parse(booking.holdExpiresAt) > now && <RazorpayCheckoutButton bookingId={booking.id} idempotencyKey={`history-pay-${booking.id}`} onSuccess={() => { setPaymentMessage(null); void refreshBookings(); }} onError={(text) => { setPaymentMessage({ bookingId: booking.id, text }); void refreshBookings(); }} />}
                   {["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status) && booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && <a href={`/ticket/${encodeURIComponent(booking.id)}`} className="rounded-lg border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50">{hindi ? "टिकट देखें" : "View ticket"}</a>}
-                  {canDelete && <button type="button" onClick={() => deleteBooking(booking.id)} className="rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-60" disabled={busy}>Delete</button>}
+                  <button type="button" disabled={busy || !deleteEligibility.eligible} title={!deleteEligibility.eligible && deleteEligibility.eligibleAt ? `Can be deleted on ${formatBookingDate(deleteEligibility.eligibleAt.toISOString())}` : undefined} onClick={() => void deleteBooking(booking)} className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-55 ${deleteEligibility.eligible ? "border-red-200 text-red-700 hover:bg-red-50" : "border-[#E5DED4] text-gray-500"}`}><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="size-4" stroke="currentColor" strokeWidth="1.6"><path d="M3.5 5.5h13M8 5.5V3.8h4v1.7m3.4 0-.6 10.4a1.2 1.2 0 0 1-1.2 1.1H6.4a1.2 1.2 0 0 1-1.2-1.1L4.6 5.5m3 3v5.2m4.8-5.2v5.2" strokeLinecap="round" strokeLinejoin="round" /></svg>{deleteEligibility.eligible ? "Delete" : `Can be deleted on ${deleteEligibility.eligibleAt ? formatBookingDate(deleteEligibility.eligibleAt.toISOString()) : "unavailable"}`}</button>
                 </div>
                 {paymentMessage?.bookingId === booking.id && <p className="mt-3 text-sm text-red-700">{paymentMessage.text}</p>}
                 {expandedJourney === booking.id && (
