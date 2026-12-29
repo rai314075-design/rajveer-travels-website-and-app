@@ -204,7 +204,7 @@ export default function AdminUsersPage({ initialSearch = "", initialRole = "", i
                           href={`/super-admin/admins/${encodeURIComponent(user.id)}/dashboard?tab=overview&search=${encodeURIComponent(search)}&role=${encodeURIComponent(roleFilter)}&page=${page}`}
                           className="text-brand-700 underline decoration-brand-300 underline-offset-2 hover:text-brand-900"
                         >
-                          View {user.name}'s dashboard
+                          View {user.name}&apos;s dashboard
                         </a>
                       ) : user.name}
                     </td>
@@ -261,7 +261,7 @@ export default function AdminUsersPage({ initialSearch = "", initialRole = "", i
             </AlertDialog.Description>
             {pendingChange?.user.role === "ADMIN" && pendingChange.role !== "ADMIN" && <label className="block text-sm font-medium">Operator assets
               <select value={assetDisposition} onChange={(event) => { const value = event.target.value as "TRANSFER_TO_MAIN_ADMIN" | "DEACTIVATE"; setAssetDisposition(value); setPendingChange({ ...pendingChange, assetDisposition: value }); }} className="mt-1 w-full rounded-lg border px-3 py-2">
-                <option value="TRANSFER_TO_MAIN_ADMIN">Transfer buses, trips and routes to main admin</option><option value="DEACTIVATE">Deactivate the operator's resources</option>
+                <option value="TRANSFER_TO_MAIN_ADMIN">Transfer buses, trips and routes to main admin</option><option value="DEACTIVATE">Deactivate the operator&apos;s resources</option>
               </select>
             </label>}
             <div className="flex justify-end gap-3">

@@ -52,6 +52,9 @@ jobs:
       - name: Type-check website
         run: pnpm --filter rajveer-travels prisma:generate && pnpm --filter rajveer-travels exec tsc --noEmit
 
+      - name: Run unit tests
+        run: node --test packages/shared/tests/shared.test.ts apps/website/tests/lib.test.ts
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 

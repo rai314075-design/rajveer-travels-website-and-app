@@ -43,7 +43,7 @@ export default function ViewAsAdminDashboard({ adminId, admin, tab, backHref, ov
 
   return <main className="min-w-0 space-y-5">
     <div className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-      <p className="font-semibold text-amber-950">Viewing {admin.name}'s dashboard <span className="font-normal text-amber-800">({admin.email})</span></p>
+      <p className="font-semibold text-amber-950">Viewing {admin.name}&apos;s dashboard <span className="font-normal text-amber-800">({admin.email})</span></p>
       <Link href={backHref} className="shrink-0 rounded-lg border border-amber-400 bg-white px-3 py-2 text-center text-sm font-semibold text-amber-900 hover:bg-amber-100">Back to Users / Roles</Link>
     </div>
     <nav aria-label="Secondary admin dashboard sections" className="flex gap-2 overflow-x-auto border-b pb-2">

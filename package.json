@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
+    "test": "node --test packages/shared/tests/shared.test.ts apps/website/tests/lib.test.ts",
     "cron:check": "node tools/cron-check.mjs",
     "expo": "node apps/app/scripts/start-expo.cjs"
   },
