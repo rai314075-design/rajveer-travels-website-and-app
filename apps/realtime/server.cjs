@@ -1,6 +1,9 @@
 const dns = require("node:dns");
 
-dns.setServers(["8.8.8.8", "8.8.4.4"]);
+const customDnsServers = process.env.DNS_SERVERS?.split(",").map((server) => server.trim()).filter(Boolean);
+if (customDnsServers?.length) {
+  dns.setServers(customDnsServers);
+}
 const http = require("node:http");
 const { createClient } = require("redis");
 const { Server } = require("socket.io");

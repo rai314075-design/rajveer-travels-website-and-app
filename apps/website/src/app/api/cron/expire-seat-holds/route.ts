@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAuthorizedCronRequest } from "@/lib/cronAuth";
 import { prisma } from "@/lib/prisma";
 import { invalidateSeatCache, releaseSeatLocks, seatLockKey } from "@/lib/redis";
 import { publishBookingEvent } from "@/lib/bookingEvents";
@@ -6,8 +7,7 @@ import { publishBookingEvent } from "@/lib/bookingEvents";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
+  if (!isAuthorizedCronRequest(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

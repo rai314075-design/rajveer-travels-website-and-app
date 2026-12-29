@@ -63,22 +63,36 @@ export async function releaseSeatLocks(keys: string[], owner: string): Promise<v
 }
 
 export async function getSeatLocks(tripId: string, seatTemplateIds: string[]) {
+  const entries = new Map<string, { owner: string; expiresAt: string }>();
+  if (!seatTemplateIds.length) return entries;
   const redis = getRedis();
-  if (!redis) return new Map<string, { owner: string; expiresAt: string }>();
+  if (!redis) return entries;
 
   const keys = seatTemplateIds.map((id) => seatLockKey(tripId, id));
   const values = await redis.mget<string[]>(...keys);
-  const entries = new Map<string, { owner: string; expiresAt: string }>();
-  await Promise.all(values.map(async (owner, index) => {
-    if (!owner) return;
-    const ttl = await redis.pttl(keys[index]);
-    if (ttl > 0) {
+  const activeIndices: number[] = [];
+  for (let index = 0; index < values.length; index++) {
+    if (values[index]) activeIndices.push(index);
+  }
+  if (!activeIndices.length) return entries;
+
+  const pipeline = redis.pipeline();
+  for (const index of activeIndices) {
+    pipeline.pttl(keys[index]);
+  }
+  const ttls = await pipeline.exec<number[]>();
+  const now = Date.now();
+  for (let i = 0; i < activeIndices.length; i++) {
+    const index = activeIndices[i];
+    const owner = values[index];
+    const ttl = Number(ttls[i]);
+    if (owner && Number.isFinite(ttl) && ttl > 0) {
       entries.set(seatTemplateIds[index], {
         owner,
-        expiresAt: new Date(Date.now() + ttl).toISOString(),
+        expiresAt: new Date(now + ttl).toISOString(),
       });
     }
-  }));
+  }
   return entries;
 }
 

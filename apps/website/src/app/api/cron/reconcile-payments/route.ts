@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAuthorizedCronRequest } from "@/lib/cronAuth";
 import { prisma } from "@/lib/prisma";
 import { confirmRazorpayPayment, PaymentConfirmationError, recordRazorpayFailure } from "@/lib/bookingPayment";
 import { createRazorpayRefund, fetchRazorpayOrderPayments } from "@/lib/razorpay";
@@ -7,16 +8,35 @@ import { logRedactedError } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+const RECONCILE_BATCH_SIZE = 100;
+const FAILED_PAYMENT_LOOKBACK_MS = 48 * 60 * 60 * 1000;
 
-  const rows = await prisma.payment.findMany({
-    where: { status: { in: ["CREATED", "FAILED"] }, razorpayOrderId: { not: null }, NOT: { razorpayOrderId: { startsWith: "pending:" } } },
-    take: 100,
-    orderBy: { createdAt: "asc" },
+export async function GET(req: NextRequest) {
+  if (!isAuthorizedCronRequest(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const lookbackCutoff = new Date(Date.now() - FAILED_PAYMENT_LOOKBACK_MS);
+  const createdRows = await prisma.payment.findMany({
+    where: { status: "CREATED", razorpayOrderId: { not: null }, NOT: { razorpayOrderId: { startsWith: "pending:" } } },
+    take: RECONCILE_BATCH_SIZE,
+    orderBy: { updatedAt: "asc" },
     include: { booking: { include: { seatReservations: true } } },
   });
+  const remainingSlots = RECONCILE_BATCH_SIZE - createdRows.length;
+  // Bound FAILED retries to a recent window so old dead payments never starve newer ones.
+  const failedRows = remainingSlots > 0
+    ? await prisma.payment.findMany({
+        where: {
+          status: "FAILED",
+          createdAt: { gte: lookbackCutoff },
+          razorpayOrderId: { not: null },
+          NOT: { razorpayOrderId: { startsWith: "pending:" } },
+        },
+        take: remainingSlots,
+        orderBy: { updatedAt: "asc" },
+        include: { booking: { include: { seatReservations: true } } },
+      })
+    : [];
+  const rows = [...createdRows, ...failedRows];
   let settled = 0;
   let refunded = 0;
   let checked = 0;

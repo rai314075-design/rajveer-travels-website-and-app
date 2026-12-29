@@ -4,42 +4,6 @@ import { getAllowedWebsiteOrigins } from "@/lib/allowedOrigins";
 import { isKnownPlaceAlias, placeSlug } from "@/lib/placeMatching";
 const LEGACY_SESSION_COOKIE = "session_token";
 
-// Lightweight middleware guard; endpoint-specific limits use shared Redis.
-const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
-
-const MAX_REQUESTS = 100; // requests per window per IP
-const WINDOW_MS = 60_000; // 1 minute
-
-export function rateLimitMiddleware(request: NextRequest) {
-  const ip = request.ip ?? "unknown";
-  const now = Date.now();
-
-  const entry = rateLimitStore.get(ip);
-
-  if (entry && now < entry.resetAt) {
-    entry.count += 1;
-    if (entry.count > MAX_REQUESTS) {
-      return new NextResponse(
-        JSON.stringify({ error: "Too many requests. Please try again later." }),
-        {
-          status: 429,
-          headers: {
-            "Retry-After": String(Math.ceil((entry.resetAt - now) / 1000)),
-            "Content-Type": "application/json",
-            "X-RateLimit-Limit": String(MAX_REQUESTS),
-            "X-RateLimit-Remaining": "0",
-            "X-RateLimit-Reset": String(Math.ceil(entry.resetAt / 1000)),
-          },
-        }
-      );
-    }
-  } else {
-    rateLimitStore.set(ip, { count: 1, resetAt: now + WINDOW_MS });
-  }
-
-  return undefined; // Continue processing
-}
-
 /**
  * CORS configuration for mobile app compatibility
  * Allows requests from the React Native mobile app in production

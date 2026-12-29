@@ -5,10 +5,11 @@ import { allPublicSegments } from "@/lib/publicRouteSegments";
 import { getSiteUrl } from "@/lib/siteUrl";
 
 export const dynamic = "force-dynamic";
-const siteUrl = getSiteUrl();
 const getCachedRouteSlugs = unstable_cache(async () => allPublicSegments(await getPublicRouteData()).filter((segment) => segment.route.trips.length > 0).map((segment) => segment.slug), ["sitemap-bus-routes-v1"], { revalidate: 3600 });
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const siteUrl = getSiteUrl();
+  if (!siteUrl) return [];
   const lastModified = new Date();
   const pages: MetadataRoute.Sitemap = [
     { url: `${siteUrl}/`, lastModified, changeFrequency: "weekly", priority: 1 },

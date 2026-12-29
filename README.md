@@ -15,7 +15,9 @@ The Socket.IO realtime service is `apps/realtime` (`@rajveer/realtime`). It star
 
 ## Connect a physical phone to the local API
 
-Copy `apps/app/.env.example` to `apps/app/.env` and set `EXPO_PUBLIC_API_URL` to `http://<computer-LAN-IPv4>:5000`, for example `http://192.168.1.25:5000`. Find the address with `ipconfig`. Set `JWT_SECRET` in `apps/website/.env.local` to a random 32-byte secret. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Connect both devices to the same network, allow Node.js through Windows Firewall if prompted, then restart Expo after changing the environment file. A phone's `localhost` refers to the phone itself.
+Copy `apps/app/.env.example` to `apps/app/.env` and set `EXPO_PUBLIC_API_URL` to `http://<computer-LAN-IPv4>:5000`, for example `http://192.168.1.25:5000`. Find the address with `ipconfig`. In `apps/website/.env.local`, set independent random 32-byte secrets for `MOBILE_TOKEN_SECRET`, `PAYMENT_CHECKOUT_SECRET`, and `TICKET_QR_SECRET`. Generate each one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Connect both devices to the same network, allow Node.js through Windows Firewall if prompted, then restart Expo after changing the environment file. A phone's `localhost` refers to the phone itself.
+
+If your local network/ISP has DNS issues resolving `mongodb+srv://` or Redis hostnames, optionally set `DNS_SERVERS=8.8.8.8,8.8.4.4` in your local environment (leave unset in cloud production).
 
 Android emulators can use `http://10.0.2.2:5000`; iOS simulators can generally use `http://localhost:5000`.
 
@@ -52,13 +54,21 @@ The GitHub Actions Render deployment workflow applies Prisma migrations after bu
 pnpm --filter rajveer-travels prisma:migrate:deploy
 ```
 
-Start the container and check its health endpoint:
+Start the container and check its health endpoints (`/api/health` is a lightweight liveness check; `/api/health/ready` checks PostgreSQL, MongoDB, and Redis):
 
 ```powershell
 docker run -d --name rajveer-travels --init --restart unless-stopped `
   --env-file .env.production -p 3000:3000 rajveer-travels:latest
 Invoke-RestMethod http://localhost:3000/api/health
+Invoke-RestMethod http://localhost:3000/api/health/ready
 ```
+
+## Scheduled background jobs (Render / Docker)
+
+`apps/website/vercel.json` is ignored on Render/Docker deployments. Configure Render Cron Jobs (or an external scheduler) to send `GET` requests with `Authorization: Bearer <CRON_SECRET>` to:
+
+- `/api/cron/expire-seat-holds` (every minute)
+- `/api/cron/reconcile-payments` (every 5 minutes)
 
 For Razorpay, configure the dashboard webhook URL as `https://your-domain.example/api/payment/webhook`, set the matching `RAZORPAY_WEBHOOK_SECRET` in `.env.production`, and test with Razorpay test-mode credentials. The webhook endpoint verifies the signature over the raw request body and requires Razorpay's event ID. To test the mobile app against the container, set `EXPO_PUBLIC_API_URL` to an address reachable from the device, such as `http://<computer-LAN-IP>:3000`, then rebuild/restart the app as appropriate. Do not pass server secrets as Docker build arguments or `NEXT_PUBLIC_*` values.
 
@@ -87,6 +97,6 @@ Both clients call the same Next.js route handlers under `apps/website/src/app/ap
 
 ## Authentication
 
-The Expo app starts Google sign-in through the website's `/api/auth/login` route, so Auth0 uses the same website tenant, application, callback handler, and account provisioning logic. The website returns the app through a validated deep link and a short-lived one-time code; the app exchanges that code for a project-issued HS256 API session token signed with the server-only `JWT_SECRET`. Website requests continue to use the Auth0 session cookie. Both paths resolve to the same Prisma user before a protected route reads or writes that user's data.
+The Expo app starts Google sign-in through the website's `/api/auth/login` route, so Auth0 uses the same website tenant, application, callback handler, and account provisioning logic. The website returns the app through a validated deep link and a short-lived one-time code; the app exchanges that code for a project-issued HS256 API session token signed with the server-only `MOBILE_TOKEN_SECRET`. Website requests continue to use the Auth0 session cookie. Both paths resolve to the same Prisma user before a protected route reads or writes that user's data.
 
-The mobile app does not contain Auth0 credentials or perform direct Auth0 token exchanges. Do not put an Auth0 client secret or the server JWT secret in an `EXPO_PUBLIC_` variable. Auth0's Allowed Callback URLs remain the website `/api/auth/callback` URL; the website validates and uses `rajveertravels://auth/callback` as the final mobile app return link. Add `rajveertravels://auth/logout` to Auth0's Allowed Logout URLs. Use the custom-scheme development build for mobile OAuth; Expo Go's runtime `exp://.../--/auth/callback` URL can cause Expo Go to reload the Metro bundle during callback handling.
+The mobile app does not contain Auth0 credentials or perform direct Auth0 token exchanges. Do not put an Auth0 client secret or `MOBILE_TOKEN_SECRET` in an `EXPO_PUBLIC_` variable. Auth0's Allowed Callback URLs remain the website `/api/auth/callback` URL; the website validates and uses `rajveertravels://auth/callback` as the final mobile app return link. Add `rajveertravels://auth/logout` to Auth0's Allowed Logout URLs. Use the custom-scheme development build for mobile OAuth; Expo Go's runtime `exp://.../--/auth/callback` URL can cause Expo Go to reload the Metro bundle during callback handling.

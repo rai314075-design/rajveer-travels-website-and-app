@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCustomSession } from "@/lib/session";
-import { BookingListSchema, CreateBookingResponseSchema, CreateBookingSchema, logRedactedError, SEAT_PAYMENT_EXTENSION_MINUTES, toJsonRow } from "@rajveer/shared";
+import { CreateBookingResponseSchema, CreateBookingSchema, logRedactedError, SEAT_PAYMENT_EXTENSION_MINUTES, toJsonRow } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
 import { invalidateSeatCache } from "@/lib/redis";
 import { bookingCreateLimiter, paymentLimiter, paymentUserHourlyLimiter, RateLimiter } from "@/lib/rate-limiter";
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
   if (!sessionUser.emailVerified) return NextResponse.json({ code: "EMAIL_NOT_VERIFIED", error: "Verify your email before booking a ticket." }, { status: 403 });
 
   // Apply rate limiting after authentication so signed-out requests consistently receive 401.
-  const rateResult = await bookingCreateLimiter.limit();
+  const rateResult = await bookingCreateLimiter.limit(sessionUser.id);
   if (!rateResult.success) {
     return RateLimiter.createRateLimitResponse(rateResult);
   }
@@ -155,6 +155,12 @@ export async function POST(req: NextRequest) {
       select: { id: true, status: true, holdExpiresAt: true, totalAmount: true },
     });
     if (prior) {
+      if (prior.status !== "PENDING") {
+        return NextResponse.json(
+          { error: `This booking request was already processed (status: ${prior.status}).`, bookingId: prior.id, status: prior.status },
+          { status: 409, headers: { "Cache-Control": "no-store" } },
+        );
+      }
       bookingIdForCleanup = prior.id;
       const paymentOrder = await startPaymentOrder(prior.id);
       const latestBooking = await client.booking.findUnique({ where: { id: prior.id }, select: { holdExpiresAt: true } });

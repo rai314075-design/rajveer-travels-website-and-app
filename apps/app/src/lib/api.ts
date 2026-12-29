@@ -42,18 +42,28 @@ function errorMessage(data: unknown): string | null {
   return null;
 }
 
+const DEFAULT_TIMEOUT_MS = 15_000;
+const RETRYABLE_GET_STATUSES = new Set([502, 503, 504]);
+
 interface Options<T> {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   schema?: { parse(data: unknown): T };
   headers?: Record<string, string>;
+  timeoutMs?: number;
 }
 
-export async function api<T>(path: string, { method = 'GET', body, schema, headers: extraHeaders }: Options<T> = {}): Promise<T> {
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
+}
+
+export async function api<T>(path: string, { method = 'GET', body, schema, headers: extraHeaders, timeoutMs = DEFAULT_TIMEOUT_MS }: Options<T> = {}): Promise<T> {
   const send = async (): Promise<Response> => {
     const headers: Record<string, string> = { Accept: 'application/json', ...(extraHeaders ?? {}) };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (memoryToken) headers.Authorization = `Bearer ${memoryToken}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await fetch(buildApiUrl(API_URL, path), {
         method,
@@ -61,16 +71,34 @@ export async function api<T>(path: string, { method = 'GET', body, schema, heade
         body: body !== undefined ? JSON.stringify(body) : undefined,
         // The app uses bearer tokens only; never send the website cookie jar.
         credentials: 'omit',
+        signal: controller.signal,
       });
-    } catch {
-      throw new ApiError(
-        `Can't connect to ${API_URL}. Start the website with "pnpm dev" from the workspace root. On a phone, use your computer's Wi-Fi IP in EXPO_PUBLIC_API_URL, not localhost.`,
-        0,
-      );
+    } catch (error) {
+      if (isAbortError(error)) {
+        throw new ApiError('The request timed out. Check your internet connection and try again.', 0);
+      }
+      const message = __DEV__
+        ? `Can't connect to ${API_URL}. Start the website with "pnpm dev" from the workspace root. On a phone, use your computer's Wi-Fi IP in EXPO_PUBLIC_API_URL, not localhost.`
+        : "Can't reach the server right now. Check your internet connection and try again.";
+      throw new ApiError(message, 0);
+    } finally {
+      clearTimeout(timer);
     }
   };
 
-  const res = await send();
+  let res: Response;
+  try {
+    res = await send();
+  } catch (error) {
+    if (method !== 'GET') throw error;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    res = await send();
+  }
+
+  if (method === 'GET' && RETRYABLE_GET_STATUSES.has(res.status)) {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    res = await send();
+  }
 
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
