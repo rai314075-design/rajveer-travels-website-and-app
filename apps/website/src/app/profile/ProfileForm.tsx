@@ -212,7 +212,7 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
       <div>
         <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">{hindi ? "प्राथमिकताएं" : "Preferences"}</h3>
         <label htmlFor="language" className="block text-sm text-gray-500 mb-1">{hindi ? "भाषा" : "Language"}</label>
-        <select id="language" value={languageValue} onChange={(event) => setLanguageValue(event.target.value as "ENGLISH" | "HINDI")} className="w-full border rounded-lg px-3 py-2">
+        <select id="language" value={languageValue} onChange={(event) => setLanguageValue(event.target.value as "ENGLISH" | "HINDI")} className="w-full rounded-xl border border-[#E5DED4] bg-white px-3 py-2.5 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100">
           <option value="ENGLISH">English</option>
           <option value="HINDI">हिन्दी</option>
         </select>
@@ -221,19 +221,19 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
       <div>
         <h3 className="mb-3 border-t pt-6 text-sm font-semibold uppercase tracking-wide text-gray-500">{hindi ? "व्यक्तिगत जानकारी" : "Personal information"}</h3>
         <label htmlFor="name" className="block text-sm text-gray-500 mb-1">{hindi ? "नाम" : "Name"} <span className="text-red-600">*</span></label>
-        <input id="name" required value={nameValue} onChange={(event) => setNameValue(event.target.value)} className="w-full border rounded-lg px-3 py-2" />
+        <input id="name" required value={nameValue} onChange={(event) => setNameValue(event.target.value)} className="w-full rounded-xl border border-[#E5DED4] bg-white px-3 py-2.5 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100" />
       </div>
       <div>
         <h3 className="mb-3 border-t pt-6 text-sm font-semibold uppercase tracking-wide text-gray-500">{hindi ? "सत्यापन" : "Verification"}</h3>
         <label htmlFor="email" className="block text-sm text-gray-500 mb-1">{hindi ? "ईमेल" : "Email address"} <span className="text-red-600">*</span></label>
-        <input id="email" type="email" required value={email} readOnly className="w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-gray-600" />
+        <input id="email" type="email" required value={email} readOnly className="w-full cursor-not-allowed rounded-xl border border-[#EAE5DD] bg-[#F8F7F3] px-3 py-2.5 text-gray-600" />
         <p className="mt-1 text-xs text-gray-500">{hindi ? "ईमेल पहले ही तय है और इसे बदला नहीं जा सकता।" : "Your email is set once at registration and cannot be changed."}</p>
         <p className="mt-1 text-xs text-gray-500">{hindi ? "स्थिति:" : "Status:"} {emailIsVerified ? (hindi ? "सत्यापित" : "Verified") : (hindi ? "सत्यापित नहीं" : "Not verified")}</p>
         {!emailIsVerified && <button type="button" onClick={sendEmailOtp} className="mt-2 text-sm font-medium text-brand-700">{hindi ? "ईमेल सत्यापन कोड भेजें" : "Send email verification code"}</button>}
         {emailOtpSent && (
           <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3">
             <label htmlFor="email-otp" className="block text-sm font-medium text-gray-700 mb-2">{hindi ? `ईमेल ${email} पर भेजा गया 6 अंकों का OTP दर्ज करें` : `Enter the 6-digit OTP sent to ${email}`}</label>
-            <div className="flex flex-col gap-2 sm:flex-row"><input id="email-otp" inputMode="numeric" maxLength={6} value={emailCode} onChange={(event) => setEmailCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="123456" className="border rounded-lg px-3 py-2" /><button type="button" onClick={verifyEmail} disabled={emailCode.length !== 6} className="bg-brand-600 text-white rounded-lg px-3 py-2 disabled:opacity-50">{hindi ? "ईमेल सत्यापित करें" : "Verify email"}</button></div>
+            <div className="flex flex-col gap-2 sm:flex-row"><input id="email-otp" inputMode="numeric" maxLength={6} value={emailCode} onChange={(event) => setEmailCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="123456" className="min-w-0 flex-1 rounded-xl border border-[#E5DED4] bg-white px-3 py-2.5 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100" /><button type="button" onClick={verifyEmail} disabled={emailCode.length !== 6} className="bg-brand-600 text-white rounded-lg px-3 py-2 disabled:opacity-50">{hindi ? "ईमेल सत्यापित करें" : "Verify email"}</button></div>
           </div>
         )}
       </div>
@@ -256,11 +256,11 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
               value={code}
               onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
               placeholder="Enter 6-digit OTP"
-              className="w-full border rounded-lg px-3 py-2 tracking-[0.3em]"
+              className="w-full rounded-xl border border-[#E5DED4] bg-white px-3 py-2.5 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 tracking-[0.3em]"
             />
           </>
         ) : (
-          <input id="phone" type="tel" value={phoneValue} onChange={(event) => { setPhoneValue(event.target.value); setPhoneIsVerified(event.target.value === phone ? phoneVerified : false); }} className="w-full border rounded-lg px-3 py-2" placeholder="Enter phone with country code" />
+          <input id="phone" type="tel" value={phoneValue} onChange={(event) => { setPhoneValue(event.target.value); setPhoneIsVerified(event.target.value === phone ? phoneVerified : false); }} className="w-full rounded-xl border border-[#E5DED4] bg-white px-3 py-2.5 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100" placeholder="Enter phone with country code" />
         )}
         {!otpSent && <p className="text-xs text-gray-500">{hindi ? "स्थिति:" : "Status:"} {phoneIsVerified && phoneValue === phone ? (hindi ? "सत्यापित" : "Verified") : (hindi ? "सत्यापित नहीं" : "Not verified")}</p>}
         {(!otpSent && (!phoneIsVerified || phoneValue !== phone)) && <button type="button" onClick={sendOtp} className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-700">{hindi ? "फोन सत्यापन कोड भेजें" : "Send phone verification code"}</button>}
@@ -274,9 +274,9 @@ export default function ProfileForm({ name, phone, address, language, phoneVerif
       </div>
       <div>
         <label htmlFor="address" className="block text-sm text-gray-500 mb-1">{hindi ? "पता (वैकल्पिक)" : "Address (optional)"}</label>
-        <textarea id="address" value={addressValue} onChange={(event) => setAddressValue(event.target.value)} className="w-full border rounded-lg px-3 py-2" rows={3} placeholder="Enter your address" />
+        <textarea id="address" value={addressValue} onChange={(event) => setAddressValue(event.target.value)} className="w-full rounded-xl border border-[#E5DED4] bg-white px-3 py-2.5 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100" rows={3} placeholder="Enter your address" />
       </div>
-      <button type="submit" disabled={saving} className="bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white rounded-lg px-4 py-2">
+      <button type="submit" disabled={saving} className="min-h-11 rounded-full bg-brand-600 px-5 py-2.5 font-bold text-white transition hover:bg-brand-700 disabled:opacity-60">
         {saving ? (hindi ? "सेव हो रहा है..." : "Saving...") : (hindi ? "प्रोफ़ाइल सेव करें" : "Save profile")}
       </button>
       {message && <p className="text-sm text-gray-600">{message}</p>}

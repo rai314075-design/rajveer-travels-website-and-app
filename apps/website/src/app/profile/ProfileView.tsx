@@ -27,13 +27,14 @@ export default function ProfileView({ user, bookingVerification = false, booking
   }
 
   const memberSince = formatDate(profile.createdAt);
+  const initials = profile.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || "RT";
 
   return (
-    <section className="max-w-4xl mx-auto px-4 py-8 sm:px-6 sm:py-12">
+    <section className="mx-auto max-w-5xl bg-[#F8F7F3] px-4 py-8 text-[#242321] sm:px-6 sm:py-12">
       <div className="mb-8 flex flex-col gap-3 border-b border-gray-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand-700">Rajveer Travels</p>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">{hindi ? "मेरी प्रोफ़ाइल" : "My Profile"}</h1>
+          <h1 className="mt-2 font-serif text-3xl font-bold tracking-tight text-[#242321] sm:text-4xl">{hindi ? "मेरी प्रोफ़ाइल" : "My Profile"}</h1>
           <p className="mt-2 text-gray-500">{hindi ? "अपनी जानकारी और सत्यापन सेटिंग प्रबंधित करें।" : "Manage your personal details and verification settings."}</p>
         </div>
         <div className="rounded-full bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-800">
@@ -44,7 +45,8 @@ export default function ProfileView({ user, bookingVerification = false, booking
       {bookingVerification && !profile.phoneVerified && <p role="status" className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">Please verify your mobile number to book your seat.</p>}
 
       <div className="grid gap-6 lg:grid-cols-[0.8fr_1.2fr]">
-        <aside className="h-fit rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+        <aside className="h-fit rounded-2xl border border-[#EAE5DD] bg-white p-6 shadow-[0_8px_24px_rgba(80,55,30,0.06)]">
+          <div className="mb-5 flex items-center gap-4"><div aria-hidden="true" className="flex size-14 shrink-0 items-center justify-center rounded-full bg-brand-50 font-serif text-xl font-bold text-brand-700">{initials}</div><div className="min-w-0"><p className="truncate font-semibold text-[#242321]">{profile.name}</p><p className="truncate text-sm text-gray-500">{profile.email}</p></div></div>
           <h2 className="text-lg font-semibold text-gray-900">{hindi ? "खाता सारांश" : "Account summary"}</h2>
           <div className="mt-5 space-y-5">
             <div>
@@ -67,7 +69,7 @@ export default function ProfileView({ user, bookingVerification = false, booking
             </div>
           </div>
         </aside>
-        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
+        <div className="rounded-2xl border border-[#EAE5DD] bg-white p-5 shadow-[0_8px_24px_rgba(80,55,30,0.06)] sm:p-7">
           <div className="mb-6 border-b border-gray-100 pb-4">
             <h2 className="text-xl font-semibold text-gray-900">{hindi ? "प्रोफ़ाइल विवरण" : "Profile details"}</h2>
             <p className="mt-1 text-sm text-gray-500">{hindi ? "नीचे दी गई जानकारी अपडेट करें।" : "Update your information below."}</p>
