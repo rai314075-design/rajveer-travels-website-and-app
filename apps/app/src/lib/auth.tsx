@@ -106,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       SecureStore.deleteItemAsync(LEGACY_PENDING_AUTH_KEY),
       SecureStore.deleteItemAsync(PENDING_AUTH_KEY),
     ]);
+    completedCodes.clear();
     dispatch(clearAuth());
     queryClient.clear();
   }, [dispatch, queryClient]);
@@ -179,8 +180,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (code && completedCodes.has(code)) return;
     const pendingValue = await SecureStore.getItemAsync(PENDING_AUTH_KEY);
     if (!pendingValue) throw new Error("This sign-in request expired. Please try again.");
-    const pending = JSON.parse(pendingValue) as PendingAuth;
-    if (Date.now() - pending.createdAt > 10 * 60 * 1000) {
+    let pending: PendingAuth;
+    try {
+      pending = JSON.parse(pendingValue) as PendingAuth;
+    } catch {
+      await SecureStore.deleteItemAsync(PENDING_AUTH_KEY);
+      throw new Error("This sign-in request expired. Please try again.");
+    }
+    if (typeof pending?.createdAt !== "number" || Date.now() - pending.createdAt > 10 * 60 * 1000) {
       await SecureStore.deleteItemAsync(PENDING_AUTH_KEY);
       throw new Error("This sign-in request expired. Please try again.");
     }

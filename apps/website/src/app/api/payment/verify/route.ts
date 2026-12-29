@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     await invalidateSeatCache(payment.booking.tripId);
     return NextResponse.json({ verified: true, status: "PAID", success: true, bookingId: result.bookingId, alreadyProcessed: result.alreadyProcessed }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    if (error instanceof PaymentConfirmationError) return NextResponse.json({ error: error.message, refundRequired: error.message.includes("expired") || error.message.includes("conflict") }, { status: 409 });
+    if (error instanceof PaymentConfirmationError) return NextResponse.json({ error: error.message, refundRequired: error.refundRequired }, { status: 409 });
     logRedactedError("Unable to verify Razorpay payment", error);
     return NextResponse.json({ error: "Unable to verify payment. We will reconcile it automatically." }, { status: 503 });
   }

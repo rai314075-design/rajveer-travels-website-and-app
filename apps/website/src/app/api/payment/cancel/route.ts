@@ -11,6 +11,8 @@ const cancelSchema = z.object({
   bookingId: z.string().trim().min(1).max(100),
 });
 
+export const dynamic = "force-dynamic";
+
 export async function POST(req: NextRequest) {
   const session = await getCustomSession();
   if (!session) return NextResponse.json({ error: "Log in to cancel payment" }, { status: 401 });

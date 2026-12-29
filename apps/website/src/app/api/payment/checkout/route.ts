@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { verifyPaymentCheckoutToken, type PaymentCheckoutClaims } from "@/lib/paymentCheckoutToken";
 import { confirmRazorpayPayment, PaymentConfirmationError } from "@/lib/bookingPayment";
-import { fetchRazorpayPayment, verifyRazorpaySignature } from "@/lib/razorpay";
+import { fetchRazorpayPayment, getRazorpayKeyId, verifyRazorpaySignature } from "@/lib/razorpay";
 import { invalidateSeatCache } from "@/lib/redis";
 import { checkoutGetIpLimiter, checkoutGetUserLimiter, paymentConfirmLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { enforceUserAndIpRateLimits } from "@/lib/otpRateLimit";
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
     }
     const { bus, route } = payment.booking.trip;
     const imageGallery = normalizeBusImageGallery(bus.images, bus.imageMetadata);
-    return NextResponse.json({ keyId: process.env.RAZORPAY_KEY_ID, orderId: claims.orderId, amount: Math.round(Number(payment.amount) * 100), currency: "INR", bookingId: claims.bookingId, bus: { operator: bus.operator, busNumber: bus.busNumber, route, photoUrl: imageGallery[0]?.url ?? null } }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ keyId: getRazorpayKeyId(), orderId: claims.orderId, amount: Math.round(Number(payment.amount) * 100), currency: "INR", bookingId: claims.bookingId, bus: { operator: bus.operator, busNumber: bus.busNumber, route, photoUrl: imageGallery[0]?.url ?? null } }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     logRedactedError("Unable to load hosted checkout", error);
     return NextResponse.json({ error: "Payment checkout is temporarily unavailable" }, { status: 503 });

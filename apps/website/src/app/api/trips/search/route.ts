@@ -8,8 +8,7 @@ import { getCustomSession } from "@/lib/session";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { createPerfTiming } from "@/lib/perfTiming";
 
-// ISR Configuration - revalidate every 60 seconds for trip searches
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 /**
  * GET /api/trips/search?source=&destination=&date=YYYY-MM-DD
@@ -35,11 +34,12 @@ export async function GET(req: NextRequest) {
 
     // Include seats so we can distinguish sold-out trips from tickets remaining.
     const trips = await perf.db("trip.findMany", () => client.trip.findMany({
+      take: 100,
       where: {
         ...(date && {
           travelDate: {
-            gte: new Date(`${date}T00:00:00`),
-            lte: new Date(`${date}T23:59:59`),
+            gte: new Date(`${date}T00:00:00+05:30`),
+            lte: new Date(`${date}T23:59:59.999+05:30`),
           },
         }),
         route: {
@@ -87,6 +87,7 @@ export async function GET(req: NextRequest) {
       const toPoint = destination ? trip.bus.routePoints.find((p) => p.type === "DROP" && p.city.toLocaleLowerCase() === destination.toLocaleLowerCase()) : null;
       const fromKm = fromPoint ? Number(fromPoint.distanceFromStartKm) : 0;
       const toKm = toPoint ? Number(toPoint.distanceFromStartKm) : Math.max(1, ...trip.bus.routePoints.map((point) => Number(point.distanceFromStartKm)));
+      if (fromPoint && toPoint && toKm <= fromKm) continue;
       const seatNumbers = [...new Set(trip.seats.map((seat) => seat.seatNumber))];
       const shownFare = fromPoint && toPoint
         ? calculateFare(trip, fromPoint.id, toPoint.id, 1).farePerSeat

@@ -1,5 +1,7 @@
-const DEFAULT_WEBSITE_ORIGINS = [
+const PROD_WEBSITE_ORIGINS = [
   "https://rajveer-travels.vercel.app",
+];
+const DEV_WEBSITE_ORIGINS = [
   "http://localhost:3000",
   "http://127.0.0.1:3000",
   "http://localhost:5000",
@@ -12,7 +14,10 @@ export function getAllowedWebsiteOrigins(): Set<string> {
     .map((origin) => origin.trim())
     .filter(Boolean);
   const auth0Base = process.env.AUTH0_BASE_URL;
-  const origins = [...DEFAULT_WEBSITE_ORIGINS, ...configured];
+  const defaults = process.env.NODE_ENV === "production"
+    ? PROD_WEBSITE_ORIGINS
+    : [...PROD_WEBSITE_ORIGINS, ...DEV_WEBSITE_ORIGINS];
+  const origins = [...defaults, ...configured];
   if (auth0Base) {
     try { origins.push(new URL(auth0Base).origin); } catch { /* invalid config is ignored */ }
   }

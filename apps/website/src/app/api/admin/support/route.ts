@@ -51,8 +51,8 @@ export async function PATCH(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   const limit = await cancellationApprovalLimiter.limit(user.id);
   if (!limit.success) return RateLimiter.createRateLimitResponse(limit);
-  const schema = z.object({ type: z.enum(["COMPLAINT", "REFUND"]), id: z.string(), action: z.enum(["RESOLVE", "PAY", "CANCEL"]), otp: z.string().max(300).optional(), verificationNote: z.string().max(300).optional() });
-  const parsed = schema.safeParse(await req.json());
+  const schema = z.object({ type: z.enum(["COMPLAINT", "REFUND"]), id: z.string().min(1), action: z.enum(["RESOLVE", "PAY", "CANCEL"]), otp: z.string().max(300).optional(), verificationNote: z.string().max(300).optional() });
+  const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid support action" }, { status: 400 });
 
   if (parsed.data.type === "COMPLAINT") {
@@ -122,6 +122,7 @@ export async function PATCH(req: NextRequest) {
       await prisma.$transaction(async (tx) => {
         const released = await tx.seat.updateMany({ where: { bookingId: refund.bookingId, seatNumber: { in: selectedSeats }, status: "BOOKED" }, data: { status: "AVAILABLE", bookingId: null } });
         if (released.count !== selectedSeats.length) throw new Error("Refund created but cancellation seats require reconciliation");
+        await tx.bookingSeat.deleteMany({ where: { bookingId: refund.bookingId, seatNumber: { in: selectedSeats } } });
         if (templateIds.length) await tx.seatReservation.updateMany({ where: { bookingId: refund.bookingId, scheduleId: refund.booking.tripId, seatTemplateId: { in: templateIds }, status: "BOOKED" }, data: { status: "AVAILABLE", bookingId: null, lockedByUserId: null, lockedAt: null, lockedUntil: null } });
         const remaining = await tx.seat.findMany({ where: { bookingId: refund.bookingId, status: "BOOKED" }, select: { seatNumber: true } });
         const remainingNumbers = remaining.map((seat) => seat.seatNumber);
@@ -134,6 +135,13 @@ export async function PATCH(req: NextRequest) {
           passengerInfo: { ...passengerInfo, seatNumbers: remainingNumbers, ...(passengerInfo.passengerDetails ? { passengerDetails: passengerInfo.passengerDetails.filter((passenger) => passenger.seatNumber && remainingNumbers.includes(passenger.seatNumber)) } : {}) } as import("@prisma/client").Prisma.InputJsonValue,
         } });
         await tx.payment.update({ where: { id: refund.booking.payment!.id }, data: { status: currentPayment?.status === "REFUNDED" ? "REFUNDED" : remainingNumbers.length || currentBooking?.refundStatus === "REFUNDED" ? "PAID" : "REFUND_PENDING", razorpayRefundId: createdRefund.id } });
+        if (remainingNumbers.length && refund.booking.ticket) {
+          const ticketCode = refund.booking.bookingCode;
+          if (!ticketCode) throw new Error("Confirmed booking is missing its public booking code");
+          const qrToken = await signTicketQr({ bookingId: refund.bookingId, tripId: refund.booking.tripId, ticketCode, seatNumbers: remainingNumbers, expiresAt: new Date(refund.booking.trip.departureTime.getTime() + 24 * 60 * 60 * 1000) });
+          const oldPayload = refund.booking.ticket.payload as Record<string, unknown>;
+          await tx.ticket.update({ where: { bookingId: refund.bookingId }, data: { qrToken, payload: { ...oldPayload, seatNumbers: remainingNumbers } } });
+        }
         await tx.refundRequest.updateMany({ where: { id: refund.id, status: "PROCESSING" }, data: { status: "APPROVED", refundedAmount: refund.amount, adminMessage: `Razorpay refund ${createdRefund.id} is ${createdRefund.status}.` } });
         await tx.bookingAuditLog.create({ data: { bookingId: refund.bookingId, userId: user.id, action: "RAZORPAY_REFUND_REQUESTED", metadata: { refundId: createdRefund.id, amountPaise, verificationNote } } });
       }, { isolationLevel: "Serializable" });
@@ -165,35 +173,53 @@ export async function PATCH(req: NextRequest) {
   }
   const zeroRefund = Number(refund.amount) === 0;
   const message = zeroRefund ? "Cancellation completed with no refund under the cancellation policy." : "Your refund has been processed to the UPI ID you provided.";
+  const manualClaim = await prisma.refundRequest.updateMany({
+    where: { id: refund.id, status: "REQUESTED" },
+    data: { status: "PROCESSING", verifiedByAdminId: user.id, verifiedAt: new Date(), verificationNote: parsed.data.verificationNote?.trim() ?? null },
+  });
+  if (!manualClaim.count) {
+    return NextResponse.json({ error: "Cancellation is already being processed or is no longer pending", code: "ALREADY_PROCESSING" }, { status: 409 });
+  }
   const delivered = zeroRefund || await sendRefundEmail(refund.user.email, refund.user.name, refund.amount.toString(), message);
-  if (!delivered) return NextResponse.json({ error: "Refund email was not sent. Configure RESEND_API_KEY and EMAIL_FROM first." }, { status: 503 });
+  if (!delivered) {
+    await prisma.refundRequest.updateMany({ where: { id: refund.id, status: "PROCESSING" }, data: { status: "REQUESTED" } });
+    return NextResponse.json({ error: "Refund email was not sent. Configure RESEND_API_KEY and EMAIL_FROM first." }, { status: 503 });
+  }
 
   const selectedSeats = Array.isArray(refund.seatNumbers) ? refund.seatNumbers.filter((seat): seat is string => typeof seat === "string") : refund.booking.seats.map((seat) => seat.seatNumber);
   const templateIds = refund.booking.trip.vehicle?.seatTemplates.filter((seat) => selectedSeats.includes(seat.seatNumber)).map((seat) => seat.id) ?? [];
-  const updated = await prisma.$transaction(async (tx) => {
-    const released = await tx.seat.updateMany({ where: { bookingId: refund.bookingId, seatNumber: { in: selectedSeats }, status: "BOOKED" }, data: { status: "AVAILABLE", bookingId: null } });
-    if (released.count !== selectedSeats.length) throw new Error("Cancellation seat state changed");
-    if (templateIds.length) await tx.seatReservation.updateMany({ where: { bookingId: refund.bookingId, scheduleId: refund.booking.tripId, seatTemplateId: { in: templateIds }, status: "BOOKED" }, data: { status: "AVAILABLE", bookingId: null, lockedByUserId: null, lockedAt: null, lockedUntil: null } });
-    const remaining = await tx.seat.findMany({ where: { bookingId: refund.bookingId, status: "BOOKED" }, select: { seatNumber: true } });
-    const remainingNumbers = remaining.map((seat) => seat.seatNumber);
-    const previousInfo = refund.booking.passengerInfo as { seatNumbers?: string[]; passengerDetails?: { seatNumber?: string }[] };
-    await tx.booking.update({ where: { id: refund.bookingId }, data: {
-      status: remainingNumbers.length ? "CONFIRMED" : "CANCELLED", cancelledAt: remainingNumbers.length ? null : new Date(),
-      refundStatus: "REFUNDED", refundedAmount: refund.amount,
-      passengerInfo: { ...previousInfo, seatNumbers: remainingNumbers, ...(previousInfo.passengerDetails ? { passengerDetails: previousInfo.passengerDetails.filter((passenger) => passenger.seatNumber && remainingNumbers.includes(passenger.seatNumber)) } : {}) } as import("@prisma/client").Prisma.InputJsonValue,
-    } });
-    if (!remainingNumbers.length) await tx.payment.update({ where: { bookingId: refund.bookingId }, data: { status: "REFUNDED" } });
-    else if (refund.booking.ticket) {
-      const ticketCode = refund.booking.bookingCode;
-      if (!ticketCode) throw new Error("Confirmed booking is missing its public booking code");
-      const qrToken = await signTicketQr({ bookingId: refund.bookingId, tripId: refund.booking.tripId, ticketCode, seatNumbers: remainingNumbers, expiresAt: new Date(refund.booking.trip.departureTime.getTime() + 24 * 60 * 60 * 1000) });
-      const oldPayload = refund.booking.ticket.payload as Record<string, unknown>;
-      await tx.ticket.update({ where: { bookingId: refund.bookingId }, data: { qrToken, payload: { ...oldPayload, seatNumbers: remainingNumbers } } });
-    }
-    const request = await tx.refundRequest.update({ where: { id: refund.id }, data: { status: "PAID", refundedAmount: refund.amount, adminMessage: message, processedAt: new Date(), verifiedByAdminId: user.id, verifiedAt: new Date(), verificationNote: parsed.data.verificationNote?.trim() ?? null } });
-    await tx.bookingAuditLog.create({ data: { bookingId: refund.bookingId, userId: user.id, action: "MANUAL_REFUND_PROCESSED", metadata: { amount: refund.amount.toString(), selectedSeats, verificationNote: parsed.data.verificationNote?.trim() ?? null } } });
-    return request;
-  }, { isolationLevel: "Serializable" });
+  let updated;
+  try {
+    updated = await prisma.$transaction(async (tx) => {
+      const released = await tx.seat.updateMany({ where: { bookingId: refund.bookingId, seatNumber: { in: selectedSeats }, status: "BOOKED" }, data: { status: "AVAILABLE", bookingId: null } });
+      if (released.count !== selectedSeats.length) throw new Error("Cancellation seat state changed");
+      await tx.bookingSeat.deleteMany({ where: { bookingId: refund.bookingId, seatNumber: { in: selectedSeats } } });
+      if (templateIds.length) await tx.seatReservation.updateMany({ where: { bookingId: refund.bookingId, scheduleId: refund.booking.tripId, seatTemplateId: { in: templateIds }, status: "BOOKED" }, data: { status: "AVAILABLE", bookingId: null, lockedByUserId: null, lockedAt: null, lockedUntil: null } });
+      const remaining = await tx.seat.findMany({ where: { bookingId: refund.bookingId, status: "BOOKED" }, select: { seatNumber: true } });
+      const remainingNumbers = remaining.map((seat) => seat.seatNumber);
+      const previousInfo = refund.booking.passengerInfo as { seatNumbers?: string[]; passengerDetails?: { seatNumber?: string }[] };
+      await tx.booking.update({ where: { id: refund.bookingId }, data: {
+        status: remainingNumbers.length ? "CONFIRMED" : "CANCELLED", cancelledAt: remainingNumbers.length ? null : new Date(),
+        refundStatus: "REFUNDED", refundedAmount: refund.amount,
+        passengerInfo: { ...previousInfo, seatNumbers: remainingNumbers, ...(previousInfo.passengerDetails ? { passengerDetails: previousInfo.passengerDetails.filter((passenger) => passenger.seatNumber && remainingNumbers.includes(passenger.seatNumber)) } : {}) } as import("@prisma/client").Prisma.InputJsonValue,
+      } });
+      if (!remainingNumbers.length) await tx.payment.update({ where: { bookingId: refund.bookingId }, data: { status: "REFUNDED" } });
+      else if (refund.booking.ticket) {
+        const ticketCode = refund.booking.bookingCode;
+        if (!ticketCode) throw new Error("Confirmed booking is missing its public booking code");
+        const qrToken = await signTicketQr({ bookingId: refund.bookingId, tripId: refund.booking.tripId, ticketCode, seatNumbers: remainingNumbers, expiresAt: new Date(refund.booking.trip.departureTime.getTime() + 24 * 60 * 60 * 1000) });
+        const oldPayload = refund.booking.ticket.payload as Record<string, unknown>;
+        await tx.ticket.update({ where: { bookingId: refund.bookingId }, data: { qrToken, payload: { ...oldPayload, seatNumbers: remainingNumbers } } });
+      }
+      const request = await tx.refundRequest.update({ where: { id: refund.id }, data: { status: "PAID", refundedAmount: refund.amount, adminMessage: message, processedAt: new Date(), verifiedByAdminId: user.id, verifiedAt: new Date(), verificationNote: parsed.data.verificationNote?.trim() ?? null } });
+      await tx.bookingAuditLog.create({ data: { bookingId: refund.bookingId, userId: user.id, action: "MANUAL_REFUND_PROCESSED", metadata: { amount: refund.amount.toString(), selectedSeats, verificationNote: parsed.data.verificationNote?.trim() ?? null } } });
+      return request;
+    }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    await prisma.refundRequest.updateMany({ where: { id: refund.id, status: "PROCESSING" }, data: { status: "REQUESTED" } }).catch((resetError) => logRedactedError("Unable to release manual refund claim", resetError));
+    logRedactedError("Unable to complete manual refund", error);
+    return NextResponse.json({ error: "Could not complete refund. Refresh and try again." }, { status: 500 });
+  }
   await invalidateSeatCache(refund.booking.tripId);
   await publishBookingEvent(refund.booking.tripId, "seat_released", { tripId: refund.booking.tripId, seatTemplateIds: templateIds });
   await createUserNotification({ userId: refund.userId, type: "refund_processed", title: "Refund processed", message: `Your cancellation refund of INR ${refund.amount.toFixed(2)} has been processed.`, bookingId: refund.bookingId, tripId: refund.booking.tripId, link: `/ticket/${encodeURIComponent(refund.bookingId)}` }).catch((error) => logRedactedError("Unable to notify passenger about manual refund", error));

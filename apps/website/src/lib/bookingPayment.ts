@@ -9,8 +9,18 @@ import { nanoid } from "nanoid";
 import { isSeatAvailable } from "@/lib/isSeatAvailable";
 import { logRedactedError } from "@rajveer/shared";
 
-export class PaymentConfirmationError extends Error {}
-export class DuplicatePaymentConfirmationError extends PaymentConfirmationError {}
+export class PaymentConfirmationError extends Error {
+  readonly refundRequired: boolean;
+  constructor(message: string, options?: { refundRequired?: boolean }) {
+    super(message);
+    this.refundRequired = Boolean(options?.refundRequired);
+  }
+}
+export class DuplicatePaymentConfirmationError extends PaymentConfirmationError {
+  constructor(message: string) {
+    super(message, { refundRequired: true });
+  }
+}
 
 /** Release the booking hold when gateway order creation cannot be completed. */
 export async function failPendingBookingPaymentStart(bookingId: string, description: string) {
@@ -150,13 +160,13 @@ export async function confirmRazorpayPayment(input: {
     const booking = payment.booking;
     const now = new Date();
     if (booking.status !== "PENDING" || booking.paymentStatus !== "UNPAID") throw new PaymentConfirmationError("Booking is not awaiting payment");
-    if (booking.trip.departureTime <= now || booking.trip.journeyState?.status === "COMPLETED") throw new PaymentConfirmationError("Trip has ended; payment must be refunded");
-    if (!booking.holdExpiresAt || booking.holdExpiresAt <= now) throw new PaymentConfirmationError("Seat hold expired; payment must be refunded");
+    if (booking.trip.departureTime <= now || booking.trip.journeyState?.status === "COMPLETED") throw new PaymentConfirmationError("Trip has ended; payment must be refunded", { refundRequired: true });
+    if (!booking.holdExpiresAt || booking.holdExpiresAt <= now) throw new PaymentConfirmationError("Seat hold expired; payment must be refunded", { refundRequired: true });
     const hold = await tx.seatReservation.findMany({
       where: { scheduleId: booking.tripId, bookingId: booking.id, status: "PAYMENT_PENDING", lockedByUserId: booking.userId, lockedUntil: { gt: now } },
       select: { seatTemplateId: true },
     });
-    if (hold.length === 0) throw new PaymentConfirmationError("Seat hold expired; payment must be refunded");
+    if (hold.length === 0) throw new PaymentConfirmationError("Seat hold expired; payment must be refunded", { refundRequired: true });
 
     const seatNumbers = (booking.passengerInfo as { seatNumbers?: unknown }).seatNumbers;
     if (!Array.isArray(seatNumbers) || seatNumbers.some((seat) => typeof seat !== "string") || seatNumbers.length !== hold.length) {
@@ -172,7 +182,7 @@ export async function confirmRazorpayPayment(input: {
       const toKm = seat.toKm === null ? 1_000_000_000 : Number(seat.toKm);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${booking.tripId}), hashtext(${seat.seatNumber}))`;
       if (!(await isSeatAvailable(booking.tripId, seat.seatNumber, fromKm, toKm, { db: tx, ignoreUserId: booking.userId, ignoreBookingId: booking.id, now }))) {
-        throw new PaymentConfirmationError("Seat stretch conflict; payment must be refunded");
+        throw new PaymentConfirmationError("Seat stretch conflict; payment must be refunded", { refundRequired: true });
       }
     }
 
@@ -237,6 +247,7 @@ export async function confirmRazorpayPayment(input: {
       const booking = await prisma.booking.findUnique({ where: { id: result.bookingId }, include: { user: true, priceBreakdown: { select: { seatNumber: true } }, seatReservations: { select: { seatTemplateId: true } }, trip: { include: { bus: true, route: true } } } });
       if (booking) {
         await releaseSeatLocks(booking.seatReservations.map((hold) => seatLockKey(booking.tripId, hold.seatTemplateId)), booking.userId);
+        await invalidateSeatCache(booking.tripId);
         await publishBookingEvent(booking.tripId, "payment_success", { bookingId: booking.id });
         await publishBookingEvent(booking.tripId, "seat_booked", { bookingId: booking.id, seatTemplateIds: booking.seatReservations.map((hold) => hold.seatTemplateId) });
         await sendBookingCreatedAlerts({

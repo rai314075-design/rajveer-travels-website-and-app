@@ -2,6 +2,7 @@ import {
   CreateOrderRequestSchema,
   CreateOrderResponseSchema,
   inrToPaise,
+  logRedactedError,
   type CreateOrderResponse,
 } from "@rajveer/shared";
 import { prisma } from "@/lib/prisma";
@@ -9,7 +10,6 @@ import { createRazorpayOrder, getRazorpayConfigurationError, getRazorpayKeyId, i
 import { getRedis, invalidateSeatCache } from "@/lib/redis";
 import { signPaymentCheckoutToken } from "@/lib/paymentCheckoutToken";
 import { publishBookingEvent } from "@/lib/bookingEvents";
-import { formatError } from "@/lib/formatError";
 import { getRequiredSecret } from "@/lib/secrets";
 
 export class BookingPaymentOrderError extends Error {
@@ -35,7 +35,7 @@ export async function createBookingPaymentOrder(input: {
     throw new BookingPaymentOrderError("Booking is not awaiting payment", 409);
   }
   if (!isRazorpayConfigured()) {
-    console.error("Razorpay configuration check failed", formatError(new Error(getRazorpayConfigurationError() ?? "Payment configuration is invalid.")));
+    logRedactedError("Razorpay configuration check failed", new Error(getRazorpayConfigurationError() ?? "Payment configuration is invalid."));
     throw new BookingPaymentOrderError("Online payments are temporarily unavailable. Please try again later.", 503);
   }
   // Validate the checkout signing key before reserving the hold or creating a
@@ -167,7 +167,7 @@ export async function createBookingPaymentOrder(input: {
         "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
         [lockKey],
         [lockValue],
-      );
+      ).catch((unlockError) => logRedactedError("Unable to release payment order Redis lock", unlockError));
     }
   }
 }

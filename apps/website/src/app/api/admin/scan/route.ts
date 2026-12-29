@@ -10,6 +10,8 @@ import { boardSeatsAtomically, getBoardingState } from "@/lib/boarding";
 import { BoardingConflictError } from "@/lib/boarding";
 import { Prisma } from "@prisma/client";
 import { hasAllowedMutationOrigin } from "@/lib/mutationOrigin";
+import { getRequiredSecret } from "@/lib/secrets";
+import { getCheckingWindow, getCheckingWindowMessage, getCheckingWindowState } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +54,9 @@ export async function POST(req: NextRequest) {
   let qrPayload: Awaited<ReturnType<typeof verifyTicketQr>> | null = null;
 
   if (isQrPayload) {
-    if (!process.env.TICKET_QR_SECRET) {
+    try {
+      getRequiredSecret("TICKET_QR_SECRET");
+    } catch {
       return NextResponse.json({ error: "Ticket QR verification is not configured" }, { status: 503 });
     }
     try {
@@ -132,8 +136,10 @@ export async function POST(req: NextRequest) {
   if (booking.trip.journeyState?.status === "COMPLETED") {
     return reject("Trip has already completed");
   }
-  if (booking.trip.departureTime <= new Date()) {
-    return reject("Departure time has passed");
+  const checkingWindow = getCheckingWindow(booking.trip.departureTime);
+  const checkingState = getCheckingWindowState(checkingWindow);
+  if (checkingState !== "open") {
+    return reject(getCheckingWindowMessage(checkingWindow, checkingState));
   }
   if (seatNumbers.length === 0) {
     return reject("No booked seats were found for this ticket");

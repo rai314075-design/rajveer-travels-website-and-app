@@ -6,6 +6,7 @@ import { ownedBusWhere } from "@/lib/ownership";
 import { isValidRecordId } from "@/lib/recordId";
 import { adminLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { prisma } from "@/lib/prisma";
+import { logRedactedError } from "@rajveer/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -76,7 +77,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     const response = NextResponse.json({ url: uploaded.secure_url, publicId: uploaded.public_id }, { status: 201 });
     Object.entries(rateResult.headers).forEach(([key, value]) => response.headers.set(key, value));
     return response;
-  } catch {
+  } catch (error) {
+    logRedactedError("Cloudinary bus photo upload failed", error);
     return NextResponse.json({ error: "Photo upload failed. Please try again." }, { status: 502 });
   }
 }

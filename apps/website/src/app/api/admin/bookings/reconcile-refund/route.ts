@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/requireAdmin";
 import { ownedBookingWhere } from "@/lib/ownership";
 import { fetchRazorpayRefund } from "@/lib/razorpay";
+import { signTicketQr } from "@/lib/ticket";
 import { invalidateSeatCache } from "@/lib/redis";
 import { publishBookingEvent } from "@/lib/bookingEvents";
 import { createUserNotification } from "@/lib/userNotifications";
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
   const finalized = await prisma.$transaction(async (tx) => {
     const released = await tx.seat.updateMany({ where: { bookingId: booking.id, seatNumber: { in: seats }, status: "BOOKED" }, data: { status: "AVAILABLE", bookingId: null } });
     if (released.count !== seats.length) throw new Error("Cancellation seat state changed during reconciliation");
+    await tx.bookingSeat.deleteMany({ where: { bookingId: booking.id, seatNumber: { in: seats } } });
     if (seatTemplateIds.length) await tx.seatReservation.updateMany({ where: { bookingId: booking.id, scheduleId: booking.tripId, seatTemplateId: { in: seatTemplateIds }, status: "BOOKED" }, data: { status: "AVAILABLE", bookingId: null, lockedByUserId: null, lockedAt: null, lockedUntil: null } });
     const remaining = await tx.seat.findMany({ where: { bookingId: booking.id, status: "BOOKED" }, select: { seatNumber: true } });
     const remainingNumbers = remaining.map((seat) => seat.seatNumber);
@@ -45,6 +47,13 @@ export async function POST(request: NextRequest) {
       passengerInfo: { ...passengerInfo, seatNumbers: remainingNumbers, ...(passengerInfo.passengerDetails ? { passengerDetails: passengerInfo.passengerDetails.filter((passenger) => passenger.seatNumber && remainingNumbers.includes(passenger.seatNumber)) } : {}) } as import("@prisma/client").Prisma.InputJsonValue,
     } });
     await tx.payment.update({ where: { id: booking.payment!.id }, data: { status: currentPayment?.status === "REFUNDED" ? "REFUNDED" : remainingNumbers.length || currentBooking?.refundStatus === "REFUNDED" ? "PAID" : "REFUND_PENDING" } });
+    if (remainingNumbers.length && booking.ticket) {
+      const ticketCode = booking.bookingCode;
+      if (!ticketCode) throw new Error("Confirmed booking is missing its public booking code");
+      const qrToken = await signTicketQr({ bookingId: booking.id, tripId: booking.tripId, ticketCode, seatNumbers: remainingNumbers, expiresAt: new Date(booking.trip.departureTime.getTime() + 24 * 60 * 60 * 1000) });
+      const oldPayload = booking.ticket.payload as Record<string, unknown>;
+      await tx.ticket.update({ where: { bookingId: booking.id }, data: { qrToken, payload: { ...oldPayload, seatNumbers: remainingNumbers } } });
+    }
     await tx.refundRequest.updateMany({ where: { id: refundRequest.id, status: "PROCESSING" }, data: { status: "APPROVED", refundedAmount: refundRequest.amount, adminMessage: `Razorpay refund ${gatewayRefund.id} reconciled (${gatewayRefund.status}).` } });
     await tx.bookingAuditLog.create({ data: { bookingId: booking.id, userId: guard.user.id, action: "RAZORPAY_REFUND_RECONCILED", metadata: { refundId: gatewayRefund.id, gatewayStatus: gatewayRefund.status, amountPaise: gatewayRefund.amount } } });
     return { remainingNumbers };

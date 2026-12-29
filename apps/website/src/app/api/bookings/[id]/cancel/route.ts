@@ -44,7 +44,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const [userRate, ipRate] = await Promise.all([cancellationUserLimiter.limit(user.id), cancellationIpLimiter.limit()]);
   if (!userRate.success) return RateLimiter.createRateLimitResponse(userRate);
   if (!ipRate.success) return RateLimiter.createRateLimitResponse(ipRate);
-  const parsed = schema.safeParse(await req.json());
+  const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   if (parsed.data.acceptedTerms === false || (parsed.data.reason === "OTHER" && !parsed.data.note)) {
     return NextResponse.json({ error: "Choose a reason, add a note for Other, and accept the cancellation terms." }, { status: 400 });
@@ -54,7 +54,15 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!ownedBooking) return NextResponse.json({ error: "A paid booking is required" }, { status: 404 });
   if (ownedBooking.boardingRecords.length) return NextResponse.json({ error: "A booking with boarded passengers cannot be cancelled or refunded.", code: "ALREADY_BOARDED" }, { status: 409 });
   const existingRequest = await prisma.refundRequest.findUnique({ where: { bookingId: params.id } });
-  if (existingRequest?.userId === user.id) return NextResponse.json({ success: true, refundId: existingRequest.id, amount: existingRequest.amount.toString(), existing: true });
+  if (existingRequest?.userId === user.id) {
+    if (existingRequest.status === "REQUESTED" || existingRequest.status === "PROCESSING") {
+      return NextResponse.json({ success: true, refundId: existingRequest.id, amount: existingRequest.amount.toString(), existing: true });
+    }
+    return NextResponse.json(
+      { error: `A cancellation request for this booking was already processed (status: ${existingRequest.status}). Contact support for further changes.`, code: "EXISTING_REFUND_REQUEST", status: existingRequest.status },
+      { status: 409 },
+    );
+  }
 
   const booking = await prisma.booking.findFirst({
     where: { id: params.id, userId: user.id, status: { in: ["CONFIRMED", "CANCELLATION_REQUESTED"] }, paymentStatus: "PAID", payment: { is: { status: "PAID" } } },
@@ -117,13 +125,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (boardingConflict) return NextResponse.json({ error: "A booking with boarded passengers cannot be cancelled or refunded.", code: "ALREADY_BOARDED" }, { status: 409 });
   if (!refund) return NextResponse.json({ error: "Cancellation request could not be created. Refresh and try again.", code: "REQUEST_CONFLICT" }, { status: 409 });
   if (!wasCreated) return NextResponse.json({ success: true, refundId: refund.id, amount: refund.amount.toString(), existing: true });
-  await notifyCancellationRequest({ busOwnerAdminId: booking.trip.bus.ownerId, busOwnerPhone: booking.trip.bus.ownerPhone, bookingId: booking.id, customerName: user.name, customerEmail: user.email, customerPhone: user.phone || null, busNumber: booking.trip.bus.busNumber, source: booking.trip.route.source, destination: booking.trip.route.destination, departureTime: booking.trip.departureTime });
+  await notifyCancellationRequest({ busOwnerAdminId: booking.trip.bus.ownerId, busOwnerPhone: booking.trip.bus.ownerPhone, bookingId: booking.id, customerName: user.name, customerEmail: user.email, customerPhone: user.phone || null, busNumber: booking.trip.bus.busNumber, source: booking.trip.route.source, destination: booking.trip.route.destination, departureTime: booking.trip.departureTime }).catch((error) => logRedactedError("Unable to notify bus owner about cancellation request", error));
   await sendCancellationReceivedEmail(user.email, user.name, booking.id).catch((error) => logRedactedError("Unable to email cancellation receipt", error));
   const alert = { type: "cancellation_requested" as const, title: "Cancellation request received", message: "We received your request. An admin will call to verify it; your selected seats remain booked for now.", link: `/ticket/${encodeURIComponent(booking.id)}`, tripId: booking.tripId, bookingId: booking.id };
   await Promise.all([
-    createUserNotification({ ...alert, userId: user.id }),
-    createUserNotification({ ...alert, userId: booking.trip.bus.ownerId, title: "New cancellation to verify", message: "A passenger cancellation request needs a phone verification. Open the admin cancellation queue.", link: "/admin/support" }),
-    notifyMainAdmins({ ...alert, title: "New cancellation to verify", message: "A passenger cancellation request needs a phone verification. Open the admin cancellation queue.", link: "/super-admin/cancellations" }),
+    createUserNotification({ ...alert, userId: user.id }).catch((error) => logRedactedError("Unable to create passenger cancellation notification", error)),
+    createUserNotification({ ...alert, userId: booking.trip.bus.ownerId, title: "New cancellation to verify", message: "A passenger cancellation request needs a phone verification. Open the admin cancellation queue.", link: "/admin/support" }).catch((error) => logRedactedError("Unable to create owner cancellation notification", error)),
+    notifyMainAdmins({ ...alert, title: "New cancellation to verify", message: "A passenger cancellation request needs a phone verification. Open the admin cancellation queue.", link: "/super-admin/cancellations" }).catch((error) => logRedactedError("Unable to notify main admins about cancellation request", error)),
   ]);
   return NextResponse.json({ success: true, refundId: refund.id, amount: amount.toString(), lastMinute });
 }
