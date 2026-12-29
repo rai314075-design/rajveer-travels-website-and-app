@@ -27,7 +27,7 @@ function PhoneReveal({ bookingId, seatNumber, phone, canReveal }: { bookingId: s
   return <span className="inline-flex items-center gap-2">{revealed ?? maskPassengerPhone(phone) ?? "No phone"}{canReveal && phone && revealed === null && <button onClick={() => void reveal()} className="text-xs font-semibold text-brand-700">Reveal (audited)</button>}{error && <span role="alert" className="text-xs text-red-700">{error}</span>}</span>;
 }
 
-export default function PassengerList({ endpoint, canBoard = false, canExport = false, canRevealPhone = false }: { endpoint: string; canBoard?: boolean; canExport?: boolean; canRevealPhone?: boolean }) {
+export default function PassengerList({ endpoint, canBoard = false, canExport = false, canRevealPhone = false, visualVariant = "admin" }: { endpoint: string; canBoard?: boolean; canExport?: boolean; canRevealPhone?: boolean; visualVariant?: "admin" | "conductor" }) {
   const [payload, setPayload] = useState<Payload | null>(null);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
@@ -86,8 +86,9 @@ export default function PassengerList({ endpoint, canBoard = false, canExport = 
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = "todays-passengers.csv"; anchor.click(); URL.revokeObjectURL(url);
   }
 
-  return <main className="space-y-5">
-    <header className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-bold text-gray-950">Today’s Passengers</h1><p className="mt-1 text-sm text-gray-600">Passenger rows are paginated by seat. Cancelled/refunded count: {payload?.cancelledOrRefundedCount ?? 0}</p></div>{canExport && <button onClick={() => void exportCsv()} className="rounded-lg bg-gray-950 px-4 py-2 text-sm font-semibold text-white">Export CSV</button>}</header>
+  const conductor = visualVariant === "conductor";
+  return <main className={`space-y-5 ${conductor ? "rounded-2xl bg-[#F8F7F3] p-4 text-[#242321] sm:p-6" : ""}`}>
+    <header className="flex flex-wrap items-end justify-between gap-3"><div><h1 className={`text-2xl font-bold ${conductor ? "font-serif text-[#242321]" : "text-gray-950"}`}>Today’s Passengers</h1><p className="mt-1 text-sm text-gray-600">Passenger rows are paginated by seat. Cancelled/refunded count: {payload?.cancelledOrRefundedCount ?? 0}</p></div>{canExport && <button onClick={() => void exportCsv()} className="rounded-full bg-gray-950 px-4 py-2 text-sm font-semibold text-white">Export CSV</button>}</header>
     <section className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
       <input className="rounded-lg border px-3 py-2" placeholder="Search passenger, seat or ticket" value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} />
       <select className="rounded-lg border px-3 py-2" value={boarded} onChange={(event) => { setPage(1); setBoarded(event.target.value); }}><option value="all">All boarding states</option><option value="boarded">Boarded</option><option value="not_boarded">Not boarded</option></select>

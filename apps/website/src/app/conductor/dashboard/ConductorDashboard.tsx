@@ -191,15 +191,15 @@ export default function ConductorDashboard() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-3 py-5 sm:px-6 sm:py-8">
+    <main className="mx-auto max-w-6xl space-y-6 bg-[#F8F7F3] px-3 py-5 text-[#242321] sm:px-6 sm:py-8">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">Boarding control</p><h1 className="mt-1 text-2xl font-bold text-gray-950">Conductor dashboard</h1><a href="/conductor/my-trips" className="mt-2 inline-block text-sm font-semibold text-brand-700 underline">My Trips</a></div>
+        <div><p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-600">Boarding control</p><h1 className="mt-1 font-serif text-2xl font-bold text-[#242321]">Conductor dashboard</h1><a href="/conductor/my-trips" className="mt-2 inline-block text-sm font-semibold text-brand-700 underline">My Trips</a></div>
         <div className="flex flex-wrap items-center gap-4"><a href="/settings" className="rounded-lg border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-700 transition hover:bg-brand-50">Back to my account</a><a href="/" className="text-sm font-semibold text-brand-700">View Rajveer Travels</a><form method="post" action="/api/logout"><button type="submit" className="text-sm font-semibold text-gray-600">Sign out</button></form></div>
       </header>
-      <a href="/conductor/todays-passengers" className="inline-flex rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white">Open per-seat passenger list</a>
+      <a href="/conductor/todays-passengers" className="inline-flex rounded-full bg-brand-600 px-5 py-2.5 text-sm font-bold text-white">Open per-seat passenger list</a>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
-      <section className="rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-700">Trips are shown from 3 hours before to 2 hours after departure.</section>
+      <section className="rounded-2xl border border-[#EAE5DD] bg-white shadow-sm p-4 text-sm text-gray-700">Trips are shown from 3 hours before to 2 hours after departure.</section>
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="rounded-xl bg-gray-950 p-5 text-white"><p className="text-sm text-gray-300">Trips in the conductor window</p><p className="mt-1 text-3xl font-bold">{trips.length}</p></div>
@@ -211,7 +211,7 @@ export default function ConductorDashboard() {
         <div className="space-y-3">
           <h2 className="text-lg font-bold text-gray-950">Trips</h2>
           {trips.map((trip) => (
-            <button key={trip.id} onClick={() => setSelectedTrip(trip.id)} className={`w-full rounded-xl border p-4 text-left ${selectedTrip === trip.id ? "border-brand-500 bg-brand-50" : "border-gray-200 bg-white"}`}>
+            <button key={trip.id} onClick={() => setSelectedTrip(trip.id)} className={`w-full rounded-2xl border border-[#EAE5DD] p-4 text-left shadow-sm transition ${selectedTrip === trip.id ? "border-brand-500 bg-brand-50" : "border-gray-200 bg-white"}`}>
               <div className="flex flex-wrap items-start justify-between gap-2"><strong>{trip.bus.busNumber} · {trip.route.source} → {trip.route.destination}</strong><span className="text-sm font-semibold text-brand-700">{trip.bookedSeats}/{trip.totalSeats} seats</span></div>
               <p className="mt-2 text-sm text-gray-600">{new Date(trip.departureTime).toLocaleTimeString()} – {new Date(trip.arrivalTime).toLocaleTimeString()}</p>
               <p className="mt-1 text-xs text-gray-500">Pickup: {trip.route.pickupPoint || trip.route.source} · Drop: {trip.route.dropPoint || trip.route.destination}</p>
@@ -231,7 +231,7 @@ export default function ConductorDashboard() {
           </section>}
         </div>
 
-        <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-4">
+        <section className="space-y-3 rounded-2xl border border-[#EAE5DD] bg-white shadow-sm p-4">
           <h2 className="text-lg font-bold">Scan ticket</h2>
           <button onClick={() => setScannerEnabled((enabled) => !enabled)} className="w-full rounded-lg bg-brand-600 px-4 py-3 font-semibold text-white">{scannerEnabled ? "Stop camera" : "Scan with camera"}</button>
           {scannerEnabled && <div id="conductor-qr-reader" className="w-full overflow-hidden rounded-lg" />}

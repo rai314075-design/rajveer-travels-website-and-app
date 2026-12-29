@@ -10,5 +10,5 @@ export default async function TodaysPassengersPage() {
   if (!session) redirect("/login");
   const user = await prisma.user.findUnique({ where: { id: session.id }, select: { role: true, isActive: true } });
   if (!user?.isActive || user.role !== "CONDUCTOR") notFound();
-  return <PassengerList endpoint="/api/conductor/todays-passengers" canBoard />;
+  return <PassengerList endpoint="/api/conductor/todays-passengers" canBoard visualVariant="conductor" />;
 }
