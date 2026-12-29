@@ -5,7 +5,7 @@ import { BookingPaymentStateSchema, logRedactedError } from "@rajveer/shared";
 import { expireBookingHold } from "@/lib/bookingPayment";
 import { isValidRecordId } from "@/lib/recordId";
 import { bookingHistoryHideLimiter, RateLimiter } from "@/lib/rate-limiter";
-import { Prisma } from "@prisma/client";
+import { getHistoryDeleteEligibility, HISTORY_DELETE_ERROR, HISTORY_DELETE_STATUSES } from "@/lib/bookingHistoryEligibility";
 
 export const dynamic = "force-dynamic";
 
@@ -36,82 +36,42 @@ export async function DELETE(_request: NextRequest, { params }: { params: { id: 
   if (!isValidRecordId(params.id)) return NextResponse.json({ error: "Invalid booking ID." }, { status: 400 });
 
   try {
-    let booking = await prisma.booking.findFirst({
-      where: { id: params.id, userId: user.id },
-      select: {
-        id: true, status: true, paymentStatus: true, refundStatus: true, holdExpiresAt: true, hiddenByUserAt: true,
-        payment: { select: { status: true } },
-        refundRequest: { select: { status: true } },
-        trip: { select: { departureTime: true } },
-      },
-    });
-    if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
-    if (booking.hiddenByUserAt) return NextResponse.json({ success: true, hidden: true }, { headers: { "Cache-Control": "no-store" } });
     const limit = await bookingHistoryHideLimiter.limit(user.id);
     if (!limit.success) return RateLimiter.createRateLimitResponse(limit);
-
-    if (booking.status === "PENDING" && booking.paymentStatus === "UNPAID" && booking.holdExpiresAt && booking.holdExpiresAt <= new Date()) {
-      await expireBookingHold(booking.id);
-      booking = await prisma.booking.findFirst({
-        where: { id: params.id, userId: user.id },
-        select: {
-          id: true, status: true, paymentStatus: true, refundStatus: true, holdExpiresAt: true, hiddenByUserAt: true,
-          payment: { select: { status: true } },
-          refundRequest: { select: { status: true } },
-          trip: { select: { departureTime: true } },
-        },
-      });
-      if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
-      if (booking.hiddenByUserAt) return NextResponse.json({ success: true, hidden: true }, { headers: { "Cache-Control": "no-store" } });
-    }
-
     const now = new Date();
-    const tripHasEnded = booking.trip.departureTime <= now
-      && ["CONFIRMED", "BOARDED", "COMPLETED"].includes(booking.status)
-      && booking.paymentStatus === "PAID"
-      && booking.payment?.status === "PAID";
-    const refundSettled = ["CANCELLED", "REFUNDED"].includes(booking.status)
-      && booking.refundStatus === "REFUNDED"
-      && booking.payment?.status === "REFUNDED"
-      && booking.refundRequest?.status === "PAID";
-    const expiredUnpaid = booking.status === "EXPIRED"
-      && booking.paymentStatus === "UNPAID"
-      && (!booking.payment || booking.payment.status === "FAILED");
-    if (!tripHasEnded && !refundSettled && !expiredUnpaid) {
-      return NextResponse.json({ error: "This booking is not eligible to be removed from your history yet." }, { status: 409 });
-    }
+    const result = await prisma.$transaction(async (tx) => {
+      const booking = await tx.booking.findFirst({
+        where: { id: params.id, userId: user.id },
+        select: { id: true, status: true, hiddenByUserAt: true, trip: { select: { arrivalTime: true, departureTime: true } } },
+      });
+      if (!booking) return { kind: "missing" as const };
+      if (booking.hiddenByUserAt) return { kind: "hidden" as const };
 
-    const eligibility: Prisma.BookingWhereInput = {
-      OR: [
-        {
-          status: { in: ["CONFIRMED", "BOARDED", "COMPLETED"] },
-          paymentStatus: "PAID",
-          payment: { is: { status: "PAID" } },
-          trip: { departureTime: { lte: now } },
+      const eligibility = getHistoryDeleteEligibility(booking, booking.trip, now);
+      if (!eligibility.eligible) return { kind: "ineligible" as const, eligibleAt: eligibility.eligibleAt };
+
+      const updated = await tx.booking.updateMany({
+        where: {
+          id: booking.id,
+          userId: user.id,
+          hiddenByUserAt: null,
+          status: { in: [...HISTORY_DELETE_STATUSES] },
+          trip: { is: { arrivalTime: { lt: new Date(now.getTime() - 48 * 60 * 60 * 1000) } } },
         },
-        {
-          status: { in: ["CANCELLED", "REFUNDED"] },
-          refundStatus: "REFUNDED",
-          payment: { is: { status: "REFUNDED" } },
-          refundRequest: { is: { status: "PAID" } },
-        },
-        {
-          status: "EXPIRED",
-          paymentStatus: "UNPAID",
-          OR: [{ payment: { is: null } }, { payment: { is: { status: "FAILED" } } }],
-        },
-      ],
-    };
-    const updated = await prisma.booking.updateMany({
-      where: { id: params.id, userId: user.id, hiddenByUserAt: null, ...eligibility },
-      data: { hiddenByUserAt: now },
+        data: { hiddenByUserAt: now },
+      });
+      if (updated.count === 0) {
+        const current = await tx.booking.findFirst({ where: { id: booking.id, userId: user.id }, select: { hiddenByUserAt: true } });
+        return current?.hiddenByUserAt ? { kind: "hidden" as const } : { kind: "ineligible" as const, eligibleAt: eligibility.eligibleAt };
+      }
+      await tx.bookingAuditLog.create({
+        data: { bookingId: booking.id, userId: user.id, action: "USER_BOOKING_HISTORY_HIDDEN", metadata: { hiddenAt: now.toISOString() } },
+      });
+      return { kind: "hidden" as const };
     });
-    if (updated.count === 1) return NextResponse.json({ success: true, hidden: true }, { headers: { "Cache-Control": "no-store" } });
-
-    const current = await prisma.booking.findFirst({ where: { id: params.id, userId: user.id }, select: { hiddenByUserAt: true } });
-    if (!current) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
-    if (current.hiddenByUserAt) return NextResponse.json({ success: true, hidden: true }, { headers: { "Cache-Control": "no-store" } });
-    return NextResponse.json({ error: "This booking is not eligible to be removed from your history yet." }, { status: 409 });
+    if (result.kind === "missing") return NextResponse.json({ error: "Booking not found." }, { status: 404 });
+    if (result.kind === "ineligible") return NextResponse.json({ error: HISTORY_DELETE_ERROR, ...(result.eligibleAt ? { eligibleAt: result.eligibleAt.toISOString() } : {}) }, { status: 409 });
+    return NextResponse.json({ success: true, hidden: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     logRedactedError("Could not hide booking from user history", error);
     return NextResponse.json({ error: "Could not remove booking from history." }, { status: 500 });
