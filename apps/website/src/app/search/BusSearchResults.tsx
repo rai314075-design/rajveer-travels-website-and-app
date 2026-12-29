@@ -22,11 +22,14 @@ type TripResult = FilterTrip & {
   bus: FilterTrip["bus"] & { busNumber: string; description: string | null; isSoldOut: boolean; imageGallery: Array<{ url: string; label: string; isCover: boolean; publicId: string | null }> };
 };
 type RouteSuggestion = { source: string; destination: string };
+type PlaceHint = { type: "city" | "point"; name: string; city: string; upcomingTrips: number };
 
-export function BusSearchResults({ trips, source, destination, date, seats, isLoggedIn, canBook, hindi, stopsSearchEnabled, routeSuggestions = [] }: {
+export function BusSearchResults({ trips, source, destination, fromType, toType, date, seats, isLoggedIn, canBook, hindi, stopsSearchEnabled, routeSuggestions = [], didYouMeanFrom = [], didYouMeanTo = [] }: {
   trips: TripResult[];
   source?: string;
   destination?: string;
+  fromType?: "city" | "point";
+  toType?: "city" | "point";
   date?: string;
   seats?: string;
   isLoggedIn: boolean;
@@ -34,10 +37,13 @@ export function BusSearchResults({ trips, source, destination, date, seats, isLo
   hindi: boolean;
   stopsSearchEnabled: boolean;
   routeSuggestions?: RouteSuggestion[];
+  didYouMeanFrom?: PlaceHint[];
+  didYouMeanTo?: PlaceHint[];
 }) {
   const emptyContent = stopsSearchEnabled && source && destination ? <div className="rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center">
     <p className="font-semibold text-gray-900">No buses found from {source} to {destination}</p>
-    {routeSuggestions.length > 0 && <div className="mt-4"><p className="text-sm text-gray-600">Try these routes from the same city:</p><div className="mt-2 flex flex-wrap justify-center gap-2">{routeSuggestions.map((route) => {
+    {(didYouMeanFrom.length > 0 || didYouMeanTo.length > 0) && <div className="mt-4 space-y-2 text-sm text-gray-700">{didYouMeanFrom.length > 0 && <p>Did you mean From: {didYouMeanFrom.map((place) => { const query = new URLSearchParams({ source: place.name, destination, fromType: place.type, ...(toType ? { toType } : {}), ...(date ? { date } : {}) }); return <Link key={`${place.type}-${place.name}`} href={`/search?${query}`} className="mx-1 font-semibold text-brand-700 underline underline-offset-2">{place.name}</Link>; })}?</p>}{didYouMeanTo.length > 0 && <p>Did you mean To: {didYouMeanTo.map((place) => { const query = new URLSearchParams({ source, destination: place.name, ...(fromType ? { fromType } : {}), toType: place.type, ...(date ? { date } : {}) }); return <Link key={`${place.type}-${place.name}`} href={`/search?${query}`} className="mx-1 font-semibold text-brand-700 underline underline-offset-2">{place.name}</Link>; })}?</p>}</div>}
+    {routeSuggestions.length > 0 && <div className="mt-4"><p className="text-sm text-gray-600">Try buses that serve one of those places:</p><div className="mt-2 flex flex-wrap justify-center gap-2">{routeSuggestions.map((route) => {
       const query = new URLSearchParams({ source: route.source, destination: route.destination, ...(date ? { date } : {}) });
       return <Link key={`${route.source}-${route.destination}`} className="rounded-full bg-orange-50 px-3 py-2 text-sm font-semibold text-orange-800" href={`/search?${query}`}>{route.source} → {route.destination}</Link>;
     })}</div></div>}
@@ -46,7 +52,7 @@ export function BusSearchResults({ trips, source, destination, date, seats, isLo
 
   return <SearchFilters trips={trips} emptyContent={emptyContent}>{(visibleTrips) => <div className="space-y-4">
     {visibleTrips.map((trip) => {
-      const detailQuery = new URLSearchParams({ ...(source ? { source } : {}), ...(destination ? { destination } : {}), ...(date ? { date } : {}), ...(seats ? { seats } : {}) });
+      const detailQuery = new URLSearchParams({ ...(source ? { source } : {}), ...(destination ? { destination } : {}), ...(fromType ? { fromType } : {}), ...(toType ? { toType } : {}), ...(date ? { date } : {}), ...(seats ? { seats } : {}) });
       return <Link key={trip.id} href={`/trip/${encodeURIComponent(trip.id)}?${detailQuery}`} className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition hover:border-orange-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600">
         <div className="relative h-28 bg-orange-50 sm:h-36"><BusPhotoFrame url={trip.bus.imageGallery[0]?.url} alt={`${trip.bus.operator} ${trip.bus.busNumber}`} width={800} aspect="video" className="h-full w-full" /><span className="absolute left-3 top-3 rounded-md bg-orange-600 px-2.5 py-1 text-xs font-semibold text-white">{trip.bus.type.replace(/_/g, " ")}</span>{trip.bus.isSoldOut && <span className="absolute right-3 top-3 rounded-md bg-red-600 px-2.5 py-1 text-xs font-semibold text-white">Sold out</span>}</div>
         <div className="min-w-0 p-4 sm:p-5">

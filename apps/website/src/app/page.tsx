@@ -32,13 +32,13 @@ export default async function HomePage() {
             {stopsSearchEnabled && <input type="hidden" name="stopsSearch" value="1" />}
             <label className="min-w-0 text-[10px] font-bold uppercase tracking-[0.12em] text-[#88827B]">
               {hindi ? "कहाँ से" : "From"}
-              <PlaceAutocomplete name="source" label="Choose departure city or pickup point" placeholder={hindi ? "प्रस्थान शहर या पिकअप पॉइंट" : "Departure city or pickup point"} required className="mt-1.5 min-h-11 w-full rounded-lg border border-transparent bg-transparent px-0 text-base font-semibold normal-case tracking-normal text-[#242321] outline-none placeholder:font-normal placeholder:text-[#99928A] focus:border-orange-200 focus:px-2 focus:ring-2 focus:ring-orange-100" />
+              <PlaceAutocomplete name="source" typeName="fromType" label="Choose departure city or pickup point" placeholder={hindi ? "प्रस्थान शहर या पिकअप पॉइंट" : "Departure city or pickup point"} required className="mt-1.5 min-h-11 w-full rounded-lg border border-transparent bg-transparent px-0 text-base font-semibold normal-case tracking-normal text-[#242321] outline-none placeholder:font-normal placeholder:text-[#99928A] focus:border-orange-200 focus:px-2 focus:ring-2 focus:ring-orange-100" />
               <span className="sr-only">Choose departure city</span>
             </label>
             <div className="hidden h-12 w-12 items-center justify-center rounded-full border border-[#F1DCC7] bg-[#FFF7ED] text-lg text-brand-700 lg:flex" aria-hidden="true">↔</div>
             <label className="min-w-0 border-t border-[#EEE8DF] pt-3 text-[10px] font-bold uppercase tracking-[0.12em] text-[#88827B] lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
               {hindi ? "कहाँ तक" : "To"}
-              <PlaceAutocomplete name="destination" label="Choose destination city or drop point" placeholder={hindi ? "गंतव्य शहर या ड्रॉप पॉइंट" : "Destination city or drop point"} required className="mt-1.5 min-h-11 w-full rounded-lg border border-transparent bg-transparent px-0 text-base font-semibold normal-case tracking-normal text-[#242321] outline-none placeholder:font-normal placeholder:text-[#99928A] focus:border-orange-200 focus:px-2 focus:ring-2 focus:ring-orange-100" />
+              <PlaceAutocomplete name="destination" typeName="toType" label="Choose destination city or drop point" placeholder={hindi ? "गंतव्य शहर या ड्रॉप पॉइंट" : "Destination city or drop point"} required className="mt-1.5 min-h-11 w-full rounded-lg border border-transparent bg-transparent px-0 text-base font-semibold normal-case tracking-normal text-[#242321] outline-none placeholder:font-normal placeholder:text-[#99928A] focus:border-orange-200 focus:px-2 focus:ring-2 focus:ring-orange-100" />
               <span className="sr-only">Choose arrival city</span>
             </label>
             <label className="min-w-0 border-t border-[#EEE8DF] pt-3 text-[10px] font-bold uppercase tracking-[0.12em] text-[#88827B] lg:border-l lg:pl-4 lg:pt-0">

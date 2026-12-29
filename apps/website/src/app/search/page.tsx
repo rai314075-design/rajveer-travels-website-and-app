@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { BusSearchResults } from "./BusSearchResults";
 import { findStopsJourney, normalizeCity, segmentDuration } from "@/lib/stopsSearch";
+import { closePlaceSuggestions, findPlaceJourney, matchJourneySide, type PlaceKind } from "@/lib/placeSearchV2";
 import PlaceAutocomplete from "@/components/PlaceAutocomplete";
 import { createPerfTiming } from "@/lib/perfTiming";
 
@@ -25,9 +26,11 @@ async function mapWithConcurrency<T, R>(items: T[], concurrency: number, callbac
 export default async function SearchPage({
   searchParams,
 }: {
-  searchParams: { source?: string; destination?: string; date?: string; seats?: string; stopsSearch?: string };
+  searchParams: { source?: string; destination?: string; fromType?: string; toType?: string; date?: string; seats?: string; stopsSearch?: string };
 }) {
   const { source, destination, date } = searchParams;
+  const fromType: PlaceKind | undefined = searchParams.fromType === "city" || searchParams.fromType === "point" ? searchParams.fromType : undefined;
+  const toType: PlaceKind | undefined = searchParams.toType === "city" || searchParams.toType === "point" ? searchParams.toType : undefined;
   const user = await getCustomSession();
   if (!user) {
     const query = new URLSearchParams();
@@ -65,6 +68,7 @@ export default async function SearchPage({
     },
     select: {
       id: true,
+      routeId: true,
       departureTime: true,
       arrivalTime: true,
       fare: true,
@@ -74,6 +78,7 @@ export default async function SearchPage({
       seats: { select: { seatNumber: true } },
       bus: {
         select: {
+          routeId: true,
           operator: true,
           busNumber: true,
           type: true,
@@ -91,6 +96,7 @@ export default async function SearchPage({
       },
       route: {
         select: {
+          id: true,
           source: true,
           destination: true,
           distanceKm: true,
@@ -103,10 +109,12 @@ export default async function SearchPage({
     orderBy: { departureTime: "asc" },
   }));
   const selectedCandidates = stopsSearchEnabled && source && destination
-    ? candidateTrips.filter((trip) => findStopsJourney(trip, source, destination))
+    ? candidateTrips.filter((trip) => fromType || toType ? findPlaceJourney(trip, source, destination, fromType, toType) : findStopsJourney(trip, source, destination))
     : candidateTrips;
   const trips = await mapWithConcurrency(selectedCandidates, 2, async (trip) => {
-    const journey = stopsSearchEnabled && source && destination ? findStopsJourney(trip, source, destination) : null;
+    const journey = stopsSearchEnabled && source && destination
+      ? fromType || toType ? findPlaceJourney(trip, source, destination, fromType, toType) : findStopsJourney(trip, source, destination)
+      : null;
     const from = journey?.fromPoint ?? (source ? trip.bus.routePoints.find((point) => point.type === "PICKUP" && point.city.toLowerCase() === source.toLowerCase()) : null);
     const to = journey?.toPoint ?? (destination ? trip.bus.routePoints.find((point) => point.type === "DROP" && point.city.toLowerCase() === destination.toLowerCase()) : null);
     const fromKm = from ? Number(from.distanceFromStartKm) : 0;
@@ -127,7 +135,10 @@ export default async function SearchPage({
     const fromTime = journey?.fromPoint.time ?? null;
     const toTime = journey?.toPoint.time ?? null;
     const originTime = trip.bus.routePoints.find((point) => point.order === 0)?.time ?? null;
-    return { ...trip, segmentFromTime: fromTime, segmentToTime: toTime, segmentDuration: fromTime && toTime ? segmentDuration(fromTime, toTime) : null, originTime, journeyStops: journey?.stops ?? [], routeSource: trip.route.source, routeDestination: trip.route.destination, bus: { ...trip.bus, isSoldOut: availableSeats === 0, imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata) }, fare: minimumPrice, availableSeats, availableFromSuggestion, searchedFrom: from?.city ?? source ?? trip.route.source, searchedTo: to?.city ?? destination ?? trip.route.destination, searchedFromPoint: from && source && normalizeCity(source) !== normalizeCity(from.city) ? from.name : null, searchedToPoint: to && destination && normalizeCity(destination) !== normalizeCity(to.city) ? to.name : null };
+    const typedJourney = journey && "fromIsPoint" in journey ? journey : null;
+    const searchedFromPoint = typedJourney?.fromIsPoint ? typedJourney.fromPoint.name : !fromType && from && source && normalizeCity(source) !== normalizeCity(from.city) ? from.name : null;
+    const searchedToPoint = typedJourney?.toIsPoint ? typedJourney.toPoint.name : !toType && to && destination && normalizeCity(destination) !== normalizeCity(to.city) ? to.name : null;
+    return { ...trip, segmentFromTime: fromTime, segmentToTime: toTime, segmentDuration: fromTime && toTime ? segmentDuration(fromTime, toTime) : null, originTime, journeyStops: journey?.stops ?? [], routeSource: trip.route.source, routeDestination: trip.route.destination, bus: { ...trip.bus, isSoldOut: availableSeats === 0, imageGallery: normalizeBusImageGallery(trip.bus.images, trip.bus.imageMetadata) }, fare: minimumPrice, availableSeats, availableFromSuggestion, searchedFrom: from?.city ?? source ?? trip.route.source, searchedTo: to?.city ?? destination ?? trip.route.destination, searchedFromPoint, searchedToPoint };
   });
   const serializableTrips = trips.map((trip) => ({
     id: trip.id,
@@ -145,15 +156,15 @@ export default async function SearchPage({
   }));
   const routeSuggestions = stopsSearchEnabled && source && destination && selectedCandidates.length === 0
     ? [...new Map(candidateTrips.flatMap((trip) => {
-        const originMatches = trip.route.source.trim().replace(/\s+/g, " ").toLowerCase() === source.trim().replace(/\s+/g, " ").toLowerCase() || trip.bus.routePoints.some((point) => point.city.trim().replace(/\s+/g, " ").toLowerCase() === source.trim().replace(/\s+/g, " ").toLowerCase());
-        const destinationMatches = trip.route.destination.trim().replace(/\s+/g, " ").toLowerCase() === destination.trim().replace(/\s+/g, " ").toLowerCase() || trip.bus.routePoints.some((point) => point.city.trim().replace(/\s+/g, " ").toLowerCase() === destination.trim().replace(/\s+/g, " ").toLowerCase());
-        if (!originMatches && !destinationMatches) return [];
-        const nextSource = originMatches ? source : trip.route.source;
-        const nextDestination = originMatches ? trip.route.destination : destination;
-        const key = `${nextSource.toLowerCase()}|${nextDestination.toLowerCase()}`;
-        return [[key, { source: nextSource, destination: nextDestination } as const]];
+        const fromMatches = Boolean(matchJourneySide(trip, source, fromType, "from"));
+        const toMatches = Boolean(matchJourneySide(trip, destination, toType, "to"));
+        if (!fromMatches && !toMatches) return [];
+        const key = `${normalizeCity(trip.route.source)}|${normalizeCity(trip.route.destination)}`;
+        return [[key, { source: trip.route.source, destination: trip.route.destination } as const]];
       })).values()]
     : [];
+  const didYouMeanFrom = stopsSearchEnabled && source && selectedCandidates.length === 0 ? closePlaceSuggestions(candidateTrips, source, fromType, "from") : [];
+  const didYouMeanTo = stopsSearchEnabled && destination && selectedCandidates.length === 0 ? closePlaceSuggestions(candidateTrips, destination, toType, "to") : [];
 
   perf.finish();
   return (
@@ -168,8 +179,8 @@ export default async function SearchPage({
 
       <form action="/search" method="GET" className="mb-6 grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
         {stopsSearchEnabled && <input type="hidden" name="stopsSearch" value="1" />}
-        <label className="text-xs font-semibold text-gray-600">From<PlaceAutocomplete name="source" label="From" defaultValue={source} placeholder="City or pickup point" required className="mt-1 min-h-11 w-full rounded-lg border px-3 text-sm text-gray-900" /></label>
-        <label className="text-xs font-semibold text-gray-600">To<PlaceAutocomplete name="destination" label="To" defaultValue={destination} placeholder="City or drop point" required className="mt-1 min-h-11 w-full rounded-lg border px-3 text-sm text-gray-900" /></label>
+        <label className="text-xs font-semibold text-gray-600">From<PlaceAutocomplete name="source" typeName="fromType" label="From" defaultValue={source} defaultType={fromType} placeholder="City or pickup point" required className="mt-1 min-h-11 w-full rounded-lg border px-3 text-sm text-gray-900" /></label>
+        <label className="text-xs font-semibold text-gray-600">To<PlaceAutocomplete name="destination" typeName="toType" label="To" defaultValue={destination} defaultType={toType} placeholder="City or drop point" required className="mt-1 min-h-11 w-full rounded-lg border px-3 text-sm text-gray-900" /></label>
         <label className="text-xs font-semibold text-gray-600">Date<input name="date" type="date" defaultValue={date} className="mt-1 min-h-11 w-full rounded-lg border px-3 text-sm text-gray-900" /></label>
         <button className="min-h-11 rounded-lg bg-orange-600 px-5 font-semibold text-white">Search</button>
       </form>
@@ -180,7 +191,7 @@ export default async function SearchPage({
         </div>
       )}
 
-      <BusSearchResults trips={serializableTrips} source={source} destination={destination} date={date} seats={searchParams.seats} isLoggedIn={Boolean(user)} canBook={canBook} hindi={hindi} stopsSearchEnabled={stopsSearchEnabled} routeSuggestions={routeSuggestions} />
+      <BusSearchResults trips={serializableTrips} source={source} destination={destination} fromType={fromType} toType={toType} date={date} seats={searchParams.seats} isLoggedIn={Boolean(user)} canBook={canBook} hindi={hindi} stopsSearchEnabled={stopsSearchEnabled} routeSuggestions={routeSuggestions} didYouMeanFrom={didYouMeanFrom} didYouMeanTo={didYouMeanTo} />
     </section>
   );
 }
