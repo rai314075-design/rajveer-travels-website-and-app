@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { BookingJourneyDetailsResponseSchema } from "@rajveer/shared";
+import { BookingJourneyDetailsResponseSchema, BookingJourneyDetailsSchema } from "@rajveer/shared";
 import { getBookingJourneyDetails } from "@/lib/bookingJourneyDetails";
 import { bookingJourneyLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { getCustomSession } from "@/lib/session";
@@ -23,11 +23,19 @@ export async function GET(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
 
   const items = await getBookingJourneyDetails(user.id, parsed.data.bookingId);
-  if (parsed.data.bookingId && items.length === 0) {
+  const validItems = items.flatMap((item) => {
+    const parsedItem = BookingJourneyDetailsSchema.safeParse(item);
+    if (!parsedItem.success) {
+      console.warn("Skipping invalid booking journey details item", { bookingId: item.bookingId });
+      return [];
+    }
+    return [parsedItem.data];
+  });
+  if (parsed.data.bookingId && validItems.length === 0) {
     return NextResponse.json({ error: "Booking not found" }, { status: 404 });
   }
 
-  const response = BookingJourneyDetailsResponseSchema.parse({ items });
+  const response = BookingJourneyDetailsResponseSchema.parse({ items: validItems });
   const result = NextResponse.json(response, {
     headers: { "Cache-Control": "private, no-store" },
   });

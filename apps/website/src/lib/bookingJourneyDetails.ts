@@ -1,12 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { normalizeBusImageGallery } from "@rajveer/shared";
+import { bookingJourneyDetailsWhere, mapJourneyBookingStatus } from "@/lib/bookingJourneyStatus";
 
 const activeBookingStatuses = new Set(["CONFIRMED", "BOARDED", "COMPLETED"]);
 const inJourneyStatuses = new Set(["STARTED", "ON_TIME", "DELAYED", "ARRIVING"]);
 
 export async function getBookingJourneyDetails(userId: string, bookingId?: string) {
   const bookings = await prisma.booking.findMany({
-    where: { userId, ...(bookingId ? { id: bookingId } : {}) },
+    where: bookingJourneyDetailsWhere(userId, bookingId),
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -91,7 +92,7 @@ export async function getBookingJourneyDetails(userId: string, bookingId?: strin
 
     return {
       bookingId: booking.id,
-      bookingStatus: booking.status,
+      bookingStatus: mapJourneyBookingStatus(booking.status),
       passengerStatus,
       paymentStatus: booking.payment?.status ?? null,
       seatNumbers,
