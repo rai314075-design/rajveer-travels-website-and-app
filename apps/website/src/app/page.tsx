@@ -4,7 +4,6 @@ import { readRouteStops } from "@/lib/routeStops";
 import TravelHeroCarousel from "@/components/TravelHeroCarousel";
 import PlaceAutocomplete from "@/components/PlaceAutocomplete";
 import { placeSlug } from "@/lib/placeMatching";
-import { logRedactedError } from "@rajveer/shared";
 
 export default async function HomePage() {
   const user = await getCustomSession();
@@ -15,11 +14,8 @@ export default async function HomePage() {
     where: { isActive: true, trips: { some: { isActive: true, deletedAt: null, departureTime: { gt: new Date() }, bus: { isActive: true, deletedAt: null } } } },
     select: { id: true, source: true, destination: true, distanceKm: true, stops: true, pickupPoint: true, dropPoint: true },
     orderBy: [{ source: "asc" }, { destination: "asc" }],
-  }).catch((error) => {
-    logRedactedError("Could not load upcoming routes for the home page", error);
-    return null;
   });
-  const realRoutes = [...new Map((routes ?? []).map((route) => {
+  const realRoutes = [...new Map(routes.map((route) => {
     const stops = readRouteStops(route.stops, route.source, route.destination, route.distanceKm, route.pickupPoint, route.dropPoint);
     const via = stops.slice(1, -1).map((stop) => stop.name);
     const key = `${route.source.trim().toLocaleLowerCase()}|${route.destination.trim().toLocaleLowerCase()}`;
@@ -71,7 +67,7 @@ export default async function HomePage() {
             <p className="break-words font-semibold text-[#242321]">{route.source} <span className="px-1 text-brand-600">→</span> {route.destination}</p>
             {route.via.length > 0 && <p className="mt-2 break-words text-sm text-[#77716A]">via {route.via.join(", ")}</p>}
             <p className="mt-4 text-sm font-semibold text-brand-700 group-hover:text-brand-900">View available buses <span aria-hidden="true">→</span></p>
-          </a>) : <p className="col-span-full rounded-2xl border border-dashed border-[#D9D2C8] bg-white p-8 text-center text-sm text-[#77716A]">{routes === null ? "Route information is temporarily unavailable. Please try again shortly." : "No upcoming routes are available right now."}</p>}
+          </a>) : <p className="col-span-full rounded-2xl border border-dashed border-[#D9D2C8] bg-white p-8 text-center text-sm text-[#77716A]">No upcoming routes are available right now.</p>}
         </div>
       </section>
     </main>
