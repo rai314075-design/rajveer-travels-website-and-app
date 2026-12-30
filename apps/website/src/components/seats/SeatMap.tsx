@@ -165,7 +165,7 @@ export function SeatMap({
   // --- Render ----------------------------------------------------------
 
   if (loading) {
-    return <div aria-label="Loading seat map" className="min-h-64 animate-pulse rounded-2xl border border-[#EAE5DD] bg-white p-4 text-sm text-[#77716A]">Loading seat map…</div>;
+    return <div className="p-4 text-gray-500">Loading seat map...</div>;
   }
 
   // Group seats by deck
@@ -176,25 +176,33 @@ export function SeatMap({
   const maxY = Math.max(...seats.map((s) => s.yPosition + s.rowSpan), 1);
 
   return (
-    <div className="min-w-0 space-y-4 rounded-2xl border border-[#EAE5DD] bg-white p-3 shadow-[0_8px_24px_rgba(80,55,30,0.06)] sm:p-6">
+    <div className="min-w-0 space-y-4 rounded-xl bg-white p-3 shadow sm:p-6">
       <div className="mb-4 flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-        <h2 className="font-serif text-xl font-bold text-[#242321]">Select Your Seats</h2>
-        <span className="text-xs text-[#77716A] sm:text-sm">{remainingSeats === null ? "Loading availability…" : `${remainingSeats} remaining · ${selectedSeats.length} selected`}</span>
+        <h2 className="text-lg font-bold sm:text-xl">Select Your Seats</h2>
+        <span className="text-xs text-gray-500 sm:text-sm">{remainingSeats === null ? "Loading availability..." : `${remainingSeats} remaining · ${selectedSeats.length} selected`}</span>
       </div>
       <SeatLegend />
 
       {/* Deck Tabs */}
-      <div className="flex gap-2 mb-4">
+      <div className="flex gap-2 border-b mb-4">
         <button
           onClick={() => setActiveDeck("LOWER")}
-          className={`min-h-11 rounded-full border px-4 py-2 text-sm font-semibold ${activeDeck === "LOWER" ? "border-brand-600 bg-brand-600 text-white" : "border-[#D7D1C8] bg-white text-[#77716A]"}`}
+          className={`min-h-11 px-4 py-2 text-sm font-medium border-b-2 ${
+            activeDeck === "LOWER"
+              ? "border-brand-600 text-brand-600"
+              : "border-transparent text-gray-400 hover:text-gray-600"
+          }`}
         >
           Lower Deck
         </button>
         {upperDeck.length > 0 && (
           <button
             onClick={() => setActiveDeck("UPPER")}
-            className={`min-h-11 rounded-full border px-4 py-2 text-sm font-semibold ${activeDeck === "UPPER" ? "border-brand-600 bg-brand-600 text-white" : "border-[#D7D1C8] bg-white text-[#77716A]"}`}
+            className={`min-h-11 px-4 py-2 text-sm font-medium border-b-2 ${
+              activeDeck === "UPPER"
+                ? "border-brand-600 text-brand-600"
+                : "border-transparent text-gray-400 hover:text-gray-600"
+            }`}
           >
             Upper Deck
           </button>
