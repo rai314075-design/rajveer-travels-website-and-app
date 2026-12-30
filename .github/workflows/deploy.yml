@@ -15,24 +15,45 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Validate migration configuration
+      - name: Detect Prisma migration changes
+        id: migration-changes
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ -z "$EVENT_BEFORE" ] || [ "$EVENT_BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$EVENT_BEFORE" "$GITHUB_SHA" -- apps/website/prisma/migrations | grep -q .; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate deployment configuration
+        env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
-          if [ -z "$DATABASE_URL" ]; then
-            echo "::error::Configure the DATABASE_URL GitHub Actions secret before deploying."
-            exit 1
-          fi
           if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
             echo "::error::Configure the RENDER_DEPLOY_HOOK_URL GitHub Actions secret before deploying."
             exit 1
           fi
           if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
             echo "::error::Configure the Docker Hub username and token GitHub Actions secrets before deploying."
+            exit 1
+          fi
+
+      - name: Validate migration configuration
+        if: steps.migration-changes.outputs.changed == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Configure the DATABASE_URL GitHub Actions secret before applying Prisma migrations."
             exit 1
           fi
 
@@ -77,6 +98,7 @@ jobs:
             NEXT_PUBLIC_REALTIME_URL=${{ vars.NEXT_PUBLIC_REALTIME_URL }}
 
       - name: Apply database migrations
+        if: steps.migration-changes.outputs.changed == 'true'
         run: pnpm --filter rajveer-travels prisma:migrate:deploy
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
