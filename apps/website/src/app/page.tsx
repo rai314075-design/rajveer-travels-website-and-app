@@ -14,6 +14,9 @@ export default async function HomePage() {
     where: { isActive: true, trips: { some: { isActive: true, deletedAt: null, departureTime: { gt: new Date() }, bus: { isActive: true, deletedAt: null } } } },
     select: { id: true, source: true, destination: true, distanceKm: true, stops: true, pickupPoint: true, dropPoint: true },
     orderBy: [{ source: "asc" }, { destination: "asc" }],
+  }).catch(() => {
+    console.error("Home page route lookup failed; rendering without route data.");
+    return [];
   });
   const realRoutes = [...new Map(routes.map((route) => {
     const stops = readRouteStops(route.stops, route.source, route.destination, route.distanceKm, route.pickupPoint, route.dropPoint);

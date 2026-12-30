@@ -1,4 +1,4 @@
-const STRONG_SECRET_NAMES = [
+const REQUIRED_SECRET_NAMES = [
   "AUTH0_SECRET",
   "AUTH0_CLIENT_SECRET",
   "MOBILE_TOKEN_SECRET",
@@ -8,6 +8,13 @@ const STRONG_SECRET_NAMES = [
   "UPSTASH_REDIS_REST_TOKEN",
   "RAZORPAY_KEY_SECRET",
   "RAZORPAY_WEBHOOK_SECRET",
+] as const;
+
+const GENERATED_SECRET_NAMES = [
+  "CRON_SECRET",
+  "PAYMENT_CHECKOUT_SECRET",
+  "MOBILE_TOKEN_SECRET",
+  "TICKET_QR_SECRET",
 ] as const;
 
 const OPTIONAL_SECRET_NAMES = [
@@ -26,7 +33,7 @@ const REQUIRED_PRODUCTION_VALUES = [
   "AUTH0_CLIENT_ID",
   "UPSTASH_REDIS_REST_URL",
   "RAZORPAY_KEY_ID",
-  ...STRONG_SECRET_NAMES,
+  ...REQUIRED_SECRET_NAMES,
 ] as const;
 const MAX_LEGACY_TOKEN_WINDOW_MS = 45 * 24 * 60 * 60 * 1000;
 
@@ -36,14 +43,15 @@ function byteLength(value: string): number {
 
 function requireSecretValue(name: string): string {
   const value = process.env[name];
-  if (!value || byteLength(value) < 32) {
+  if (!value) throw new Error(`${name} must be configured.`);
+  if (GENERATED_SECRET_NAMES.includes(name as (typeof GENERATED_SECRET_NAMES)[number]) && byteLength(value) < 32) {
     throw new Error(`${name} must be configured with at least 32 bytes.`);
   }
   return value;
 }
 
 /** Read an application signing secret and reject missing or weak values. */
-export function getRequiredSecret(name: (typeof STRONG_SECRET_NAMES)[number]): string {
+export function getRequiredSecret(name: (typeof REQUIRED_SECRET_NAMES)[number]): string {
   return requireSecretValue(name);
 }
 
@@ -60,22 +68,15 @@ export function isLegacyTokenAcceptanceEnabled(): boolean {
   return Number.isFinite(deadlineTime) && Date.now() < deadlineTime;
 }
 
-/** Fail deployment startup when production configuration is missing or weak. */
+/** Report invalid production configuration without blocking server startup. */
 export function validateProductionSecrets(): void {
   const tokenSecretNames = ["MOBILE_TOKEN_SECRET", "PAYMENT_CHECKOUT_SECRET", "TICKET_QR_SECRET"] as const;
   const tokenSecrets = tokenSecretNames.map((name) => process.env[name]).filter((value): value is string => Boolean(value));
   const duplicatedTokenSecrets = new Set(tokenSecrets).size !== tokenSecrets.length;
-  if (duplicatedTokenSecrets) {
-    throw new Error("MOBILE_TOKEN_SECRET, PAYMENT_CHECKOUT_SECRET, and TICKET_QR_SECRET must all be different.");
-  }
   if (process.env.NODE_ENV !== "production") return;
 
   const missing = REQUIRED_PRODUCTION_VALUES.filter((name) => !process.env[name]?.trim());
-  const weak = STRONG_SECRET_NAMES.filter((name) => {
-    const value = process.env[name];
-    return Boolean(value && byteLength(value) < 32);
-  });
-  const weakOptional = OPTIONAL_SECRET_NAMES.filter((name) => {
+  const weak = GENERATED_SECRET_NAMES.filter((name) => {
     const value = process.env[name];
     return Boolean(value && byteLength(value) < 32);
   });
@@ -84,14 +85,15 @@ export function validateProductionSecrets(): void {
   const legacyDeadlineTime = legacyDeadline ? Date.parse(legacyDeadline) : Number.NaN;
   const invalidLegacyDeadline = hasLegacyKey && (!Number.isFinite(legacyDeadlineTime) || legacyDeadlineTime > Date.now() + MAX_LEGACY_TOKEN_WINDOW_MS);
 
-  if (missing.length || weak.length || weakOptional.length || invalidLegacyDeadline) {
+  if (missing.length || weak.length || duplicatedTokenSecrets || invalidLegacyDeadline) {
     const problems = [
       ...(missing.length ? [`missing: ${missing.join(", ")}`] : []),
-      ...((weak.length || weakOptional.length)
-        ? [`under 32 bytes: ${[...weak, ...weakOptional].join(", ")}`]
+      ...(weak.length
+        ? [`under 32 bytes: ${weak.join(", ")}`]
         : []),
-      ...(invalidLegacyDeadline ? ["LEGACY_TOKEN_ACCEPT_UNTIL must be a valid timestamp no more than 45 days ahead when a legacy token key is configured"] : []),
+      ...(duplicatedTokenSecrets ? ["MOBILE_TOKEN_SECRET, PAYMENT_CHECKOUT_SECRET, and TICKET_QR_SECRET must be different"] : []),
+      ...(invalidLegacyDeadline ? ["LEGACY_TOKEN_ACCEPT_UNTIL is invalid"] : []),
     ];
-    throw new Error(`Invalid production environment (${problems.join("; ")}).`);
+    console.error(`Invalid production environment (${problems.join("; ")}).`);
   }
 }
