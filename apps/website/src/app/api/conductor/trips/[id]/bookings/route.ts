@@ -27,8 +27,15 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     where: {
       id: params.id,
       isActive: true,
+      deletedAt: null,
+      bus: { isActive: true, deletedAt: null },
       departureTime: { gte: new Date(now.getTime() - CONDUCTOR_PASSENGER_WINDOW.beforeDepartureMs), lte: new Date(now.getTime() + CONDUCTOR_PASSENGER_WINDOW.afterDepartureMs) },
-      ...(guard.user.role !== "SUPER_ADMIN" ? { busId: { in: guard.user.assignedBusIds } } : {}),
+      ...(guard.user.role !== "SUPER_ADMIN" ? {
+        OR: [
+          { busId: { in: guard.user.assignedBusIds } },
+          { conductors: { some: { conductorId: guard.user.id } } },
+        ],
+      } : {}),
     },
     select: {
       id: true,

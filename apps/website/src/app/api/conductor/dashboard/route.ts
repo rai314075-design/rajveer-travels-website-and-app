@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { isConductor } from "@/lib/isConductor";
 import { CONDUCTOR_PASSENGER_WINDOW } from "@/lib/todaysPassengers";
 import { conductorBusinessDate } from "@/lib/conductorDate";
+import { logConductorTripCounts } from "@/lib/conductorTripDiagnostics";
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -27,7 +28,12 @@ export async function GET(req: NextRequest) {
       deletedAt: null,
       bus: { isActive: true, deletedAt: null },
       departureTime: { gte: new Date(now.getTime() - CONDUCTOR_PASSENGER_WINDOW.beforeDepartureMs), lte: new Date(now.getTime() + CONDUCTOR_PASSENGER_WINDOW.afterDepartureMs) },
-      ...(guard.user.role !== "SUPER_ADMIN" ? { busId: { in: guard.user.assignedBusIds } } : {}),
+      ...(guard.user.role !== "SUPER_ADMIN" ? {
+        OR: [
+          { busId: { in: guard.user.assignedBusIds } },
+          { conductors: { some: { conductorId: guard.user.id } } },
+        ],
+      } : {}),
     },
     select: {
       id: true,
@@ -47,6 +53,8 @@ export async function GET(req: NextRequest) {
     },
     orderBy: { departureTime: "asc" },
   });
+
+  logConductorTripCounts("/api/conductor/dashboard", guard.user.id, { conductorWindow: trips.length });
 
   const items = trips.map((trip) => ({
     id: trip.id,
