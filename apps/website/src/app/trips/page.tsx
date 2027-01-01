@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getPublicRouteData, routePlaces } from "@/lib/publicRoutes";
-import { calculateFare, calculateFullRouteFare } from "@/lib/calculateFare";
+import { calculateLowestSeatFare, calculateFullRouteFare } from "@/lib/calculateFare";
 import { findStopsJourney } from "@/lib/stopsSearch";
 import { placeMatchRank } from "@/lib/placeMatching";
 import { formatDateInput } from "@/lib/formatDate";
@@ -33,9 +33,9 @@ export default async function TripsPage({ searchParams }: { searchParams?: { sou
     if (source && destination && !journey) return [];
     const pickup = journey?.fromPoint ?? [...trip.bus.routePoints].filter((point) => point.type === "PICKUP").sort((a, b) => Number(a.distanceFromStartKm) - Number(b.distanceFromStartKm))[0];
     const drop = journey?.toPoint ?? [...trip.bus.routePoints].filter((point) => point.type === "DROP").sort((a, b) => Number(a.distanceFromStartKm) - Number(b.distanceFromStartKm)).at(-1);
-    let fare = journey?.fare ?? calculateFullRouteFare(trip);
+    let fare = journey?.fare ?? calculateFullRouteFare(searchTrip);
     if (!journey && pickup && drop) {
-      try { fare = calculateFare(trip, pickup.id, drop.id, 1).farePerSeat; } catch { /* retain the route's calculated full-trip fallback */ }
+      try { fare = calculateLowestSeatFare(searchTrip, pickup.id, drop.id); } catch { /* retain the route's calculated full-trip fallback */ }
     }
     return [{
       id: trip.id,

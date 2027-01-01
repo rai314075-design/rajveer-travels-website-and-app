@@ -183,7 +183,7 @@ export async function POST(req: NextRequest) {
         include: { seats: true },
       });
       const pricingBus = await tx.bus.findUniqueOrThrow({ where: { id: parsed.data.busId }, include: { routePoints: true, specialFares: true } });
-      const minPrice = await calculateMinPrice({ ...createdTrip, bus: pricingBus });
+      const minPrice = await calculateMinPrice({ ...createdTrip, bus: pricingBus, route: { stops: routeStops }, vehicle });
       await tx.trip.update({ where: { id: createdTrip.id }, data: { minPrice } });
       await tx.tripJourneyState.create({
         data: { tripId: createdTrip.id, status: "UPCOMING" },

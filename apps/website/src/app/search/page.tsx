@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { getSeatAvailabilityByNumber } from "@/lib/isSeatAvailable";
-import { calculateFare, calculateMinPrice } from "@/lib/calculateFare";
+import { calculateLowestSeatFare, calculateMinPrice } from "@/lib/calculateFare";
 import { redirect } from "next/navigation";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { BusSearchResults } from "./BusSearchResults";
@@ -106,6 +106,7 @@ export default async function SearchPage({
           dropPoint: true,
         },
       },
+      vehicle: { select: { seatTemplates: { select: { type: true } } } },
     },
     orderBy: { departureTime: "asc" },
   }));
@@ -131,7 +132,7 @@ export default async function SearchPage({
       }
     }
     const minimumPrice = journey?.fare ?? (from && to
-      ? calculateFare(trip, from.id, to.id, 1).farePerSeat
+      ? calculateLowestSeatFare(trip, from.id, to.id)
       : await calculateMinPrice(trip));
     const fromTime = journey?.fromPoint.time ?? null;
     const toTime = journey?.toPoint.time ?? null;

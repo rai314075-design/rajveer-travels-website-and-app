@@ -4,9 +4,10 @@ import { createHmac } from "node:crypto";
 import { getHistoryDeleteEligibility } from "../src/lib/bookingHistoryEligibility.ts";
 import { isAuthorizedCronRequest } from "../src/lib/cronAuth.ts";
 import { verifyRazorpaySignature, verifyRazorpayWebhookSignature } from "../src/lib/razorpay.ts";
-import { calculateFare, calculateFullRouteFare } from "../src/lib/calculateFare.ts";
+import { calculateFare, calculateFullRouteFare, calculateLowestSeatFare } from "../src/lib/calculateFare.ts";
 import { routeSlug } from "../src/lib/placeMatching.ts";
 import { formatDateTime, formatTime } from "../src/lib/formatDate.ts";
+import { validateRouteStops } from "../src/lib/routeStops.ts";
 
 test("booking history eligibility enforces 48h after arrival and allowed statuses", () => {
   const arrival = new Date("2026-12-27T10:00:00.000Z");
@@ -101,6 +102,43 @@ test("calculateFare validates stop order and computes totals", () => {
 
   assert.throws(() => calculateFare(trip, "p1", "d1", 0), /positive integer/i);
   assert.throws(() => calculateFare(trip, "p1", "d1", 2, ["SEAT"]), /match the selected seats/i);
+});
+
+test("route stop prices calculate the selected seat type for a segment", () => {
+  const trip = {
+    bus: {
+      routePoints: [
+        { id: "origin", type: "PICKUP", name: "A", city: "A", address: null, time: "08:00", order: 0, distanceFromStartKm: 0, fare: 0 },
+        { id: "mid-pickup", type: "PICKUP", name: "B", city: "B", address: null, time: "10:00", order: 1, distanceFromStartKm: 40, fare: 120 },
+        { id: "mid-drop", type: "DROP", name: "B", city: "B", address: null, time: "10:00", order: 1, distanceFromStartKm: 40, fare: 120 },
+        { id: "destination", type: "DROP", name: "C", city: "C", address: null, time: "12:00", order: 2, distanceFromStartKm: 100, fare: 300 },
+      ],
+    },
+    route: { stops: [
+      { name: "A", point: "A", distanceFromSource: 0, fare: 0, seatFare: 0, sleeperFare: 0, order: 0 },
+      { name: "B", point: "B", distanceFromSource: 40, fare: 120, seatFare: 120, sleeperFare: 180, order: 1 },
+      { name: "C", point: "C", distanceFromSource: 100, fare: 300, seatFare: 300, sleeperFare: 420, order: 2 },
+    ] },
+    vehicle: { seatTemplates: [{ type: "SEAT" }, { type: "SLEEPER" }] },
+  };
+  const quote = calculateFare(trip, "mid-pickup", "destination", 2, ["SEAT", "SLEEPER"]);
+  assert.deepEqual(quote.priceLines.map(({ seatType, baseFare }) => [seatType, baseFare]), [["SEAT", 180], ["SLEEPER", 240]]);
+  assert.equal(quote.totalAmount, 420);
+  assert.equal(calculateLowestSeatFare(trip, "origin", "destination"), 300);
+  assert.equal(calculateLowestSeatFare({ ...trip, vehicle: { seatTemplates: [{ type: "SLEEPER" }] } }, "mid-pickup", "destination"), 240);
+  assert.throws(() => calculateFare({ ...trip, route: { stops: trip.route.stops.map((stop, index) => index === 1 ? { ...stop, sleeperFare: undefined } : stop) } }, "origin", "destination", 1), /both seat and sleeper prices/i);
+});
+
+test("seat-type route prices must be complete and monotone", () => {
+  const stops = [
+    { name: "A", point: "A", distanceFromSource: 0, fare: 0, seatFare: 0, sleeperFare: 0, order: 0 },
+    { name: "B", point: "B", distanceFromSource: 40, fare: 120, seatFare: 120, sleeperFare: 180, order: 1 },
+    { name: "C", point: "C", distanceFromSource: 100, fare: 300, seatFare: 300, sleeperFare: 420, order: 2 },
+  ];
+  assert.equal(validateRouteStops(stops, "A", "C", 100), null);
+  assert.match(validateRouteStops(stops.map((stop, index) => index === 1 ? { ...stop, sleeperFare: undefined } : stop), "A", "C", 100) ?? "", /both seat and sleeper/i);
+  assert.match(validateRouteStops(stops.map((stop, index) => index === 2 ? { ...stop, sleeperFare: 170 } : stop), "A", "C", 100) ?? "", /must be higher/i);
+  assert.match(validateRouteStops(stops.map((stop, index) => index === 2 ? { ...stop, sleeperFare: 180 } : stop), "A", "C", 100) ?? "", /must be higher/i);
 });
 
 test("public journey slugs are canonical and fare uses the route-point calculation", () => {

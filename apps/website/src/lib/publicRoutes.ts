@@ -15,22 +15,27 @@ export const getPublicRouteData = unstable_cache(async () => {
         id: true, departureTime: true, arrivalTime: true, fare: true, baseFare: true, minPrice: true,
         seats: { where: { status: "AVAILABLE" }, select: { id: true } },
         bus: { select: { operator: true, busNumber: true, type: true, amenities: true, hasWifi: true, hasChargingPoints: true, routePoints: { orderBy: { order: "asc" }, select: { id: true, name: true, city: true, type: true, time: true, order: true, distanceFromStartKm: true, fare: true } } } },
+        vehicle: { select: { seatTemplates: { select: { type: true } } } },
       },
     },
     },
     orderBy: [{ source: "asc" }, { destination: "asc" }],
   }));
   perf.finish();
-  return routes.map((route) => ({
-    ...route,
-    orderedStops: readRouteStops(route.stops, route.source, route.destination, route.distanceKm, route.pickupPoint, route.dropPoint),
-    trips: route.trips.map((trip) => ({
-      ...trip, departureTime: trip.departureTime.toISOString(), arrivalTime: trip.arrivalTime.toISOString(),
-      fare: Number(trip.fare), baseFare: Number(trip.baseFare), minPrice: trip.minPrice === null ? null : Number(trip.minPrice),
-      bus: { ...trip.bus, routePoints: trip.bus.routePoints.map((point) => ({ ...point, distanceFromStartKm: Number(point.distanceFromStartKm), fare: point.fare === null ? null : Number(point.fare) })) },
-    })),
-  }));
-}, ["public-route-data-v2"], { revalidate: 60 });
+  return routes.map((route) => {
+    const orderedStops = readRouteStops(route.stops, route.source, route.destination, route.distanceKm, route.pickupPoint, route.dropPoint);
+    return {
+      ...route,
+      orderedStops,
+      trips: route.trips.map((trip) => ({
+        ...trip, departureTime: trip.departureTime.toISOString(), arrivalTime: trip.arrivalTime.toISOString(),
+        fare: Number(trip.fare), baseFare: Number(trip.baseFare), minPrice: trip.minPrice === null ? null : Number(trip.minPrice),
+        route: { stops: orderedStops },
+        bus: { ...trip.bus, routePoints: trip.bus.routePoints.map((point) => ({ ...point, distanceFromStartKm: Number(point.distanceFromStartKm), fare: point.fare === null ? null : Number(point.fare) })) },
+      })),
+    };
+  });
+}, ["public-route-data-v3-stop-seat-sleeper-prices"], { revalidate: 60 });
 
 export type PublicRoute = Awaited<ReturnType<typeof getPublicRouteData>>[number];
 

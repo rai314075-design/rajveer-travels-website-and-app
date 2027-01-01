@@ -1,4 +1,4 @@
-import { calculateFare } from "@/lib/calculateFare";
+import { calculateLowestSeatFare } from "@/lib/calculateFare";
 import { readRouteStops } from "@/lib/routeStops";
 import { placeMatchRank } from "@/lib/placeMatching";
 
@@ -34,7 +34,7 @@ export function findStopsJourney<T extends SearchTrip>(trip: T, source: string, 
   const fareTrip = { ...trip, bus: { routePoints: points.flatMap(({ pickup, drop }) => [pickup, drop].filter((point): point is NonNullable<typeof point> => Boolean(point))) } };
   return {
     fromIndex, toIndex, fromStop, toStop, fromPoint, toPoint,
-    fare: calculateFare(fareTrip as unknown as Parameters<typeof calculateFare>[0], fromPoint.id, toPoint.id, 1).farePerSeat,
+    fare: calculateLowestSeatFare(fareTrip as unknown as Parameters<typeof calculateLowestSeatFare>[0], fromPoint.id, toPoint.id),
     stops: points.map(({ stop, point }) => ({ city: stop.name, time: point?.time ?? null })),
   };
 }

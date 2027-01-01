@@ -1,4 +1,4 @@
-import { calculateFare } from "@/lib/calculateFare";
+import { calculateLowestSeatFare } from "@/lib/calculateFare";
 import { readRouteStops } from "@/lib/routeStops";
 import { normalizePlace, placeMatchRank } from "@/lib/placeMatching";
 import { unstable_cache } from "next/cache";
@@ -113,7 +113,7 @@ export function findPlaceJourney<T extends SearchTrip>(trip: T, source: string, 
   };
 
   try {
-    const fare = calculateFare(fareTrip as unknown as Parameters<typeof calculateFare>[0], fromPoint.id, toPoint.id, 1).farePerSeat;
+    const fare = calculateLowestSeatFare(fareTrip as unknown as Parameters<typeof calculateLowestSeatFare>[0], fromPoint.id, toPoint.id);
     return {
       fromIndex: fromMatch.index,
       toIndex: toMatch.index,

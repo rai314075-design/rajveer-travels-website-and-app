@@ -100,6 +100,7 @@ export async function POST(req: NextRequest) {
       baseFare: true,
       journeyState: { select: { status: true } },
       bus: { include: { routePoints: true } },
+      route: { select: { stops: true } },
       vehicle: { select: { seatTemplates: { select: { id: true, seatNumber: true, type: true } } } },
     },
   });

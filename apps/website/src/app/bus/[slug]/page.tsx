@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
-import { calculateFare } from "@/lib/calculateFare";
+import { calculateLowestSeatFare } from "@/lib/calculateFare";
 import { getPublicRouteData } from "@/lib/publicRoutes";
 import { knownRouteSlugPlaces, resolvePublicSegment } from "@/lib/publicRouteSegments";
 import { routeSlug } from "@/lib/placeMatching";
@@ -61,7 +61,7 @@ export default async function PublicBusRoutePage({ params }: Props) {
     const pickup = trip.bus.routePoints.find((point) => point.order === fromOrder && point.type === "PICKUP");
     const drop = trip.bus.routePoints.find((point) => point.order === toOrder && point.type === "DROP");
     if (!pickup || !drop || Number(drop.distanceFromStartKm) <= Number(pickup.distanceFromStartKm)) return [];
-    try { return [calculateFare(trip as never, pickup.id, drop.id, 1).farePerSeat]; } catch { return []; }
+    try { return [calculateLowestSeatFare(trip as never, pickup.id, drop.id)]; } catch { return []; }
   });
   const fromPrice = priced.length ? Math.min(...priced) : null;
   const stops = route.orderedStops.slice(fromIndex, toIndex + 1);
@@ -79,7 +79,7 @@ export default async function PublicBusRoutePage({ params }: Props) {
       <header className="rounded-2xl border border-[#EAE5DD] bg-white p-4 shadow-sm sm:p-7"><p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-700">Bus Route</p><h1 className="mt-2 break-words font-serif text-3xl font-bold leading-tight text-[#242321] sm:text-4xl">{from} to {to} Bus</h1><p className="mt-3 text-sm leading-6 text-[#68645E]">{titleCasePlace(route.source)} to {titleCasePlace(route.destination)}{route.distanceKm ? ` · ${route.distanceKm} km route` : ""}</p></header>
       {trips.length ? <>
         <section className="mt-4 rounded-2xl border border-[#EAE5DD] bg-white p-4 shadow-sm sm:p-5"><h2 className="font-serif text-xl font-bold">Upcoming Trips</h2><div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
-          {trips.map((trip) => { const pickup = trip.bus.routePoints.find((point) => point.order === fromOrder && point.type === "PICKUP"); const drop = trip.bus.routePoints.find((point) => point.order === toOrder && point.type === "DROP"); const tripFare = (() => { if (!pickup || !drop) return null; try { return calculateFare(trip as never, pickup.id, drop.id, 1).farePerSeat; } catch { return null; } })(); const detailQuery = new URLSearchParams({ source: segment.from, destination: segment.to, stopsSearch: "1" }); return <article key={trip.id} className="min-w-0 rounded-xl border border-[#EAE5DD] bg-[#FFFEFC] p-4">
+          {trips.map((trip) => { const pickup = trip.bus.routePoints.find((point) => point.order === fromOrder && point.type === "PICKUP"); const drop = trip.bus.routePoints.find((point) => point.order === toOrder && point.type === "DROP"); const tripFare = (() => { if (!pickup || !drop) return null; try { return calculateLowestSeatFare(trip as never, pickup.id, drop.id); } catch { return null; } })(); const detailQuery = new URLSearchParams({ source: segment.from, destination: segment.to, stopsSearch: "1" }); return <article key={trip.id} className="min-w-0 rounded-xl border border-[#EAE5DD] bg-[#FFFEFC] p-4">
             <h3 className="break-words font-semibold">{from} <span className="text-brand-700">?</span> {to}</h3>
             <dl className="mt-3 grid min-w-0 grid-cols-1 gap-y-2 text-sm sm:grid-cols-2 sm:gap-x-3">
               {trip.departureTime && <div><dt className="text-xs text-[#77716A]">Departure</dt><dd>{dateFormat.format(new Date(trip.departureTime))} · {timeFormat.format(new Date(trip.departureTime))}</dd></div>}

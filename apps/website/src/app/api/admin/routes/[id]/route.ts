@@ -41,9 +41,12 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
         include: { routePoints: true, specialFares: true },
       });
       for (const bus of buses) {
-        const trips = await tx.trip.findMany({ where: { busId: bus.id, routeId: route.id }, select: { id: true, fare: true } });
+        const trips = await tx.trip.findMany({
+          where: { busId: bus.id, routeId: route.id },
+          select: { id: true, fare: true, vehicle: { select: { seatTemplates: { select: { type: true } } } } },
+        });
         for (const trip of trips) {
-          const minPrice = await calculateMinPrice({ ...trip, bus });
+          const minPrice = await calculateMinPrice({ ...trip, bus, route: { stops: parsed.data.stops } });
           await tx.trip.update({ where: { id: trip.id }, data: { minPrice } });
         }
       }

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { searchIpLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { getSeatAvailabilityByNumber } from "@/lib/isSeatAvailable";
 import { logRedactedError } from "@rajveer/shared";
-import { calculateFare, calculateMinPrice } from "@/lib/calculateFare";
+import { calculateLowestSeatFare, calculateMinPrice } from "@/lib/calculateFare";
 import { getCustomSession } from "@/lib/session";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { createPerfTiming } from "@/lib/perfTiming";
@@ -102,7 +102,7 @@ export async function GET(req: NextRequest) {
       if (fromPoint && toPoint && toKm <= fromKm) return null;
       const seatNumbers = [...new Set(trip.seats.map((seat) => seat.seatNumber))];
       const shownFare = fromPoint && toPoint
-        ? calculateFare(trip, fromPoint.id, toPoint.id, 1).farePerSeat
+        ? calculateLowestSeatFare(trip, fromPoint.id, toPoint.id)
         : await calculateMinPrice(trip);
       const availability = toKm > fromKm ? await getSeatAvailabilityByNumber(trip.id, seatNumbers, fromKm, toKm, undefined, perf.db) : new Map<string, boolean>();
       const availableSeats = [...availability.values()].filter(Boolean).length;

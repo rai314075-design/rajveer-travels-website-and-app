@@ -52,7 +52,15 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     const currentBus = await tx.bus.findUniqueOrThrow({ where: { id: bus.id }, include: { routePoints: true, specialFares: true } });
     for (const f of parsed.data.specialFares) await tx.specialFare.create({ data: { ...f, busId: bus.id } });
     const updatedBus = { ...currentBus, routePoints: records, specialFares: parsed.data.specialFares };
-    const trips = await tx.trip.findMany({ where: { busId: bus.id }, select: { id: true, fare: true } });
+    const trips = await tx.trip.findMany({
+      where: { busId: bus.id },
+      select: {
+        id: true,
+        fare: true,
+        route: { select: { stops: true } },
+        vehicle: { select: { seatTemplates: { select: { type: true } } } },
+      },
+    });
     for (const trip of trips) {
       const minPrice = await calculateMinPrice({ ...trip, bus: updatedBus });
       await tx.trip.update({ where: { id: trip.id }, data: { minPrice } });

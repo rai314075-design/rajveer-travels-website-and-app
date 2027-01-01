@@ -14,7 +14,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!limited.success) return RateLimiter.createRateLimitResponse(limited);
   const parsed = querySchema.safeParse(Object.fromEntries(new URL(req.url).searchParams));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
-  const trip = await prisma.trip.findUnique({ where: { id: params.id }, include: { bus: { include: { routePoints: true, specialFares: true } }, vehicle: { include: { seatTemplates: { select: { id: true, type: true } } } } } });
+  const trip = await prisma.trip.findUnique({ where: { id: params.id }, include: { bus: { include: { routePoints: true, specialFares: true } }, route: { select: { stops: true } }, vehicle: { include: { seatTemplates: { select: { id: true, type: true } } } } } });
   if (!trip) return NextResponse.json({ error: "Trip not found" }, { status: 404 });
   try {
     const selectedIds = parsed.data.seatTemplateIds?.split(",").filter(Boolean) ?? [];

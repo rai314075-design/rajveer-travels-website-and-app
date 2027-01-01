@@ -6,7 +6,9 @@ export const RouteStopSchema = z.object({
   point: z.string().trim().min(1).max(200),
   distanceFromSource: z.number().finite().nonnegative(),
   distanceKm: z.number().finite().nonnegative().optional(),
-  fare: z.number().finite().positive(),
+  fare: z.number().finite().nonnegative(),
+  seatFare: z.number().finite().nonnegative().optional(),
+  sleeperFare: z.number().finite().nonnegative().optional(),
   order: z.number().int().nonnegative(),
 });
 // The route is stored as JSON and should not have an arbitrary admin stop cap.
@@ -17,7 +19,10 @@ const LegacyRouteStopsSchema = z.array(z.object({
   fare: z.number().positive().optional(), distanceKm: z.number().nonnegative().optional(),
 }));
 
+const hasAtMostTwoDecimals = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-7;
+
 export function validateRouteStops(stops: RouteStop[], source: string, destination: string, distanceKm: number): string | null {
+  const hasSeatTypePrices = stops.some((stop) => stop.seatFare !== undefined || stop.sleeperFare !== undefined);
   if (stops[0]?.name.trim().toLocaleLowerCase() !== source.trim().toLocaleLowerCase() || stops[0]?.distanceFromSource !== 0 || stops[0]?.order !== 0) {
     return "The source must be the first stop at 0 km.";
   }
@@ -33,8 +38,20 @@ export function validateRouteStops(stops: RouteStop[], source: string, destinati
     names.add(name);
     if (stop.order !== index) return "Stop order must be consecutive, starting from 0.";
     if (index > 0 && stop.distanceFromSource <= stops[index - 1].distanceFromSource) return "Stop distances must increase strictly.";
-    if (!Number.isFinite(stop.fare) || stop.fare <= 0) return `Enter a positive fare for ${stop.name || `stop ${index + 1}`}.`;
-    if (index > 0 && stop.fare <= stops[index - 1].fare) return "Stop fares must increase strictly in stop order.";
+    if (!Number.isFinite(stop.fare) || stop.fare < 0 || (!hasSeatTypePrices && stop.fare === 0)) return `Enter a valid fare for ${stop.name || `stop ${index + 1}`}.`;
+    if (hasSeatTypePrices) {
+      if (stop.seatFare === undefined || stop.sleeperFare === undefined) return `Enter both seat and sleeper prices for ${stop.name}.`;
+      if (!hasAtMostTwoDecimals(stop.seatFare) || !hasAtMostTwoDecimals(stop.sleeperFare)) return `Prices for ${stop.name} must have at most 2 decimals.`;
+      if (stop.fare !== stop.seatFare) return `The compatibility fare for ${stop.name} must match its seat price.`;
+      if (index === 0 && (stop.seatFare !== 0 || stop.sleeperFare !== 0)) return "The origin seat and sleeper prices must both be 0.";
+      if (index > 0) {
+        const previous = stops[index - 1];
+        if (stop.seatFare <= previous.seatFare!) return `Seat price at ${stop.name} must be higher than the previous stop.`;
+        if (stop.sleeperFare <= previous.sleeperFare!) return `Sleeper price at ${stop.name} must be higher than the previous stop.`;
+      }
+    } else if (index > 0 && stop.fare <= stops[index - 1].fare) {
+      return "Stop fares must increase strictly in stop order.";
+    }
   }
   return null;
 }

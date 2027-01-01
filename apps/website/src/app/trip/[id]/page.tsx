@@ -4,7 +4,7 @@ import { TripClient } from "./TripClient";
 import { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { isValidRecordId } from "@/lib/recordId";
-import { calculateFare, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
+import { calculateLowestSeatFare, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
 import { formatDate as formatDateIndia, formatDateInput, formatTime as formatTimeIndia } from "@/lib/formatDate";
 import { createPerfTiming } from "@/lib/perfTiming";
 
@@ -121,6 +121,7 @@ export default async function TripPage({ params, searchParams }: { params: { id:
       route: { select: {
         source: true,
         destination: true,
+        stops: true,
         pickupPoint: true,
         dropPoint: true,
         pickupAddress: true,
@@ -150,7 +151,7 @@ export default async function TripPage({ params, searchParams }: { params: { id:
   const destinationAnchor = routePoints.find((point) => point.type === "DROP" && searchedTo && (point.city.toLowerCase() === searchedTo.toLowerCase() || point.name.toLowerCase() === searchedTo.toLowerCase())) ?? drops[drops.length - 1];
   let segmentFare = Number(trip.fare ?? DEFAULT_BASE_FARE);
   if (sourceAnchor && destinationAnchor) {
-    try { segmentFare = calculateFare(trip, sourceAnchor.id, destinationAnchor.id, 1).farePerSeat; } catch { /* keep the stored trip fare if the points are not ordered */ }
+    try { segmentFare = calculateLowestSeatFare(trip, sourceAnchor.id, destinationAnchor.id); } catch { /* keep the stored trip fare if the points are not ordered */ }
   }
   const tripData: TripData = {
     id: trip.id,
