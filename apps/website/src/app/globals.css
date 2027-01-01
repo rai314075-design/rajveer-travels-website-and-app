@@ -101,3 +101,9 @@ button:not(:disabled):active {
     min-height: 44px;
   }
 }
+
+@media (max-width: 767px) {
+  body.mobile-tabs-visible #site-main {
+    padding-bottom: calc(4.25rem + env(safe-area-inset-bottom));
+  }
+}

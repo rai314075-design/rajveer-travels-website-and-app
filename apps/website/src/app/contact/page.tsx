@@ -22,6 +22,10 @@ export default function ContactPage() {
           ),
         },
         {
+          title: "Support and complaints",
+          content: <p>For a booking or service issue, <a className="font-semibold text-brand-700 underline" href="/support">send a support request or complaint</a>. You can also call or email the support team above.</p>,
+        },
+        {
           title: "Operational address",
           content: <address className="not-italic">S O Bipin Ray House No 875 Gali No 1 Meethapur Ext, N Badarpur Ekta Vihar Badarpur Badarpur South Delh, I Delhi, Delhi, DL, IN, 110044</address>,
         },

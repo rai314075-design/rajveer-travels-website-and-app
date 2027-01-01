@@ -42,7 +42,7 @@ export default async function HomePage() {
               {hindi ? "यात्रा की तारीख" : "Travel date"}
               <input name="date" type="date" min={today} defaultValue={today} required className="mt-1 min-h-11 w-full min-w-0 rounded-lg border border-transparent bg-transparent px-0 text-base font-semibold normal-case tracking-normal text-[#242321] outline-none focus:border-orange-200 focus:px-2 focus:ring-2 focus:ring-orange-100" />
             </label>
-            <button type="submit" className="inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-full bg-brand-600 px-5 text-sm font-bold text-white transition hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 lg:w-auto">{hindi ? "बसें खोजें" : "Find buses"}</button>
+              <button type="submit" className="inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-full bg-brand-600 px-5 text-sm font-bold text-white transition hover:bg-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 lg:w-auto"><span className="md:hidden">{hindi ? "बसें खोजें" : "Book a Bus"}</span><span className="hidden md:inline">{hindi ? "बसें खोजें" : "Find buses"}</span></button>
           </form>
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 px-1 text-sm text-[#68645E] sm:px-5">
             <a className="underline decoration-[#B8A58E] underline-offset-2" href="tel:+917065338005">Support: +91 7065338005</a>
