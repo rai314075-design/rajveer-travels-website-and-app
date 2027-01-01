@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { titleCasePlace } from "@/lib/titleCase";
 
 type PlaceType = "city" | "point";
 type Suggestion = { type: PlaceType; name: string; city: string; upcomingTrips: number };
@@ -51,7 +52,7 @@ export default function PlaceAutocomplete({ name, typeName, placeholder, classNa
   }, [value]);
 
   function choose(suggestion: Suggestion) {
-    setValue(suggestion.name);
+    setValue(titleCasePlace(suggestion.name));
     setSelectedType(suggestion.type);
     setOpen(false);
     setActiveIndex(-1);
@@ -92,7 +93,7 @@ export default function PlaceAutocomplete({ name, typeName, placeholder, classNa
           {group.items.map((suggestion) => {
             const index = suggestions.indexOf(suggestion);
             const active = index === activeIndex;
-            return <li key={`${suggestion.type}-${suggestion.name}-${suggestion.city}`}><button id={`${listId}-${index}`} type="button" role="option" aria-selected={active} onMouseEnter={() => setActiveIndex(index)} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(suggestion)} className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-700 ${active ? "bg-[#FFF4E8]" : "hover:bg-[#FBF8F3]"}`}><span className="min-w-0"><span className="block break-words font-semibold text-[#242321]">{suggestion.name}</span>{suggestion.type === "point" && <span className="block text-xs text-[#77716A]">{suggestion.city}</span>}</span><span className="shrink-0 text-xs text-[#68645E]">{suggestion.upcomingTrips} trip{suggestion.upcomingTrips === 1 ? "" : "s"}</span></button></li>;
+            return <li key={`${suggestion.type}-${suggestion.name}-${suggestion.city}`}><button id={`${listId}-${index}`} type="button" role="option" aria-selected={active} onMouseEnter={() => setActiveIndex(index)} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(suggestion)} className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-700 ${active ? "bg-[#FFF4E8]" : "hover:bg-[#FBF8F3]"}`}><span className="min-w-0"><span className="block break-words font-semibold text-[#242321]">{titleCasePlace(suggestion.name)}</span>{suggestion.type === "point" && <span className="block text-xs text-[#77716A]">{titleCasePlace(suggestion.city)}</span>}</span><span className="shrink-0 text-xs text-[#68645E]">{suggestion.upcomingTrips} trip{suggestion.upcomingTrips === 1 ? "" : "s"}</span></button></li>;
           })}
         </ul>
       </section>)}

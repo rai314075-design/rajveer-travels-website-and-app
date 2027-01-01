@@ -8,10 +8,11 @@ export const getPublicRouteData = unstable_cache(async () => {
   const routes = await prisma.route.findMany({
     where: { isActive: true },
     select: {
-      id: true, source: true, destination: true, stops: true, distanceKm: true, pickupPoint: true, dropPoint: true,
+      id: true, source: true, destination: true, stops: true, distanceKm: true, durationMins: true, pickupPoint: true, dropPoint: true,
       trips: { where: { isActive: true, deletedAt: null, departureTime: { gt: now }, bus: { isActive: true, deletedAt: null } }, select: {
         id: true, departureTime: true, arrivalTime: true, fare: true, baseFare: true, minPrice: true,
-        bus: { select: { operator: true, amenities: true, hasWifi: true, hasChargingPoints: true, routePoints: { orderBy: { order: "asc" }, select: { id: true, name: true, city: true, type: true, time: true, order: true, distanceFromStartKm: true, fare: true } } } },
+        seats: { where: { status: "AVAILABLE" }, select: { id: true } },
+        bus: { select: { operator: true, type: true, amenities: true, hasWifi: true, hasChargingPoints: true, routePoints: { orderBy: { order: "asc" }, select: { id: true, name: true, city: true, type: true, time: true, order: true, distanceFromStartKm: true, fare: true } } } },
       },
     },
     },

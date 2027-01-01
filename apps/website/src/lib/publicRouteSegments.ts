@@ -37,7 +37,7 @@ export function allPublicSegments(routes: PublicRoute[]): PublicSegment[] {
 }
 
 export function resolvePublicSegment(routes: PublicRoute[], rawSlug: string) {
-  const normalizedSlug = rawSlug.toLocaleLowerCase().replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  const normalizedSlug = rawSlug.toLocaleLowerCase().replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "").replace(/muzarfarpur/g, "muzaffarpur");
   const separator = normalizedSlug.indexOf("-to-");
   if (separator <= 0) return null;
   const from = normalizedSlug.slice(0, separator); const to = normalizedSlug.slice(separator + 4);
