@@ -29,7 +29,7 @@ export function SearchFilters<T extends FilterTrip>({ trips, children, emptyCont
     const price = t.fare >= (Number(applied.min) || 0) && (!applied.max || t.fare <= Number(applied.max));
     const ac = !applied.ac.length || applied.ac.includes(t.bus.type.startsWith("NON_AC") ? "Non-AC" : "AC");
     const seatType = !applied.seatsType.length || applied.seatsType.includes(t.bus.type.endsWith("SLEEPER") ? "Sleeper" : "Seater");
-    const hour = new Date(t.departureTime).getHours();
+    const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23" }).format(new Date(t.departureTime)));
     const time = !applied.times.length || applied.times.some(id => { const w = windows.find(x => x.id === id)!; return hour >= w.start && hour < w.end; });
     return price && (!applied.rating || (typeof t.bus.rating === "number" && t.bus.rating >= Number(applied.rating))) && ac && seatType && (!applied.operators.length || applied.operators.includes(t.bus.operator)) && time && (!applied.amenities.length || applied.amenities.every(a => t.bus.amenities.includes(a))) && (!applied.seats || t.availableSeats > 0);
   }).sort((a, b) => applied.sort === "price-asc" ? a.fare - b.fare : applied.sort === "price-desc" ? b.fare - a.fare : applied.sort === "rating" ? (b.bus.rating ?? -1) - (a.bus.rating ?? -1) : applied.sort === "duration" ? (new Date(a.arrivalTime ?? a.departureTime).getTime() - new Date(a.departureTime).getTime()) - (new Date(b.arrivalTime ?? b.departureTime).getTime() - new Date(b.departureTime).getTime()) : new Date(a.departureTime).getTime() - new Date(b.departureTime).getTime()), [trips, applied]);

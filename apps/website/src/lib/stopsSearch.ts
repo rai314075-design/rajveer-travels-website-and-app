@@ -2,7 +2,7 @@ import { calculateFare } from "@/lib/calculateFare";
 import { readRouteStops } from "@/lib/routeStops";
 import { placeMatchRank } from "@/lib/placeMatching";
 
-type RoutePoint = { id: string; city: string; name: string; address: string | null; time: string | null; order: number; type: string; distanceFromStartKm: number | { toString(): string }; fare: number | { toString(): string } | null };
+type RoutePoint = { id: string; city: string; name: string; address?: string | null; time: string | null; order: number; type: string; distanceFromStartKm: number | { toString(): string }; fare: number | { toString(): string } | null };
 type SearchTrip = { route: { source: string; destination: string; distanceKm: number; stops: Parameters<typeof readRouteStops>[0]; pickupPoint: string | null; dropPoint: string | null }; bus: { routePoints: RoutePoint[] }; baseFare: number | { toString(): string } | null };
 
 export function normalizeCity(value: string) { return value.trim().replace(/\s+/g, " ").toLocaleLowerCase(); }

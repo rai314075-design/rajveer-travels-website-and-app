@@ -20,7 +20,9 @@ type FareTrip = {
 };
 
 function pointFare(point: FarePoint) {
-  return Number(point.fare ?? (point.order === 0 ? 1 : DEFAULT_BASE_FARE * point.order));
+  // The route origin is a marker, not a priced stop. Legacy rows may store ₹1 there.
+  if (point.order === 0 || Number(point.distanceFromStartKm) === 0) return 0;
+  return Number(point.fare ?? DEFAULT_BASE_FARE * point.order);
 }
 
 export function calculateFare(trip: FareTrip, pickupId: string, dropId: string, seatCount: number, seatTypes: string[] = []) {

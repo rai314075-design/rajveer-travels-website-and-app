@@ -38,7 +38,7 @@ export function SeatDeck({
           "--seat-aisle": "clamp(0.75rem, 6vw, 1.5rem)",
           "--seat-gap": "clamp(0.2rem, 1.5vw, 0.5rem)",
           gridTemplateColumns: `repeat(${columns}, var(--seat-cell))`,
-          gridTemplateRows: `repeat(${rows}, calc(var(--seat-cell) * 2))`,
+          gridTemplateRows: `repeat(${rows}, var(--seat-cell))`,
           columnGap: "var(--seat-gap)",
           rowGap: "var(--seat-gap)",
           // Keep a walk aisle without expanding the layout past the phone width.
