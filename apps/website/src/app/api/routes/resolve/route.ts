@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { routeResolveLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { getPublicRouteData } from "@/lib/publicRoutes";
-import { placeMatchRank, placeSlug } from "@/lib/placeMatching";
+import { placeMatchRank, routeSlug } from "@/lib/placeMatching";
 
 export const revalidate = 120;
 
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     };
     const start = find(from, "from"); const end = find(to, "to");
     if (!start || !end || end.index <= start.index) return [];
-    return [{ slug: `${placeSlug(start.stop.name)}-to-${placeSlug(end.stop.name)}`, origin: route.source, destination: route.destination,
+    return [{ slug: routeSlug(start.stop.name, end.stop.name), origin: route.source, destination: route.destination,
       matchedPickupPoint: start.point ? { name: start.point.name, city: start.stop.name } : { name: start.stop.point, city: start.stop.name },
       matchedDropPoint: end.point ? { name: end.point.name, city: end.stop.name } : { name: end.stop.point, city: end.stop.name },
       orderedStops: route.orderedStops.map((stop) => ({ name: stop.name, point: stop.point, order: stop.order })), upcomingActiveTrips: route.trips.length }];

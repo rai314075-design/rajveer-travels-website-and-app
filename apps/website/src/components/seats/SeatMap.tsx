@@ -30,6 +30,8 @@ export function SeatMap({
   const [seats, setSeats] = useState<SeatState[]>([]);
   const [remainingSeats, setRemainingSeats] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [retryKey, setRetryKey] = useState(0);
   const [selectedSeats, setSelectedSeats] = useState<string[]>(initialSelection);
   const selectedSeatsRef = useRef(selectedSeats);
   selectedSeatsRef.current = selectedSeats;
@@ -40,17 +42,25 @@ export function SeatMap({
 
   // Fetch seat status
   useEffect(() => {
+    const controller = new AbortController();
     async function loadSeats() {
-      const res = await fetch(`/api/seats/status?tripId=${tripId}&fromKm=${fromKm}&toKm=${toKm}`);
-      if (res.ok) {
+      setLoading(true);
+      setLoadError("");
+      try {
+        const res = await fetch(`/api/seats/status?tripId=${encodeURIComponent(tripId)}&fromKm=${fromKm}&toKm=${toKm}`, { cache: "no-store", signal: controller.signal });
         const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Could not load the seat map.");
         setSeats(data.seats);
         setRemainingSeats(data.remainingSeats);
+      } catch (error) {
+        if (error instanceof Error && error.name !== "AbortError") setLoadError(error.message || "Could not load the seat map.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
-      setLoading(false);
     }
-    loadSeats();
-  }, [tripId, fromKm, toKm]);
+    void loadSeats();
+    return () => controller.abort();
+  }, [tripId, fromKm, toKm, retryKey]);
 
   useEffect(() => {
     const unavailable = selectedSeats.filter((seatId) => seats.some((seat) => seat.seatTemplateId === seatId && seat.status !== "AVAILABLE"));
@@ -167,6 +177,7 @@ export function SeatMap({
   if (loading) {
     return <div className="p-4 text-gray-500">Loading seat map...</div>;
   }
+  if (loadError) return <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"><p>{loadError}</p><button type="button" onClick={() => setRetryKey((key) => key + 1)} className="mt-3 min-h-11 rounded-lg bg-brand-600 px-4 font-semibold text-white">Try loading again</button></div>;
 
   // Group seats by deck
   const lowerDeck = seats.filter((s) => s.deck === "LOWER");

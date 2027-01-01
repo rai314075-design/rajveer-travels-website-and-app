@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { formatDateTime } from "@/lib/formatDate";
 
 type Resource = "overview" | "buses" | "trips" | "bookings" | "conductors" | "complaints" | "notifications";
 type Admin = { id: string; name: string; email: string };
@@ -16,7 +17,7 @@ const tabs: Array<{ key: string; label: string }> = [
 function display(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "object") return Object.values(value).filter((item) => typeof item !== "object").join(" · ") || JSON.stringify(value);
-  if (typeof value === "string" && /^\d{4}-\d\d-\d\dT/.test(value)) return new Date(value).toLocaleString();
+  if (typeof value === "string" && /^\d{4}-\d\d-\d\dT/.test(value)) return formatDateTime(value);
   return String(value);
 }
 

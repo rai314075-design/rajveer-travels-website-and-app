@@ -319,6 +319,7 @@ model Trip {
   @@index([travelDate])
   @@index([routeId, travelDate])
   @@index([isActive, departureTime])
+  @@index([isActive, deletedAt, departureTime])
   @@index([deletedAt])
 }
 
@@ -623,6 +624,7 @@ model SeatTemplate {
   bookingPrices BookingSeat[]
 
   @@index([vehicleId, seatNumber])
+  @@index([vehicleId, deck, yPosition, xPosition])
 }
 
 model RoutePoint {

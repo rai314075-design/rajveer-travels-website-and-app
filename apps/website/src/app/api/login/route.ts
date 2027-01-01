@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { NextRequest, NextResponse } from "next/server";
+import { formatDate } from "@/lib/formatDate";
 import { z } from "zod";
 import { createMobileSession } from "@/lib/mobileToken";
 import { authLimiter, authUserHourlyLimiter, RateLimiter } from "@/lib/rate-limiter";
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
     return isJson ? NextResponse.json({ error: "This account is inactive." }, { status: 403 }) : NextResponse.redirect(new URL("/login?error=account_inactive", req.url));
   }
   if (user.bannedUntil && user.bannedUntil > new Date()) {
-    return isJson ? NextResponse.json({ error: `Your account is suspended until ${user.bannedUntil.toLocaleDateString()}.` }, { status: 403 }) : NextResponse.redirect(new URL("/login?error=account_suspended", req.url));
+    return isJson ? NextResponse.json({ error: `Your account is suspended until ${formatDate(user.bannedUntil)}.` }, { status: 403 }) : NextResponse.redirect(new URL("/login?error=account_suspended", req.url));
   }
 
   const role = user.role;

@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime, formatTime } from "@/lib/formatDate";
 import { prisma } from "@/lib/prisma";
 
 type BookingAlert = {
@@ -30,7 +31,7 @@ function messageFor(alert: BookingAlert) {
   if (alert.busOwnerPhone) lines.push(`Bus Owner: ${alert.busOwnerPhone}`);
   if (alert.pickupPoint) lines.push(`Pickup: ${alert.pickupPoint}`);
   if (alert.dropPoint) lines.push(`Drop: ${alert.dropPoint}`);
-  lines.push(`Time: ${alert.departureTime.toLocaleString()}`, `Route: ${alert.source} to ${alert.destination}`);
+  lines.push(`Time: ${formatDateTime(alert.departureTime)}`, `Route: ${alert.source} to ${alert.destination}`);
   return lines.join("\n");
 }
 
@@ -55,7 +56,7 @@ async function sendSms(to: string, body: string) {
 export async function sendPassengerTickets(input: { bookingId: string; bookingCode: string; accountEmail: string; contactEmail: string | null; passengers: unknown; seats: Array<{ seatNumber: string }>; pickup: string; drop: string; departureTime: Date }) {
   const origin = (process.env.NEXT_PUBLIC_APP_URL || process.env.AUTH0_BASE_URL || "https://rajveertravels.com").replace(/\/$/, "");
   const ticketUrl = `${origin}/ticket/${encodeURIComponent(input.bookingId)}`;
-  const message = `Your Rajveer Travels booking ${input.bookingCode} is confirmed. ${input.pickup} to ${input.drop}, ${input.departureTime.toLocaleString()}. Seats: ${input.seats.map((seat) => seat.seatNumber).join(", ")}. View ticket: ${ticketUrl}`;
+  const message = `Your Rajveer Travels booking ${input.bookingCode} is confirmed. ${input.pickup} to ${input.drop}, ${formatDateTime(input.departureTime)}. Seats: ${input.seats.map((seat) => seat.seatNumber).join(", ")}. View ticket: ${ticketUrl}`;
   const emails = [...new Set([input.accountEmail, input.contactEmail].filter((email): email is string => Boolean(email?.trim())))];
   const passengerRows = Array.isArray(input.passengers) ? input.passengers : [];
   const phoneTickets = new Map<string, string[]>();
@@ -70,7 +71,7 @@ export async function sendPassengerTickets(input: { bookingId: string; bookingCo
   await Promise.all([
     ...emails.map(async (email) => { if (!await sendEmail(email, message, "Your Rajveer Travels ticket")) console.warn("Ticket email delivery failed."); }),
     ...[...phoneTickets].map(async ([phone, seats]) => {
-      const sms = `Rajveer Travels ticket ${input.bookingCode}. ${input.pickup} to ${input.drop}, ${input.departureTime.toLocaleString()}. Seat${seats.length === 1 ? "" : "s"}: ${seats.filter(Boolean).join(", ") || "see booking"}. Show this ticket code when boarding.`;
+      const sms = `Rajveer Travels ticket ${input.bookingCode}. ${input.pickup} to ${input.drop}, ${formatDateTime(input.departureTime)}. Seat${seats.length === 1 ? "" : "s"}: ${seats.filter(Boolean).join(", ") || "see booking"}. Show this ticket code when boarding.`;
       if (!await sendSms(phone, sms)) console.warn("Passenger ticket SMS delivery failed.");
     }),
   ]);
@@ -133,7 +134,7 @@ export async function notifyCancellationRequest({
     `Customer phone: ${customerPhone || "Not provided"}`,
     `Bus: ${busNumber}`,
     `Route: ${source} to ${destination}`,
-    `Departure: ${departureTime.toLocaleString()}`,
+    `Departure: ${formatDateTime(departureTime)}`,
     "Please call the passenger to verify before approving the cancellation.",
   ].join("\n");
 

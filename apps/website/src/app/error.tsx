@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { logRedactedError } from "@rajveer/shared";
 
 export default function Error({
@@ -10,6 +11,7 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const router = useRouter();
   useEffect(() => {
     logRedactedError("Unhandled page error", error);
   }, [error]);
@@ -22,7 +24,7 @@ export default function Error({
         <p className="mt-2 text-sm text-gray-500">Please try again. Your booking data has not been changed.</p>
         <button
           type="button"
-          onClick={() => reset()}
+          onClick={() => { router.refresh(); reset(); }}
           className="mt-6 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
         >
           Try again

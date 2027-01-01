@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDate, formatDateTime, formatTime } from "@/lib/formatDate";
+
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -212,7 +214,7 @@ export default function AdminUsersPage({ initialSearch = "", initialRole = "", i
                     <td className="px-4 py-3 text-gray-600">{user.phone || "—"}</td>
                     <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${roleBadge[user.role]}`}>{roleNames[user.role]}</span></td>
                     <td className="px-4 py-3"><button type="button" disabled={isCurrentUser || statusMutation.isPending} onClick={() => { if (window.confirm(`${user.isActive ? "Block" : "Unblock"} ${user.name}?`)) statusMutation.mutate({ user, isActive: !user.isActive }); }} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${user.isActive ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>{user.isActive ? "Active · Block" : "Blocked · Unblock"}</button></td>
-                    <td className="px-4 py-3 text-gray-600">{new Date(user.createdAt).toLocaleDateString()}</td>
+                    <td className="px-4 py-3 text-gray-600">{formatDate(user.createdAt)}</td>
                     <td className="px-4 py-3">
                       {user.role === "SUPER_ADMIN" ? <span className="text-xs text-gray-400">Protected main admin</span> : <>
                       <select

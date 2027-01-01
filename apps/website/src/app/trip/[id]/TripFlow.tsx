@@ -10,6 +10,7 @@ import { bookingPhoneVerificationHref, clearBookingProgress, saveBookingProgress
 import { BusPhotoFrame } from "@/components/BusPhotoFrame";
 import { BookingStepIndicator } from "@/components/BookingStepIndicator";
 import { uiCard, uiPrimaryAction } from "@/lib/uiTheme";
+import { formatDateTime } from "@/lib/formatDate";
 import type { BusImage } from "@rajveer/shared";
 
 type StopPoint = { id: string; type: string; name: string; city: string; address: string | null; distanceFromStartKm: number; time: string | null };
@@ -42,7 +43,7 @@ function flowHeader(trip: TripFlowData, current: "Stops" | "Passengers", seats: 
     <BookingStepIndicator current={current} />
     <header className={`flex min-w-0 items-center gap-3 p-4 sm:p-5 ${uiCard}`}>
       <BusPhotoFrame url={trip.bus.imageGallery?.[0]?.url} alt={`${trip.bus.operator} ${trip.bus.busNumber}`} width={120} aspect="square" className="w-16 shrink-0" />
-      <div className="min-w-0"><p className="truncate font-semibold text-[#242321]">{trip.bus.operator} · {trip.bus.busNumber}</p><p className="break-words text-sm text-[#68645E]">{trip.route.source} → {trip.route.destination}</p><p className="mt-1 text-xs text-[#77716A]">{new Date(trip.departureTime).toLocaleString()}</p><p className="mt-1 break-words text-xs text-[#514A43]">Seats: {seats.map((seat) => `${seat.seatNumber} (${seat.type === "SLEEPER" ? "Sleeper" : "Seater"})`).join(", ")}</p></div>
+      <div className="min-w-0"><p className="truncate font-semibold text-[#242321]">{trip.bus.operator} · {trip.bus.busNumber}</p><p className="break-words text-sm text-[#68645E]">{trip.route.source} → {trip.route.destination}</p><p className="mt-1 text-xs text-[#77716A]">{formatDateTime(trip.departureTime)}</p><p className="mt-1 break-words text-xs text-[#514A43]">Seats: {seats.map((seat) => `${seat.seatNumber} (${seat.type === "SLEEPER" ? "Sleeper" : "Seater"})`).join(", ")}</p></div>
     </header>
   </>;
 }
@@ -65,8 +66,8 @@ export function BoardingStep({ tripId, seatIds }: { tripId: string; seatIds: str
 
   useEffect(() => {
     if (!pickups.length || !drops.length) return;
-    setPickupId((current) => pickups.some((point) => point.id === current) ? current : pickups.find((point) => point.city.toLowerCase() === searchedFrom?.toLowerCase())?.id ?? pickups[0].id);
-    setDropId((current) => drops.some((point) => point.id === current) ? current : drops.find((point) => point.city.toLowerCase() === searchedTo?.toLowerCase())?.id ?? drops[drops.length - 1].id);
+    setPickupId((current) => pickups.some((point) => point.id === current) ? current : pickups.find((point) => point.city.toLowerCase() === searchedFrom?.toLowerCase() || point.name.toLowerCase() === searchedFrom?.toLowerCase())?.id ?? pickups[0].id);
+    setDropId((current) => drops.some((point) => point.id === current) ? current : drops.find((point) => point.city.toLowerCase() === searchedTo?.toLowerCase() || point.name.toLowerCase() === searchedTo?.toLowerCase())?.id ?? drops[drops.length - 1].id);
   }, [trip?.id, pickups.length, drops.length, searchedFrom, searchedTo]);
 
   const pickup = pickups.find((point) => point.id === pickupId);

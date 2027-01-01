@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { getSeatAvailabilityByNumber } from "@/lib/isSeatAvailable";
-import { calculateFare, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
+import { calculateFare, calculateMinPrice } from "@/lib/calculateFare";
 import { redirect } from "next/navigation";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { BusSearchResults } from "./BusSearchResults";
@@ -9,6 +9,7 @@ import { findStopsJourney, normalizeCity, segmentDuration } from "@/lib/stopsSea
 import { closePlaceSuggestions, findPlaceJourney, matchJourneySide, type PlaceKind } from "@/lib/placeSearchV2";
 import PlaceAutocomplete from "@/components/PlaceAutocomplete";
 import { createPerfTiming } from "@/lib/perfTiming";
+import { formatDate } from "@/lib/formatDate";
 
 async function mapWithConcurrency<T, R>(items: T[], concurrency: number, callback: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
@@ -50,8 +51,8 @@ export default async function SearchPage({
     where: {
       ...(date && {
         travelDate: {
-          gte: new Date(`${date}T00:00:00`),
-          lte: new Date(`${date}T23:59:59`),
+          gte: new Date(`${date}T00:00:00+05:30`),
+          lte: new Date(`${date}T23:59:59.999+05:30`),
         },
       }),
       route: {
@@ -131,7 +132,7 @@ export default async function SearchPage({
     }
     const minimumPrice = journey?.fare ?? (from && to
       ? calculateFare(trip, from.id, to.id, 1).farePerSeat
-      : Number(trip.fare ?? trip.baseFare ?? DEFAULT_BASE_FARE));
+      : await calculateMinPrice(trip));
     const fromTime = journey?.fromPoint.time ?? null;
     const toTime = journey?.toPoint.time ?? null;
     const originTime = trip.bus.routePoints.find((point) => point.order === 0)?.time ?? null;
@@ -173,7 +174,7 @@ export default async function SearchPage({
         <h1 className="text-2xl font-bold text-gray-950 sm:text-3xl">Book a bus</h1>
         <p className="mt-1 text-sm text-gray-600">Compare buses, choose your seat, and travel comfortably.</p>
         {(source || destination || date) && <p className="mt-3 text-sm font-medium text-gray-700">
-          {[source, destination].filter(Boolean).join(" → ")}{source && destination && date ? " · " : ""}{date ? new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : ""}
+          {[source, destination].filter(Boolean).join(" → ")}{source && destination && date ? " · " : ""}{date ? formatDate(`${date}T00:00:00+05:30`) : ""}
         </p>}
       </header>
 

@@ -4,7 +4,8 @@ import { TripClient } from "./TripClient";
 import { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { isValidRecordId } from "@/lib/recordId";
-import { DEFAULT_BASE_FARE } from "@/lib/calculateFare";
+import { calculateFare, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
+import { formatDate as formatDateIndia, formatDateInput, formatTime as formatTimeIndia } from "@/lib/formatDate";
 import { createPerfTiming } from "@/lib/perfTiming";
 
 interface TripData {
@@ -55,24 +56,6 @@ interface TripData {
   searchedToKm: number;
   searchedFromCity: string;
   searchedToCity: string;
-}
-
-/**
- * Format date as DD/MM/YYYY
- */
-function formatDate(date: Date): string {
-  return `${date.getDate()}/${date.getMonth() + 1}/${date.getFullYear()}`;
-}
-
-/**
- * Format time as HH:mm (24-hour)
- */
-function formatTime(date: Date): string {
-  return date.toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  });
 }
 
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
@@ -161,8 +144,14 @@ export default async function TripPage({ params, searchParams }: { params: { id:
   const userId = sessionUser.id;
 
   const routePoints = trip.bus.routePoints;
-  const sourceAnchor = routePoints.find((point) => point.type === "PICKUP" && searchedFrom && point.city.toLowerCase() === searchedFrom.toLowerCase());
-  const destinationAnchor = routePoints.find((point) => point.type === "DROP" && searchedTo && point.city.toLowerCase() === searchedTo.toLowerCase());
+  const pickups = routePoints.filter((point) => point.type === "PICKUP").sort((a, b) => Number(a.distanceFromStartKm) - Number(b.distanceFromStartKm));
+  const drops = routePoints.filter((point) => point.type === "DROP").sort((a, b) => Number(a.distanceFromStartKm) - Number(b.distanceFromStartKm));
+  const sourceAnchor = routePoints.find((point) => point.type === "PICKUP" && searchedFrom && (point.city.toLowerCase() === searchedFrom.toLowerCase() || point.name.toLowerCase() === searchedFrom.toLowerCase())) ?? pickups[0];
+  const destinationAnchor = routePoints.find((point) => point.type === "DROP" && searchedTo && (point.city.toLowerCase() === searchedTo.toLowerCase() || point.name.toLowerCase() === searchedTo.toLowerCase())) ?? drops[drops.length - 1];
+  let segmentFare = Number(trip.fare ?? DEFAULT_BASE_FARE);
+  if (sourceAnchor && destinationAnchor) {
+    try { segmentFare = calculateFare(trip, sourceAnchor.id, destinationAnchor.id, 1).farePerSeat; } catch { /* keep the stored trip fare if the points are not ordered */ }
+  }
   const tripData: TripData = {
     id: trip.id,
     bus: {
@@ -192,13 +181,13 @@ export default async function TripPage({ params, searchParams }: { params: { id:
       dropAddress: trip.route.dropAddress,
       dropMapsUrl: trip.route.dropMapsUrl,
     },
-    travelDate: formatDate(trip.travelDate),
-    departureTime: formatTime(trip.departureTime),
-    arrivalTime: formatTime(trip.arrivalTime),
-    fare: Number(trip.fare),
-    baseFare: DEFAULT_BASE_FARE,
+    travelDate: formatDateIndia(trip.travelDate),
+    departureTime: formatTimeIndia(trip.departureTime),
+    arrivalTime: formatTimeIndia(trip.arrivalTime),
+    fare: segmentFare,
+    baseFare: segmentFare,
     durationMinutes: Math.max(0, Math.round((trip.arrivalTime.getTime() - trip.departureTime.getTime()) / 60_000)),
-    dateParam: searchParams.date ?? trip.travelDate.toISOString().slice(0, 10),
+    dateParam: searchParams.date ?? formatDateInput(trip.travelDate),
     requestedSeats: searchParams.seats ?? "",
     searchedFromKm: sourceAnchor ? Number(sourceAnchor.distanceFromStartKm) : 0,
     searchedToKm: destinationAnchor ? Number(destinationAnchor.distanceFromStartKm) : Math.max(1, ...routePoints.map((point) => Number(point.distanceFromStartKm))),

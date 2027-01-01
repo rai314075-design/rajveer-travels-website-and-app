@@ -3,7 +3,7 @@ export type PlaceCandidate = { type: "city" | "point"; name: string; city: strin
 // Aliases are only applied when the canonical spelling exists among the live
 // route candidates. Keep additions here so operators can review them easily.
 const PLACE_ALIASES: Record<string, string[]> = {
-  muzaffarpur: ["muzzarpur"],
+  muzaffarpur: ["muzzarpur", "muzarfarpur"],
   "anand vihar isbt": ["anand vihar bus terminal"],
 };
 
@@ -57,6 +57,11 @@ export function normalizeAndMatchPlace(query: string, candidates: PlaceCandidate
 
 export function placeSlug(value: string) {
   return normalizePlace(value).replace(/\s+/g, "-");
+}
+
+/** Canonical URL for every public journey link. */
+export function routeSlug(from: string, to: string) {
+  return `${placeSlug(from)}-to-${placeSlug(to)}`;
 }
 
 export function isKnownPlaceAlias(value: string) {

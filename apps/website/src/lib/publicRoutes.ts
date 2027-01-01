@@ -1,11 +1,13 @@
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { readRouteStops } from "@/lib/routeStops";
-import { placeSlug, type PlaceCandidate } from "@/lib/placeMatching";
+import { placeSlug, routeSlug, type PlaceCandidate } from "@/lib/placeMatching";
+import { createPerfTiming } from "@/lib/perfTiming";
 
 export const getPublicRouteData = unstable_cache(async () => {
+  const perf = createPerfTiming("public route data");
   const now = new Date();
-  const routes = await prisma.route.findMany({
+  const routes = await perf.db("route.findMany", () => prisma.route.findMany({
     where: { isActive: true },
     select: {
       id: true, source: true, destination: true, stops: true, distanceKm: true, durationMins: true, pickupPoint: true, dropPoint: true,
@@ -17,7 +19,8 @@ export const getPublicRouteData = unstable_cache(async () => {
     },
     },
     orderBy: [{ source: "asc" }, { destination: "asc" }],
-  });
+  }));
+  perf.finish();
   return routes.map((route) => ({
     ...route,
     orderedStops: readRouteStops(route.stops, route.source, route.destination, route.distanceKm, route.pickupPoint, route.dropPoint),
@@ -27,7 +30,7 @@ export const getPublicRouteData = unstable_cache(async () => {
       bus: { ...trip.bus, routePoints: trip.bus.routePoints.map((point) => ({ ...point, distanceFromStartKm: Number(point.distanceFromStartKm), fare: point.fare === null ? null : Number(point.fare) })) },
     })),
   }));
-}, ["public-route-data-v1"], { revalidate: 300 });
+}, ["public-route-data-v2"], { revalidate: 60 });
 
 export type PublicRoute = Awaited<ReturnType<typeof getPublicRouteData>>[number];
 
@@ -54,7 +57,7 @@ export function routePlaces(routes: PublicRoute[]): PlaceCandidate[] {
 }
 
 export function routeCanonicalSlug(route: Pick<PublicRoute, "source" | "destination">) {
-  return `${placeSlug(route.source)}-to-${placeSlug(route.destination)}`;
+  return routeSlug(route.source, route.destination);
 }
 
 export function routePointFor(route: PublicRoute, query: string, type: "PICKUP" | "DROP") {

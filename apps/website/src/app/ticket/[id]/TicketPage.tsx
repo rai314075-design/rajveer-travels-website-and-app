@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { BusPhotoFrame } from "@/components/BusPhotoFrame";
 import type { BusImage } from "@rajveer/shared";
+import { formatDateTime } from "@/lib/formatDate";
 
 type Ticket = {
   id: string;
@@ -58,7 +59,7 @@ export default function TicketPage({ bookingId }: { bookingId: string }) {
         <section className="rounded-2xl bg-gray-950 p-5 text-white sm:p-8">
           <div className="flex items-center gap-3"><BusPhotoFrame url={ticket.trip.bus.imageGallery?.[0]?.url} alt={`${ticket.trip.bus.operator} ${ticket.trip.bus.busNumber}`} width={120} aspect="square" className="w-16 shrink-0" /><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-orange-300">{ticket.trip.bus.operator}</p><h1 className="mt-2 text-xl font-bold">{ticket.trip.bus.busNumber}</h1></div></div>
           <h2 className="mt-3 text-2xl font-bold">{ticket.trip.route.source} → {ticket.trip.route.destination}</h2>
-          <p className="mt-2 text-gray-300">{new Date(ticket.trip.departureTime).toLocaleString()}</p>
+          <p className="mt-2 text-gray-300">{formatDateTime(ticket.trip.departureTime)}</p>
           <p className="mt-1 text-sm text-gray-300">{ticket.trip.route.pickupPoint || ticket.trip.route.source} → {ticket.trip.route.dropPoint || ticket.trip.route.destination}</p>
         </section>
         <section className="space-y-2 rounded-2xl border bg-white p-5">

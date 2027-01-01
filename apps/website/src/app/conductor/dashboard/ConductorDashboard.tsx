@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatDate, formatTime } from "@/lib/formatDate";
 
 type Trip = {
   id: string;
@@ -213,7 +214,7 @@ export default function ConductorDashboard() {
           {trips.map((trip) => (
             <button key={trip.id} onClick={() => setSelectedTrip(trip.id)} className={`w-full rounded-2xl border border-[#EAE5DD] p-4 text-left shadow-sm transition ${selectedTrip === trip.id ? "border-brand-500 bg-brand-50" : "border-gray-200 bg-white"}`}>
               <div className="flex flex-wrap items-start justify-between gap-2"><strong>{trip.bus.busNumber} · {trip.route.source} → {trip.route.destination}</strong><span className="text-sm font-semibold text-brand-700">{trip.bookedSeats}/{trip.totalSeats} seats</span></div>
-              <p className="mt-2 text-sm text-gray-600">{new Date(trip.departureTime).toLocaleTimeString()} – {new Date(trip.arrivalTime).toLocaleTimeString()}</p>
+              <p className="mt-2 text-sm text-gray-600">{formatTime(trip.departureTime)} – {formatTime(trip.arrivalTime)}</p>
               <p className="mt-1 text-xs text-gray-500">Pickup: {trip.route.pickupPoint || trip.route.source} · Drop: {trip.route.dropPoint || trip.route.destination}</p>
             </button>
           ))}
@@ -247,7 +248,7 @@ export default function ConductorDashboard() {
                 <p><strong>Passenger:</strong> {scanResult.customerName}</p><p><strong>Phone:</strong> {scanResult.phone || "—"}</p>
                 <p><strong>Already used seats:</strong> {scanResult.boardedSeatNumbers?.join(", ") || "None"} · <strong>Remaining:</strong> {scanResult.remainingSeatNumbers?.join(", ") || "None"}</p>
                 <p><strong>Bus:</strong> {scanResult.busNumber} · {scanResult.route?.source} → {scanResult.route?.destination}</p>
-                <p><strong>Date/time:</strong> {scanResult.travelDate ? new Date(scanResult.travelDate).toLocaleDateString() : ""} · {scanResult.departureTime ? new Date(scanResult.departureTime).toLocaleTimeString() : ""}</p>
+                <p><strong>Date/time:</strong> {scanResult.travelDate ? formatDate(scanResult.travelDate) : ""} · {scanResult.departureTime ? formatTime(scanResult.departureTime) : ""}</p>
                 <p><strong>Seats:</strong> {scanResult.seatTypes?.map((seat) => `${seat.seatNumber} (${seat.type})`).join(", ") || scanResult.seats?.join(", ")}</p><p><strong>Paid:</strong> Rs. {scanResult.amountPaid} · {scanResult.paymentStatus}</p>
               </div>
               {!!scanResult.remainingSeatNumbers?.length && <button disabled={busy} onClick={() => void markBoarded()} className="w-full rounded-lg bg-green-700 px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Updating..." : "Mark remaining seats boarded"}</button>}

@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime, formatTime } from "@/lib/formatDate";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import AdminBookingActions from "./AdminBookingActions";
@@ -167,7 +168,7 @@ export default async function AdminDashboard() {
         <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b px-5 py-4"><h2 className="font-semibold">Upcoming departures</h2><Link href="/admin/trips" className="text-sm font-medium text-brand-700">View all</Link></div>
           <div className="divide-y">
-            {upcomingTrips.map((trip) => <div key={trip.id} className="flex items-center justify-between gap-4 px-5 py-4"><div><p className="font-medium">{trip.route.source} → {trip.route.destination}</p><p className="text-xs text-gray-500">{trip.bus.busNumber} · {trip.departureTime.toLocaleString()}</p></div><span className="text-sm font-semibold text-gray-700">₹{trip.fare.toString()}</span></div>)}
+            {upcomingTrips.map((trip) => <div key={trip.id} className="flex items-center justify-between gap-4 px-5 py-4"><div><p className="font-medium">{trip.route.source} → {trip.route.destination}</p><p className="text-xs text-gray-500">{trip.bus.busNumber} · {formatDateTime(trip.departureTime)}</p></div><span className="text-sm font-semibold text-gray-700">₹{trip.fare.toString()}</span></div>)}
             {upcomingTrips.length === 0 && <p className="px-5 py-6 text-sm text-gray-500">No upcoming trips scheduled.</p>}
           </div>
         </section>

@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDate, formatDateTime, formatTime } from "@/lib/formatDate";
+
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -121,7 +123,7 @@ export default function AdminBookingActions({ bookings }: AdminBookingActionsPro
               {booking.status === "CANCELLED" && booking.cancelledAt && (
                 <p className="mt-1 text-xs text-red-700">
                   Cancelled by {booking.cancelledByAdmin ? "admin" : "passenger"} on{" "}
-                  {new Date(booking.cancelledAt).toLocaleString()}
+                  {formatDateTime(booking.cancelledAt)}
                   {booking.refundRequest && ` · Refund: ${booking.refundRequest.status}`}
                 </p>
               )}

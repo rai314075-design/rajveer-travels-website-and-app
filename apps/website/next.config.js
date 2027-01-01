@@ -4,7 +4,9 @@ const withBundleAnalyzer = require("@next/bundle-analyzer")({ enabled: process.e
 const { withSentryConfig } = require("@sentry/nextjs/config");
 
 const nextConfig = {
-  output: "standalone",
+  // Render runs Linux and uses standalone output. Windows local builds cannot
+  // always copy/symlink packages from pnpm's virtual store into that output.
+  output: process.platform === "win32" ? undefined : "standalone",
   experimental: {
     outputFileTracingRoot: path.join(__dirname, "../.."),
   },

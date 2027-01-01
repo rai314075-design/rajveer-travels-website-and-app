@@ -2,7 +2,9 @@
 import { getPublicRouteData } from "@/lib/publicRoutes";
 import TravelHeroCarousel from "@/components/TravelHeroCarousel";
 import PlaceAutocomplete from "@/components/PlaceAutocomplete";
-import { placeSlug } from "@/lib/placeMatching";
+import { routeSlug } from "@/lib/placeMatching";
+import { calculateFullRouteFare } from "@/lib/calculateFare";
+import { formatDateInput } from "@/lib/formatDate";
 import { titleCasePlace } from "@/lib/titleCase";
 
 const dateFormat = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" });
@@ -11,7 +13,7 @@ const timeFormat = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", 
 export default async function HomePage() {
   const user = await getCustomSession();
   const hindi = (user?.language || "ENGLISH") === "HINDI";
-  const today = new Date().toISOString().slice(0, 10);
+  const today = formatDateInput(new Date());
   const stopsSearchEnabled = process.env.NEXT_PUBLIC_ENABLE_STOPS_SEARCH === "true";
   const routes = await getPublicRouteData().catch(() => {
     console.error("Home page route lookup failed; rendering without route data.");
@@ -20,7 +22,7 @@ export default async function HomePage() {
   const realRoutes = [...new Map(routes.filter((route) => route.trips.length).map((route) => {
     const via = route.orderedStops.slice(1, -1).map((stop) => titleCasePlace(stop.name));
     const trip = [...route.trips].sort((a, b) => a.departureTime.localeCompare(b.departureTime))[0];
-    return [`${route.source.trim().toLocaleLowerCase()}|${route.destination.trim().toLocaleLowerCase()}`, { source: titleCasePlace(route.source), destination: titleCasePlace(route.destination), via, departure: trip.departureTime, fare: trip.minPrice ?? trip.fare }];
+    return [`${route.source.trim().toLocaleLowerCase()}|${route.destination.trim().toLocaleLowerCase()}`, { source: titleCasePlace(route.source), destination: titleCasePlace(route.destination), via, departure: trip.departureTime, fare: calculateFullRouteFare(trip) }];
   })).values()];
 
   return (
@@ -58,7 +60,7 @@ export default async function HomePage() {
           <a href="/bus" className="inline-flex min-h-11 items-center font-semibold text-brand-700 hover:text-brand-900">Browse all routes <span className="ml-2 text-lg" aria-hidden="true">→</span></a>
         </div>
         <div className="mt-4 grid min-w-0 gap-3 sm:mt-5 sm:grid-cols-2 lg:grid-cols-3">
-          {realRoutes.length ? realRoutes.slice(0, 6).map((route) => <a key={`${route.source}-${route.destination}`} href={`/bus/${placeSlug(route.source)}-to-${placeSlug(route.destination)}`} className="group min-w-0 rounded-2xl border border-[#EAE5DD] bg-white p-4 shadow-sm transition hover:border-orange-200 hover:shadow-md sm:p-5">
+          {realRoutes.length ? realRoutes.slice(0, 6).map((route) => <a key={`${route.source}-${route.destination}`} href={`/bus/${routeSlug(route.source, route.destination)}`} className="group min-w-0 rounded-2xl border border-[#EAE5DD] bg-white p-4 shadow-sm transition hover:border-orange-200 hover:shadow-md sm:p-5">
             <p className="break-words font-semibold text-[#242321]">{route.source} <span className="px-1 text-brand-600">→</span> {route.destination}</p>
             {route.via.length > 0 && <p className="mt-2 break-words text-sm text-[#77716A]">via {route.via.join(", ")}</p>}
             <p className="mt-3 text-sm text-[#514A43]">Next departure: {dateFormat.format(new Date(route.departure))} · {timeFormat.format(new Date(route.departure))}</p>

@@ -3,10 +3,23 @@ import { prisma } from "@/lib/prisma";
 import { searchIpLimiter, RateLimiter } from "@/lib/rate-limiter";
 import { getSeatAvailabilityByNumber } from "@/lib/isSeatAvailable";
 import { logRedactedError } from "@rajveer/shared";
-import { calculateFare, calculateMinPrice, DEFAULT_BASE_FARE } from "@/lib/calculateFare";
+import { calculateFare, calculateMinPrice } from "@/lib/calculateFare";
 import { getCustomSession } from "@/lib/session";
 import { normalizeBusImageGallery } from "@rajveer/shared";
 import { createPerfTiming } from "@/lib/perfTiming";
+
+async function mapWithConcurrency<T, R>(items: T[], concurrency: number, callback: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= items.length) return;
+      results[index] = await callback(items[index]);
+    }
+  }));
+  return results;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -81,17 +94,16 @@ export async function GET(req: NextRequest) {
       orderBy: { departureTime: "asc" },
     }));
 
-    const result = [];
-    for (const trip of trips) {
+    const result = (await mapWithConcurrency(trips, 2, async (trip) => {
       const fromPoint = source ? trip.bus.routePoints.find((p) => p.type === "PICKUP" && p.city.toLocaleLowerCase() === source.toLocaleLowerCase()) : null;
       const toPoint = destination ? trip.bus.routePoints.find((p) => p.type === "DROP" && p.city.toLocaleLowerCase() === destination.toLocaleLowerCase()) : null;
       const fromKm = fromPoint ? Number(fromPoint.distanceFromStartKm) : 0;
       const toKm = toPoint ? Number(toPoint.distanceFromStartKm) : Math.max(1, ...trip.bus.routePoints.map((point) => Number(point.distanceFromStartKm)));
-      if (fromPoint && toPoint && toKm <= fromKm) continue;
+      if (fromPoint && toPoint && toKm <= fromKm) return null;
       const seatNumbers = [...new Set(trip.seats.map((seat) => seat.seatNumber))];
       const shownFare = fromPoint && toPoint
         ? calculateFare(trip, fromPoint.id, toPoint.id, 1).farePerSeat
-        : Math.max(DEFAULT_BASE_FARE, await calculateMinPrice(trip));
+        : await calculateMinPrice(trip);
       const availability = toKm > fromKm ? await getSeatAvailabilityByNumber(trip.id, seatNumbers, fromKm, toKm, undefined, perf.db) : new Map<string, boolean>();
       const availableSeats = [...availability.values()].filter(Boolean).length;
       let availableFromSuggestion: string | null = null;
@@ -102,7 +114,7 @@ export async function GET(req: NextRequest) {
           if (count > 0) { availableFromSuggestion = point.city; break; }
         }
       }
-      result.push({
+      return {
         id: trip.id,
         departureTime: trip.departureTime,
         arrivalTime: trip.arrivalTime,
@@ -130,8 +142,8 @@ export async function GET(req: NextRequest) {
           pickupPoint: trip.route.pickupPoint,
           dropPoint: trip.route.dropPoint,
         },
-      });
-    }
+      };
+    })).filter((trip): trip is NonNullable<typeof trip> => trip !== null);
     const response = NextResponse.json({ trips: result }, {
       headers: {
         'Cache-Control': 'no-store',

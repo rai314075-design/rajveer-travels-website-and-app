@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDate, formatDateTime, formatTime } from "@/lib/formatDate";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 type ExpiredBus = {
@@ -76,7 +78,7 @@ export default function ExpiredBusesPage() {
                 <tr key={bus.tripId}>
                   <td className="px-5 py-4"><p className="font-semibold">{bus.busNumber}</p><p className="text-xs text-gray-500">{bus.operator}</p></td>
                   <td className="px-5 py-4">{bus.route.source} → {bus.route.destination}</td>
-                  <td className="px-5 py-4">{new Date(bus.departureTime).toLocaleString()}</td>
+                  <td className="px-5 py-4">{formatDateTime(bus.departureTime)}</td>
                   <td className="px-5 py-4">{bus.seatsSold} / {bus.totalSeats}</td>
                   <td className="px-5 py-4 font-semibold text-brand-700">₹{bus.totalRevenue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
                   <td className="px-5 py-4">

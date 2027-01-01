@@ -1,3 +1,4 @@
+import { formatDate, formatDateTime, formatTime } from "@/lib/formatDate";
 import { prisma } from "@/lib/prisma";
 import { getCustomSession } from "@/lib/session";
 import { redirect } from "next/navigation";
@@ -56,7 +57,7 @@ export default async function AdminSoldOutBusesPage() {
                 <tr key={listing.tripId}>
                   <td className="px-5 py-4"><p className="font-semibold text-gray-950">{listing.busNumber}</p><p className="text-xs text-gray-500">SOLD OUT</p></td>
                   <td className="px-5 py-4 text-gray-700">{listing.route}</td>
-                  <td className="px-5 py-4 text-gray-700">{new Date(listing.departureTime).toLocaleString()}</td>
+                  <td className="px-5 py-4 text-gray-700">{formatDateTime(listing.departureTime)}</td>
                   <td className="px-5 py-4 text-gray-700">{listing.seatsSold} / {listing.totalSeats}</td>
                   <td className="px-5 py-4 font-semibold text-brand-700">₹{listing.revenue.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
                   <td className="px-5 py-4"><SoldOutActions busId={listing.busId} tripId={listing.tripId} busNumber={listing.busNumber} /></td>

@@ -7,7 +7,7 @@ type FarePoint = {
   type: string;
   name: string;
   city: string;
-  address: string | null;
+  address?: string | null;
   time: string | null;
   order: number;
   distanceFromStartKm: Prisma.Decimal | number;
@@ -58,6 +58,17 @@ export function calculateFare(trip: FareTrip, pickupId: string, dropId: string, 
   };
 }
 
-export async function calculateMinPrice(_trip: FareTrip) {
-  return DEFAULT_BASE_FARE;
+export function calculateFullRouteFare(trip: FareTrip & { fare?: Prisma.Decimal | number | null; minPrice?: Prisma.Decimal | number | null }) {
+  const pickups = trip.bus.routePoints.filter((point) => point.type === "PICKUP").sort((a, b) => Number(a.distanceFromStartKm) - Number(b.distanceFromStartKm));
+  const drops = trip.bus.routePoints.filter((point) => point.type === "DROP").sort((a, b) => Number(a.distanceFromStartKm) - Number(b.distanceFromStartKm));
+  const pickup = pickups[0];
+  const drop = drops[drops.length - 1];
+  if (pickup && drop) {
+    try { return calculateFare(trip, pickup.id, drop.id, 1).farePerSeat; } catch { /* use stored trip price if route points are incomplete */ }
+  }
+  return Math.max(DEFAULT_BASE_FARE, Number(trip.minPrice ?? trip.fare ?? trip.baseFare ?? DEFAULT_BASE_FARE));
+}
+
+export async function calculateMinPrice(trip: FareTrip & { fare?: Prisma.Decimal | number | null; minPrice?: Prisma.Decimal | number | null }) {
+  return calculateFullRouteFare(trip);
 }

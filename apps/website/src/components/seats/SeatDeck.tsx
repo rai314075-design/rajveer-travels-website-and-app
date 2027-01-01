@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import type { Deck, SeatState } from "@/types/seat";
 import { Seat } from "./Seat";
 
@@ -33,13 +34,16 @@ export function SeatDeck({
       <div
         className="mx-auto grid w-fit max-w-full rounded-2xl border-4 border-gray-300 bg-white p-2 shadow-inner sm:p-3 [--seat-cell:clamp(1.875rem,9vw,2.25rem)] [--seat-aisle:clamp(1rem,6vw,1.5rem)] [--seat-gap:clamp(0.25rem,1.5vw,0.5rem)]"
         style={{
+          "--seat-cell": `clamp(1.125rem, calc((100vw - 7rem) / ${Math.max(columns, 1)}), 2.25rem)`,
+          "--seat-aisle": "clamp(0.75rem, 6vw, 1.5rem)",
+          "--seat-gap": "clamp(0.2rem, 1.5vw, 0.5rem)",
           gridTemplateColumns: `repeat(${columns}, var(--seat-cell))`,
           gridTemplateRows: `repeat(${rows}, calc(var(--seat-cell) * 2))`,
           columnGap: "var(--seat-gap)",
           rowGap: "var(--seat-gap)",
-          // The center track is a plain aisle with extra breathing room.
+          // Keep a walk aisle without expanding the layout past the phone width.
           ...(columns >= 3 ? { gridTemplateColumns: Array.from({ length: columns }, (_, index) => index === 2 ? "var(--seat-aisle)" : "var(--seat-cell)").join(" ") } : {}),
-        }}
+        } as CSSProperties}
       >
         {deckSeats.map((seat) => (
           <Seat

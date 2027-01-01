@@ -4,7 +4,9 @@ import { createHmac } from "node:crypto";
 import { getHistoryDeleteEligibility } from "../src/lib/bookingHistoryEligibility.ts";
 import { isAuthorizedCronRequest } from "../src/lib/cronAuth.ts";
 import { verifyRazorpaySignature, verifyRazorpayWebhookSignature } from "../src/lib/razorpay.ts";
-import { calculateFare } from "../src/lib/calculateFare.ts";
+import { calculateFare, calculateFullRouteFare } from "../src/lib/calculateFare.ts";
+import { routeSlug } from "../src/lib/placeMatching.ts";
+import { formatDateTime, formatTime } from "../src/lib/formatDate.ts";
 
 test("booking history eligibility enforces 48h after arrival and allowed statuses", () => {
   const arrival = new Date("2026-12-27T10:00:00.000Z");
@@ -99,4 +101,20 @@ test("calculateFare validates stop order and computes totals", () => {
 
   assert.throws(() => calculateFare(trip, "p1", "d1", 0), /positive integer/i);
   assert.throws(() => calculateFare(trip, "p1", "d1", 2, ["SEAT"]), /match the selected seats/i);
+});
+
+test("public journey slugs are canonical and fare uses the route-point calculation", () => {
+  assert.equal(routeSlug("Patna", "Anand Vihar"), "patna-to-anand-vihar");
+  assert.equal(routeSlug("Delhi", "Muzaffarpur"), "delhi-to-muzaffarpur");
+  const trip = { fare: 799, baseFare: 799, bus: { routePoints: [
+    { id: "origin", type: "PICKUP", name: "Patna", city: "Patna", address: null, time: "03:27", order: 0, distanceFromStartKm: 0, fare: 1 },
+    { id: "destination", type: "DROP", name: "Muzaffarpur", city: "Muzaffarpur", address: null, time: "18:27", order: 1, distanceFromStartKm: 100, fare: 1300 },
+  ] } };
+  assert.equal(calculateFullRouteFare(trip), 1300);
+});
+
+test("date and time helpers always render in India time", () => {
+  const instant = "2026-10-01T21:57:00.000Z";
+  assert.equal(formatTime(instant), "03:27");
+  assert.match(formatDateTime(instant), /02\/10\/2026 03:27/);
 });
