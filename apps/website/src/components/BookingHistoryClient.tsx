@@ -10,6 +10,9 @@ import { RazorpayCheckoutButton } from "@/components/RazorpayCheckoutButton";
 import { BusPhotoFrame } from "@/components/BusPhotoFrame";
 import { toast } from "sonner";
 import { getHistoryDeleteEligibility } from "@/lib/bookingHistoryEligibility";
+import { useRouter } from "next/navigation";
+
+const TIME_FORMAT = new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
 
 type Booking = {
   id: string;
@@ -26,10 +29,31 @@ type Booking = {
   trip: {
     departureTime: string;
     arrivalTime: string;
-    bus: { busNumber: string; ownerPhone?: string | null; imageGallery?: import("@rajveer/shared").BusImage[] };
-    route: { source: string; destination: string };
+    id?: string;
+    bus: { operator?: string; busNumber: string; ownerPhone?: string | null; imageGallery?: import("@rajveer/shared").BusImage[]; routePoints?: Array<{ name: string; city: string; type: string; time: string | null }> };
+    route: { source: string; destination: string; pickupPoint?: string | null; dropPoint?: string | null };
   };
 };
+
+type BookingFilter = "upcoming" | "completed" | "cancelled";
+const CANCELLED_STATUSES = new Set(["CANCELLED", "REFUNDED", "EXPIRED", "FAILED"]);
+const KNOWN_STATUSES = new Set(["PENDING", "CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED", ...CANCELLED_STATUSES]);
+
+function isBooking(value: unknown): value is Booking {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<Booking>;
+  return typeof item.id === "string" && typeof item.status === "string" && Boolean(item.trip && typeof item.trip.departureTime === "string" && typeof item.trip.arrivalTime === "string" && item.trip.route && typeof item.trip.route.source === "string" && typeof item.trip.route.destination === "string" && item.trip.bus && typeof item.trip.bus.busNumber === "string");
+}
+
+function bookingGroup(booking: Booking, now: number): BookingFilter {
+  if (CANCELLED_STATUSES.has(booking.status)) return "cancelled";
+  if (booking.status === "COMPLETED" || (booking.status === "BOARDED" && Date.parse(booking.trip.arrivalTime) < now)) return "completed";
+  return "upcoming";
+}
+
+function displayStatus(status: string) {
+  return KNOWN_STATUSES.has(status) ? status.replace(/_/g, " ") : `Other: ${status.replace(/_/g, " ")}`;
+}
 
 function formatBookingDate(value: string) {
   return formatDateTime(value);
@@ -39,7 +63,9 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
   // Read the active language from context so a language change on the profile
   // page re-renders this section immediately, with no refresh.
   const { hindi } = useLanguage();
-  const [bookings, setBookings] = useState(initialBookings || []);
+  const router = useRouter();
+  const [bookings, setBookings] = useState((initialBookings || []).filter(isBooking));
+  const [activeFilter, setActiveFilter] = useState<BookingFilter>("upcoming");
   const [selectedBooking, setSelectedBooking] = useState<string | null>(null);
   const [cancelSeats, setCancelSeats] = useState<string[]>([]);
   const [upiId, setUpiId] = useState("");
@@ -78,7 +104,7 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
 
   useEffect(() => {
     if (initialBookings) return;
-    fetch("/api/bookings").then((response) => response.ok ? response.json() : []).then(setBookings);
+    fetch("/api/bookings").then((response) => response.ok ? response.json() : []).then((value) => setBookings(Array.isArray(value) ? value.filter(isBooking) : []));
   }, [initialBookings]);
 
   useEffect(() => {
@@ -94,7 +120,14 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
 
   async function refreshBookings() {
     const response = await fetch("/api/bookings", { cache: "no-store" });
-    if (response.ok) setBookings(await response.json());
+    if (response.ok) {
+      const value: unknown = await response.json();
+      const fresh = Array.isArray(value) ? value.filter(isBooking) : [];
+      setBookings((current) => fresh.map((booking) => {
+        const previous = current.find((item) => item.id === booking.id);
+        return previous ? { ...booking, trip: { ...booking.trip, id: previous.trip.id, bus: { ...booking.trip.bus, operator: booking.trip.bus.operator ?? previous.trip.bus.operator, routePoints: booking.trip.bus.routePoints ?? previous.trip.bus.routePoints } } } : booking;
+      }));
+    }
   }
 
   async function requestCancellation(event: React.FormEvent) {
@@ -148,6 +181,17 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
   }
 
   const eligibleCount = bookings.filter((booking) => getHistoryDeleteEligibility(booking, booking.trip, new Date(now)).eligible).length;
+  const filterCounts = {
+    upcoming: bookings.filter((booking) => bookingGroup(booking, now) === "upcoming").length,
+    completed: bookings.filter((booking) => bookingGroup(booking, now) === "completed").length,
+    cancelled: bookings.filter((booking) => bookingGroup(booking, now) === "cancelled").length,
+  };
+  const visibleBookings = bookings.filter((booking) => bookingGroup(booking, now) === activeFilter);
+  useEffect(() => {
+    if (filterCounts[activeFilter] > 0) return;
+    const nextFilter = (["upcoming", "completed", "cancelled"] as const).find((filter) => filterCounts[filter] > 0);
+    if (nextFilter) setActiveFilter(nextFilter);
+  }, [activeFilter, filterCounts.upcoming, filterCounts.completed, filterCounts.cancelled]);
 
   async function clearOldHistory() {
     if (eligibleCount === 0) return;
@@ -175,37 +219,56 @@ export default function BookingHistoryClient({ initialBookings }: { hindi?: bool
 
   return (
     <section className="mt-8 rounded-2xl border border-[#EAE5DD] bg-white p-5 shadow-[0_8px_24px_rgba(80,55,30,0.06)] sm:p-7">
-      <div className="mb-5 flex items-end justify-between gap-4 border-b border-gray-100 pb-4">
+      <div className="mb-5 flex flex-col gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
         <div>
           <h2 className="text-xl font-semibold text-gray-900">{hindi ? "बुकिंग इतिहास" : "Booking history"}</h2>
           <p className="mt-1 text-sm text-gray-500">{hindi ? "अपनी यात्राएं देखें और बुकिंग प्रबंधित करें।" : "View your trips and manage your bookings."}</p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-3"><button type="button" disabled={busy || eligibleCount === 0} onClick={() => void clearOldHistory()} className="inline-flex min-h-10 items-center rounded-full border border-[#E5DED4] bg-white px-4 text-sm font-semibold text-[#514A43] transition hover:border-orange-300 hover:bg-[#FFF7ED] disabled:cursor-not-allowed disabled:opacity-50">Clear old history ({eligibleCount})</button><span className="text-sm text-gray-400">{bookings.length}</span></div>
       </div>
-      {bookings.length === 0 ? <div className="rounded-xl border border-dashed border-[#E5DED4] bg-[#FBFAF8] p-6 text-center"><p className="text-sm text-gray-600">{hindi ? "अभी कोई बुकिंग नहीं है।" : "No bookings yet."}</p><a href="/search" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-brand-600 px-5 text-sm font-bold text-white transition hover:bg-brand-700">{hindi ? "बस खोजें" : "Search buses"}</a></div> : (
+      <nav aria-label="Booking status" className="mb-5 flex flex-wrap gap-2">{(["upcoming", "completed", "cancelled"] as const).filter((filter) => filterCounts[filter] > 0).map((filter) => <button key={filter} type="button" onClick={() => setActiveFilter(filter)} aria-pressed={activeFilter === filter} className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold transition ${activeFilter === filter ? "border-brand-700 bg-brand-700 text-white" : "border-[#E5DED4] bg-white text-[#514A43] hover:border-orange-300 hover:bg-[#FFF7ED]"}`}>{filter === "upcoming" ? "Upcoming" : filter === "completed" ? "Completed" : "Cancelled"}<span className="ml-1.5 opacity-75">{filterCounts[filter]}</span></button>)}</nav>
+      {bookings.length === 0 ? <div className="rounded-xl border border-dashed border-[#E5DED4] bg-[#FBFAF8] p-6 text-center"><p className="text-sm text-gray-600">{hindi ? "अभी कोई बुकिंग नहीं है।" : "No bookings yet."}</p><a href="/trips?tab=search" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-brand-600 px-5 text-sm font-bold text-white transition hover:bg-brand-700">{hindi ? "बस खोजें" : "Book a Bus"}</a></div> : (
         <div className="space-y-4">
-          {bookings.map((booking) => {
+          {visibleBookings.length === 0 && <p className="rounded-xl border border-dashed border-[#E5DED4] bg-[#FBFAF8] p-6 text-center text-sm text-gray-600">No {activeFilter} bookings right now.</p>}
+          {visibleBookings.map((booking) => {
             const canCancel = booking.status === "CONFIRMED" && booking.payment?.status === "PAID" && !booking.refundRequest;
             const deleteEligibility = getHistoryDeleteEligibility(booking, booking.trip, new Date(now));
             const cancellationStep = ({ REQUESTED: 1, PROCESSING: 2, APPROVED: 3, PAID: 4 } as Record<string, number>)[booking.refundRequest?.status ?? ""];
             const seats = booking.passengerInfo && typeof booking.passengerInfo === "object" && "seatNumbers" in booking.passengerInfo
               ? String((booking.passengerInfo as { seatNumbers?: string[] }).seatNumbers?.join(", ") || "-")
               : "-";
+            const passengerDetails = booking.passengerInfo && typeof booking.passengerInfo === "object" && "passengerDetails" in booking.passengerInfo
+              ? (booking.passengerInfo as { passengerDetails?: Array<{ name?: unknown }> }).passengerDetails
+              : undefined;
+            const passengerNames = Array.isArray(passengerDetails) ? passengerDetails.flatMap((passenger) => typeof passenger?.name === "string" && passenger.name.trim() ? [passenger.name.trim()] : []) : [];
+            const journey = journeyByBookingId.get(booking.id);
+            const operatorName = booking.trip.bus.operator || journey?.operator.name;
+            const pickupName = booking.trip.route.pickupPoint || booking.trip.route.source;
+            const dropName = booking.trip.route.dropPoint || booking.trip.route.destination;
+            const pickupPoint = booking.trip.bus.routePoints?.find((point) => point.type === "PICKUP" && (point.name.toLocaleLowerCase() === pickupName.toLocaleLowerCase() || point.city.toLocaleLowerCase() === booking.trip.route.source.toLocaleLowerCase()));
+            const dropPoint = booking.trip.bus.routePoints?.find((point) => point.type === "DROP" && (point.name.toLocaleLowerCase() === dropName.toLocaleLowerCase() || point.city.toLocaleLowerCase() === booking.trip.route.destination.toLocaleLowerCase()));
+            const isPaidTicket = booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status);
+            const detailHref = isPaidTicket ? `/ticket/${encodeURIComponent(booking.id)}` : booking.trip.id ? `/trip/${encodeURIComponent(booking.trip.id)}` : "/trips?tab=bookings";
+            const statusClass = booking.status === "CONFIRMED" || booking.status === "BOARDED" ? "bg-emerald-50 text-emerald-700" : booking.status === "COMPLETED" ? "bg-blue-50 text-blue-700" : CANCELLED_STATUSES.has(booking.status) ? "bg-gray-100 text-gray-600" : "bg-amber-50 text-amber-800";
             return (
-              <article key={booking.id} className="rounded-2xl border border-[#EAE5DD] p-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
+              <article key={booking.id} role="link" tabIndex={0} aria-label={`Open booking for ${booking.trip.route.source} to ${booking.trip.route.destination}`} onClick={(event) => { if (!(event.target as HTMLElement).closest("a,button,input,select,textarea,form")) router.push(detailHref); }} onKeyDown={(event) => { if ((event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) { event.preventDefault(); router.push(detailHref); } }} className="cursor-pointer rounded-2xl border border-[#EAE5DD] p-4 outline-none transition hover:border-orange-200 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-600">
+                <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 break-words">
                     <BusPhotoFrame url={booking.trip.bus.imageGallery?.[0]?.url} alt={booking.trip.bus.busNumber} width={120} aspect="square" className="mb-2 w-16" />
-                    <h3 className="font-semibold text-gray-900">{booking.trip.route.source} <span className="text-gray-400">to</span> {booking.trip.route.destination}</h3>
-                    <p className="mt-1 text-sm text-gray-500">{booking.trip.bus.busNumber} · {formatBookingDate(booking.trip.departureTime)}</p>
-                    <p className="mt-1 text-sm text-gray-500">{hindi ? "सीटें" : "Seats"}: {seats} · INR {Number(booking.totalAmount).toFixed(2)}</p>
-                    {booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status) && booking.bookingCode && <p className="mt-1 text-sm font-semibold text-emerald-700">Booking ID: {booking.bookingCode}</p>}
+                    <h3 className="font-semibold text-gray-900">{booking.trip.route.source} <span className="text-gray-400">→</span> {booking.trip.route.destination}</h3>
+                    <p className="mt-1 text-sm text-gray-600">{formatBookingDate(booking.trip.departureTime)} · Departs {TIME_FORMAT.format(new Date(booking.trip.departureTime))} · Arrives {TIME_FORMAT.format(new Date(booking.trip.arrivalTime))}</p>
+                    <p className="mt-1 text-sm text-gray-600">Boarding: {pickupName}{pickupPoint?.time ? ` · ${pickupPoint.time}` : ""} · Dropping: {dropName}{dropPoint?.time ? ` · ${dropPoint.time}` : ""}</p>
+                    <p className="mt-1 text-sm text-gray-600">{operatorName && <>{operatorName} · </>}{booking.trip.bus.busNumber}</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">{(seats === "-" ? [] : seats.split(", ")).map((seat) => <span key={seat} className="rounded-full bg-[#FFF4E8] px-2.5 py-1 text-xs font-semibold text-brand-900">{seat}</span>)}</div>
+                    {passengerNames.length > 0 && <p className="mt-2 text-sm text-gray-600">Passengers: {passengerNames.join(", ")}</p>}
+                    <p className="mt-2 text-sm font-semibold text-gray-800">{booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" ? "Amount paid" : "Total amount"}: INR {Number(booking.totalAmount).toFixed(2)}</p>
+                    {booking.paymentStatus === "PAID" && booking.payment?.status === "PAID" && ["CONFIRMED", "CANCELLATION_REQUESTED", "BOARDED", "COMPLETED"].includes(booking.status) && booking.bookingCode && <p className="mt-1 break-all text-sm font-semibold text-emerald-700">Booking ID: {booking.bookingCode}</p>}
                     {booking.status === "CANCELLATION_REQUESTED" && <p className="mt-2 text-sm font-semibold text-amber-700">Cancellation requested · Your selected seats remain booked while an admin verifies the request.</p>}
                     {cancellationStep !== undefined && <p className="mt-2 text-xs text-gray-600">Cancellation timeline: {(["Confirmed", "Request received", "Verified", "Refund initiated", "Refunded"] as const).map((step, index) => <span key={step} className={index <= cancellationStep ? "font-semibold text-brand-700" : "text-gray-400"}>{index ? " · " : ""}{step}</span>)}</p>}
                     {booking.status === "PENDING" && booking.paymentStatus === "UNPAID" && <p className="mt-2 text-sm font-semibold text-amber-700">{hindi ? "भुगतान लंबित" : "Payment pending"}{booking.holdExpiresAt ? Date.parse(booking.holdExpiresAt) > now ? ` · ${hindi ? "होल्ड समाप्त" : "Hold expires in"} ${formatSeatLockCountdown((Date.parse(booking.holdExpiresAt) - now) / 1000)}` : ` · ${hindi ? "सीट होल्ड समाप्त" : "Seat hold expired; no ticket was issued"}` : ""}</p>}
                     <p className="mt-2 text-sm text-gray-600">{hindi ? "बस मालिक" : "Bus owner"}: {booking.trip.bus.ownerPhone ? <a href={`tel:${booking.trip.bus.ownerPhone}`} className="font-semibold text-brand-700 hover:text-brand-900">{booking.trip.bus.ownerPhone}</a> : (hindi ? "नंबर उपलब्ध नहीं" : "Phone not available")}</p>
                   </div>
-                  <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${booking.status === "CONFIRMED" ? "bg-emerald-50 text-emerald-700" : booking.status === "REFUNDED" ? "bg-blue-50 text-blue-700" : "bg-gray-100 text-gray-600"}`}>{booking.status}</span>
+                  <span className={`w-fit rounded-full px-3 py-1 text-xs font-semibold ${statusClass}`}>{displayStatus(booking.status)}</span>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-3">
                   <button
