@@ -8,14 +8,14 @@ type Props = { sessionUser: boolean; role: string | null };
 
 const tabs = [
   { id: "home", href: "/", label: "Home", icon: "home" },
-  { id: "trips", href: "/settings", label: "Trips", icon: "ticket" },
+  { id: "trips", href: "/trips", label: "Trips", icon: "ticket" },
   { id: "help", href: "/contact", label: "Help", icon: "help" },
   { id: "account", href: "/account", label: "Account", icon: "user" },
 ] as const;
 
 function activeTab(pathname: string) {
   if (pathname === "/" || pathname.startsWith("/search") || pathname.startsWith("/bus")) return "home";
-  if (pathname.startsWith("/settings") || pathname.startsWith("/ticket") || pathname.startsWith("/trip/")) return "trips";
+  if (pathname.startsWith("/trips") || pathname.startsWith("/settings") || pathname.startsWith("/ticket") || pathname.startsWith("/trip/")) return "trips";
   if (pathname.startsWith("/contact") || pathname.startsWith("/support")) return "help";
   return "account";
 }

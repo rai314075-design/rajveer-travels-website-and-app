@@ -52,7 +52,7 @@ export default function TicketPage({ bookingId }: { bookingId: string }) {
 
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-3 py-6 sm:px-6 sm:py-10">
-      <a href="/settings/bookings" className="text-sm font-semibold text-brand-700">← My bookings</a>
+      <a href="/trips?tab=bookings" className="text-sm font-semibold text-brand-700">← My bookings</a>
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {!ticket && !error ? <p className="rounded-xl bg-white p-6 text-gray-600">Loading ticket…</p> : null}
       {ticket && <>

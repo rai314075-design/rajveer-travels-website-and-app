@@ -103,7 +103,11 @@ button:not(:disabled):active {
 }
 
 @media (max-width: 767px) {
-  body.mobile-tabs-visible #site-main {
+  body.mobile-tabs-visible {
     padding-bottom: calc(4.25rem + env(safe-area-inset-bottom));
+  }
+
+  body.mobile-tabs-visible .admin-shell .sticky.bottom-0 {
+    bottom: calc(4.25rem + env(safe-area-inset-bottom)) !important;
   }
 }
